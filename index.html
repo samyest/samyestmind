@@ -33,6 +33,9 @@
       <button id="desafio-btn-mobile" class="mobile-topbar-settings" onclick="goDesafio()" title="Desafio" aria-label="Desafio" hidden>
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>
       </button>
+      <button id="saude-btn-mobile" class="mobile-topbar-settings" onclick="goSaude()" title="Saúde" aria-label="Saúde" hidden>
+        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M20.8 5.6a5.5 5.5 0 00-7.8 0L12 6.7l-1-1.1a5.5 5.5 0 00-7.8 7.8L12 22l8.8-8.6a5.5 5.5 0 000-7.8z"/><path d="M4 13h4l2-3 3 5 2-2h5"/></svg>
+      </button>
       <button id="refresh-btn-mobile" class="mobile-topbar-settings refresh-btn" onclick="refreshAll()" title="Atualizar agora" aria-label="Atualizar agora">
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
       </button>
@@ -74,6 +77,10 @@
         <button class="nav-item" id="desafio-nav-item" data-view="desafio" hidden>
           <svg aria-hidden="true" focusable="false" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>
           Desafio
+        </button>
+        <button class="nav-item" id="saude-nav-item" data-view="saude" hidden>
+          <svg aria-hidden="true" focusable="false" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20.8 5.6a5.5 5.5 0 00-7.8 0L12 6.7l-1-1.1a5.5 5.5 0 00-7.8 7.8L12 22l8.8-8.6a5.5 5.5 0 000-7.8z"/><path d="M4 13h4l2-3 3 5 2-2h5"/></svg>
+          Saúde
         </button>
         <div id="sidebar-metas"></div>
       </div>
