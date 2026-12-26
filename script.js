@@ -205,7 +205,14 @@ function applyTheme(name){
   r.setProperty('--line', t.line || 'rgba(122, 142, 162, 0.14)');
   r.setProperty('--line-strong', t.lineStrong || 'rgba(122, 142, 162, 0.22)');
   document.body.classList.toggle('theme-vidro', !!t.vidro);
+  // A chamada segue o tema, mas o verde de quem fala e o vermelho de fechado
+  // precisam de outro tom no fundo escuro do Grafite.
+  document.body.classList.toggle('theme-escuro', !!t.dark);
   document.documentElement.style.colorScheme = t.dark ? 'dark' : 'light';
+  // A janela flutuante copia o tema quando abre; trocar de tema com ela
+  // aberta leva a troca para lá também.
+  // (try: o applyTheme pode rodar antes do let da janela existir.)
+  try{ if(janelaFlutuante) copiarTemaParaJanela(janelaFlutuante.win.document); }catch(e){}
   // A barra do navegador no celular ficava sempre no azul-acinzentado do
   // tema padrão, mesmo com o Grafite escuro na tela.
   const metaCor = document.querySelector('meta[name="theme-color"]');
@@ -224,6 +231,8 @@ function openSettings(){
   const nConcluidas = state.metas.lista.filter(g=>g.status === 'concluida').length;
   document.getElementById('s-historico-metas').textContent = nConcluidas ? `Ver histórico (${nConcluidas})` : 'Ver histórico';
   renderMyAvatar('settings-avatar-preview', getUserName());
+  rascunhoNome = {fonte: state.minhaFonteNome || null, cor: state.minhaCorNome || null};
+  desenharEscolhaDeFonte();
   const grid = document.getElementById('theme-grid');
   // Cada tema vira um quadro em miniatura: o fundo, três colunas nos tons
   // dele e o accent no botão — mais fácil de reconhecer que cinco quadradinhos.
@@ -491,9 +500,12 @@ async function saveSettings(){
   state.myName = name;
   state.savedTheme = currentTheme;
   state.soundEnabled = soundEnabled;
+  await salvarFonteNome();
   document.getElementById('settings-modal').classList.remove('open');
   render();
+  if(chamada) desenharChamada();
   document.getElementById('user-name-display').textContent = name;
+  aplicarFonteNoMeuNome();
   atualizarDicaUsuario();
   renderMyAvatar('user-avatar', name);
 }
@@ -725,7 +737,7 @@ function openStatusDetail(filterKey, label){
       const rowStyle = isDone ? `--col-color:${taskColumnColor(t)};` : '';
       const dot = taskDotStyle(t);
       return `
-        <div class="task-row ${cls}" style="${rowStyle}" onclick="closeStatusModal();openModal('${t.id}')">
+        <div class="task-row ${cls}" style="${rowStyle}" role="button" tabindex="0" onclick="closeStatusModal();openModal('${t.id}')">
           <div class="task-check ${dot.cls}" style="${dot.style}"></div>
           <div class="task-title">${esc(t.title)}</div>
           <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
@@ -919,8 +931,9 @@ let state = {
   // Notas de cada projeto, carregadas quando a aba Notas abre:
   // {lista, semTabela, aberta (id), lendo (no celular, a nota ocupa a tela)}
   notasProjeto: {},
-  // Chat de cada projeto, carregado quando a aba Chat abre:
-  // {lista, erro, temMais, rascunho, doFim (distância do fim da lista)}
+  // Conversa de cada canal de texto (o id do canal é a chave), carregada
+  // quando o canal abre na aba Canais:
+  // {projectId, lista, erro, temMais, rascunho, doFim (distância do fim da lista)}
   chatProjeto: {},
   metas: {lista: [], registros: {}, modo: {}, carregado: false, precisaSql: false, atual: null, viewAntes: null, calMes: null}
 };
@@ -1006,12 +1019,13 @@ function renderBulkBar(){
 }
 
 // Só deixa agir sobre o que o usuário pode mesmo alterar. Mesma regra do
-// tasks_update: tarefa pessoal, só o dono; tarefa de projeto, só editor ou dono
-// do projeto, mesmo para quem criou a tarefa e hoje é visualizador.
+// tasks_update: tarefa pessoal, só o dono; tarefa de projeto, dono, editor ou
+// participante do projeto, mesmo para quem criou a tarefa e hoje é
+// visualizador (configuracoes_projeto.sql, SEC-085).
 function canEditTask(t){
   if(!session || !session.user) return false;
   if(!t.project_id) return t.owner_id === session.user.id;
-  return canEditProject(t.project_id);
+  return mexeEmTarefas(t.project_id);
 }
 
 async function bulkMove(status){
@@ -1205,12 +1219,16 @@ async function checkAuth(){
     appEl.classList.toggle('sidebar-collapsed', localStorage.getItem('sidebarCollapsed') === '1');
     state.myName = myProfile.name;
     state.myAvatarUrl = myProfile.avatar_url || null;
+    state.minhaFonteNome = fonteDoPerfil(myProfile);
+    state.minhaCorNome = corDoNome(myProfile);
     state.savedTheme = myProfile.theme || 'vidro';
+    state.ordemProjetosPerfil = myProfile.ordem_projetos || null;
     state.soundEnabled = myProfile.sound_enabled !== false;
     state.novidadesVistas = Array.isArray(myProfile.novidades_vistas) ? myProfile.novidades_vistas : [];
     applyTheme(state.savedTheme);
     state.columns = normalizarColunas(myProfile.kanban_columns) || JSON.parse(JSON.stringify(DEFAULT_COLUMNS));
     document.getElementById('user-name-display').textContent = state.myName;
+    aplicarFonteNoMeuNome();
     atualizarDicaUsuario();
     renderMyAvatar('user-avatar', state.myName);
     // A barra lateral aparece completa já no primeiro desenho: o Desafio só
@@ -2379,6 +2397,150 @@ async function uploadAvatar(fileInput){
   showToast('Foto atualizada');
 }
 
+/* --- fonte e cor do nome (RFC 0005, SEC-089) --- */
+// Cada pessoa escolhe a fonte e a cor com que o nome dela aparece nos
+// projetos. A chave vem do banco, mas só vale se estiver nesta lista (a mesma
+// do check em supabase/fonte_do_nome.sql), e a font-family sai do styles.css.
+// Grotesca e Máquina já vêm com o app; as outras carregam do Google Fonts só
+// quando aparece um nome com elas.
+const FONTES_NOME = {
+  grotesca: 'Grotesca',
+  serifada: 'Serifada',
+  mono: 'Máquina',
+  manuscrita: 'Manuscrita',
+  arredondada: 'Arredondada',
+  pixel: 'Pixel',
+  marcante: 'Marcante',
+  elegante: 'Elegante',
+  retro: 'Retrô'
+};
+const FONTES_NOME_DE_FORA = new Set(['serifada', 'manuscrita', 'arredondada', 'pixel', 'marcante', 'elegante', 'retro']);
+const CORES_NOME = FAMILIAS_COR.filter(f=>f.nome !== 'Cinza').map(f=>f.cores[1]);
+let fontesDeNomeCarregadas = false;
+let fontesDeNomeSemColuna = false;
+
+function carregarFontesDeNome(){
+  if(fontesDeNomeCarregadas) return;
+  fontesDeNomeCarregadas = true;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = 'https://fonts.googleapis.com/css2?family=Young+Serif&family=Caveat:wght@600&family=Nunito:wght@800&family=Pixelify+Sans:wght@500&family=Bebas+Neue&family=Playfair+Display:ital,wght@1,600&family=Righteous&display=swap';
+  document.head.appendChild(link);
+}
+
+function fonteDoPerfil(perfil){
+  const f = perfil && perfil.nome_fonte;
+  return typeof f === 'string' && Object.prototype.hasOwnProperty.call(FONTES_NOME, f) ? f : null;
+}
+
+function corDoNome(perfil){
+  const c = perfil && perfil.nome_cor;
+  return typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c) ? corSegura(c) : null;
+}
+
+// O nome escapado, dentro de um span com a fonte e a cor da pessoa (quando
+// ela escolheu). Sem escolha, só o texto, como antes.
+function nomePessoaHtml(perfil, texto){
+  const t = esc(texto || '');
+  const f = fonteDoPerfil(perfil);
+  const cor = corDoNome(perfil);
+  if(!f && !cor) return t;
+  if(f && FONTES_NOME_DE_FORA.has(f)) carregarFontesDeNome();
+  return `<span class="nome-fonte"${f ? ` data-fonte="${f}"` : ''}${cor ? ` style="--nome-cor:${cor}"` : ''}>${t}</span>`;
+}
+
+function meuPerfilDeNome(){
+  return {avatar_url: state.myAvatarUrl, nome_fonte: state.minhaFonteNome || null, nome_cor: state.minhaCorNome || null};
+}
+
+// Perfis com fonte e cor; sem o fonte_do_nome.sql, a consulta com as colunas
+// novas falha e o app segue com as de antes.
+async function buscarPerfis(ids){
+  const base = 'id, name, avatar_url';
+  if(!fontesDeNomeSemColuna){
+    const r = await sb.from('profiles').select(`${base}, nome_fonte, nome_cor`).in('id', ids);
+    if(!r.error || !faltaColuna(r.error)) return r;
+    fontesDeNomeSemColuna = true;
+  }
+  return sb.from('profiles').select(base).in('id', ids);
+}
+
+// O próprio nome na barra lateral também vai com a fonte escolhida.
+function aplicarFonteNoMeuNome(){
+  const el = document.getElementById('user-name-display');
+  if(!el) return;
+  const perfil = meuPerfilDeNome();
+  const f = fonteDoPerfil(perfil), cor = corDoNome(perfil);
+  el.classList.toggle('nome-fonte', !!(f || cor));
+  if(f){ el.dataset.fonte = f; if(FONTES_NOME_DE_FORA.has(f)) carregarFontesDeNome(); } else delete el.dataset.fonte;
+  if(cor) el.style.setProperty('--nome-cor', cor); else el.style.removeProperty('--nome-cor');
+}
+
+// Rascunho das Configurações: muda na hora a prévia e só grava no Salvar.
+let rascunhoNome = {fonte: null, cor: null};
+
+function desenharEscolhaDeFonte(){
+  const grade = document.getElementById('fonte-nome-grade');
+  const cores = document.getElementById('cor-nome-grade');
+  if(!grade || !cores) return;
+  const nome = (document.getElementById('s-name').value || '').trim() || getUserName() || 'Seu nome';
+  const perfil = (f)=>({nome_fonte: f, nome_cor: rascunhoNome.cor});
+  const opcoes = [[null, 'Padrão'], ...Object.entries(FONTES_NOME)];
+  grade.innerHTML = opcoes.map(([k, rotulo])=>{
+    const sel = (rascunhoNome.fonte || null) === k;
+    return `<button type="button" class="fonte-nome-opcao ${sel ? 'selected' : ''}" role="radio" aria-checked="${sel}" tabindex="${sel ? 0 : -1}" data-fonte-opcao="${k || ''}" onclick="escolherFonteNome('${k || ''}')">
+      <span class="fonte-nome-amostra">${nomePessoaHtml(perfil(k), nome)}</span>
+      <span class="fonte-nome-rotulo">${rotulo}</span>
+    </button>`;
+  }).join('');
+  cores.innerHTML = [null, ...CORES_NOME].map(c=>{
+    const sel = (rascunhoNome.cor || null) === c;
+    return `<button type="button" class="cor-nome-opcao ${sel ? 'selected' : ''} ${c ? '' : 'sem-cor'}" role="radio" aria-checked="${sel}" tabindex="${sel ? 0 : -1}" data-cor-opcao="${c || ''}" ${c ? `style="--cor:${corSegura(c)}"` : ''} onclick="escolherCorNome('${c || ''}')" aria-label="${c ? `Cor ${c}` : 'Cor do texto, sem cor própria'}" title="${c ? c : 'Sem cor própria'}"></button>`;
+  }).join('');
+}
+
+function escolherFonteNome(k){
+  rascunhoNome.fonte = Object.prototype.hasOwnProperty.call(FONTES_NOME, k) ? k : null;
+  desenharEscolhaDeFonte();
+  const b = document.querySelector(`#fonte-nome-grade [data-fonte-opcao="${rascunhoNome.fonte || ''}"]`);
+  if(b) b.focus();
+}
+
+function escolherCorNome(c){
+  rascunhoNome.cor = CORES_NOME.includes(c) ? c : null;
+  desenharEscolhaDeFonte();
+  const b = document.querySelector(`#cor-nome-grade [data-cor-opcao="${rascunhoNome.cor || ''}"]`);
+  if(b) b.focus();
+}
+
+// Setas andam entre as opções, como num grupo de rádios.
+document.addEventListener('keydown', (e)=>{
+  const op = e.target.closest && e.target.closest('.fonte-nome-opcao, .cor-nome-opcao');
+  if(!op || !['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  const grupo = [...op.parentElement.children];
+  const i = grupo.indexOf(op);
+  const n = (i + (e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1) + grupo.length) % grupo.length;
+  e.preventDefault();
+  grupo[n].click();
+});
+
+// Grava fonte e cor separado do resto do perfil: sem o fonte_do_nome.sql, o
+// upsert com as colunas novas derrubaria o Salvar inteiro.
+async function salvarFonteNome(){
+  const fonte = rascunhoNome.fonte || null, cor = rascunhoNome.cor || null;
+  if(fonte === (state.minhaFonteNome || null) && cor === (state.minhaCorNome || null)) return true;
+  const {error} = await sb.from('profiles').update({nome_fonte: fonte, nome_cor: cor}).eq('id', session.user.id);
+  if(error){
+    console.error(error);
+    showToast(faltaColuna(error) ? 'A fonte do nome precisa do supabase/fonte_do_nome.sql. Rode ele no Supabase.' : 'O resto foi salvo, mas a fonte do nome não. Tente de novo.', 'erro');
+    return false;
+  }
+  state.minhaFonteNome = fonte;
+  state.minhaCorNome = cor;
+  aplicarFonteNoMeuNome();
+  return true;
+}
+
 function getUserName(){
   if(state.myName) return state.myName;
   if(!session || !session.user.email) return '';
@@ -2698,7 +2860,7 @@ async function loadProjects(){
       p.members.forEach(m=>{if(m.user_id) profileIds.add(m.user_id);});
     });
     if(profileIds.size > 0){
-      const {data: profiles} = await sb.from('profiles').select('id, name, avatar_url').in('id', [...profileIds]);
+      const {data: profiles} = await buscarPerfis([...profileIds]);
       const profileMap = {};
       (profiles || []).forEach(pr=>{profileMap[pr.id] = pr;});
       Object.values(projectMap).forEach(p=>{
@@ -2708,7 +2870,12 @@ async function loadProjects(){
     }
   }
 
-  state.projects = Object.values(projectMap);
+  // A ordem do banco vale em outro aparelho: vira a deste navegador.
+  if(Array.isArray(state.ordemProjetosPerfil) && state.ordemProjetosPerfil.length){
+    guardarOrdemProjetos(state.ordemProjetosPerfil.filter(x=>typeof x === 'string'));
+    state.ordemProjetosPerfil = null;
+  }
+  state.projects = ordenarProjetos(Object.values(projectMap));
   state.pendingInvites = pending || [];
   saveProjectsCache();
   updatePendingInvitesBadge();
@@ -2716,6 +2883,9 @@ async function loadProjects(){
   carregarNaoLidasChat();
   // E muda quem pode continuar numa chamada (SEC-076).
   conferirAcessoChamada();
+  // A moderação das salas vale por projeto; um cargo novo muda quem pode o quê.
+  carregarModeracao();
+  if(configProjeto) desenharConfigProjeto();
 }
 
 function updatePendingInvitesBadge(){
@@ -2735,9 +2905,503 @@ function updatePendingInvitesBadge(){
   renderSidebarProjects();
 }
 
+/* --- ícone do projeto (SEC-083) --- */
+
+// A mesma lista do check em supabase/icone_projeto.sql: ícone novo entra nos
+// dois. O SVG sai daqui, nunca do banco.
+const ICONES_PROJETO = {
+  foguete:  {nome: 'Foguete', svg: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 00-2.91-.09z"/><path d="M12 15l-3-3a22 22 0 012-3.95A12.88 12.88 0 0122 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 01-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/>'},
+  estrela:  {nome: 'Estrela', svg: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'},
+  raio:     {nome: 'Raio', svg: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'},
+  coracao:  {nome: 'Coração', svg: '<path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/>'},
+  alvo:     {nome: 'Alvo', svg: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>'},
+  livro:    {nome: 'Livro', svg: '<path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/>'},
+  codigo:   {nome: 'Código', svg: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>'},
+  musica:   {nome: 'Música', svg: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'},
+  camera:   {nome: 'Câmera', svg: '<path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>'},
+  globo:    {nome: 'Globo', svg: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 014 10 15.3 15.3 0 01-4 10 15.3 15.3 0 01-4-10 15.3 15.3 0 014-10z"/>'},
+  casa:     {nome: 'Casa', svg: '<path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>'},
+  maleta:   {nome: 'Maleta', svg: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16"/>'},
+  sacola:   {nome: 'Sacola', svg: '<path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/>'},
+  grafico:  {nome: 'Gráfico', svg: '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>'},
+  chat:     {nome: 'Conversa', svg: '<path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z"/>'},
+  coroa:    {nome: 'Coroa', svg: '<path d="M2 4l3 12h14l3-12-6 7-4-7-4 7-6-7z"/><path d="M5 20h14"/>'},
+  folha:    {nome: 'Folha', svg: '<path d="M11 20A7 7 0 019.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>'},
+  fogo:     {nome: 'Fogo', svg: '<path d="M8.5 14.5A2.5 2.5 0 0011 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 11-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 002.5 2.5z"/>'},
+  diamante: {nome: 'Diamante', svg: '<path d="M6 3h12l4 6-10 13L2 9z"/><path d="M11 3L8 9l4 13 4-13-3-6"/><path d="M2 9h20"/>'},
+  lampada:  {nome: 'Lâmpada', svg: '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0018 8 6 6 0 006 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 018.91 14"/>'},
+  pessoas:  {nome: 'Pessoas', svg: '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/>'},
+  escudo:   {nome: 'Escudo', svg: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'},
+  jogo:     {nome: 'Jogo', svg: '<rect x="2" y="6" width="20" height="12" rx="2"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><line x1="15" y1="13" x2="15.01" y2="13"/><line x1="18" y1="11" x2="18.01" y2="11"/>'}
+};
+// O tom médio de cada família das cores de coluna.
+const CORES_ICONE = FAMILIAS_COR.map(f=>({nome: f.nome, hex: f.cores[1]}));
+// O mesmo formato do check em icone_projeto.sql. Só um caminho assim vira URL.
+const ICONE_IMAGEM_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/projeto-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9]{1,16}\.(png|jpg|webp)$/;
+
+function svgIconeProjeto(chave){
+  const i = ICONES_PROJETO[chave];
+  return i ? `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${i.svg}</svg>` : '';
+}
+
+// Sem cor escolhida, cada projeto ganha uma das cores pelo id: dois projetos
+// lado a lado quase nunca saem iguais, e a cor não muda de um dia para o outro.
+function corPadraoIcone(id){
+  let h = 0;
+  for(const ch of String(id || '')) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return CORES_ICONE[h % CORES_ICONE.length].hex;
+}
+
+function corDoIcone(p){
+  return p && p.icone_cor ? hex6(p.icone_cor) : corPadraoIcone(p && p.id);
+}
+
+function inicialDoProjeto(nome){
+  const primeira = Array.from(String(nome || '').trim())[0] || '?';
+  return primeira.toLocaleUpperCase('pt-BR');
+}
+
+function urlImagemIcone(caminho){
+  if(!caminho || !ICONE_IMAGEM_RE.test(caminho)) return null;
+  const {data} = sb.storage.from('avatars').getPublicUrl(caminho);
+  const url = data && data.publicUrl;
+  return url && /^https:\/\//.test(url) ? url : null;
+}
+
+// Quadrado com a imagem (com borda), o ícone pronto ou a inicial. tam: p na
+// barra lateral, m nas listas, g no topo do projeto. dados troca o que está
+// salvo pelo rascunho do diálogo (com imagem em blob:).
+function projetoIconeHtml(p, tam, dados){
+  const d = dados || {icone: p.icone, cor: p.icone_cor, url: urlImagemIcone(p.icone_imagem)};
+  const cor = d.cor ? hex6(d.cor) : corPadraoIcone(p.id);
+  const url = d.url && /^(https:|blob:)/.test(d.url) ? d.url : null;
+  const miolo = ICONES_PROJETO[d.icone] ? svgIconeProjeto(d.icone) : `<span class="proj-icone-letra">${esc(inicialDoProjeto(p.name))}</span>`;
+  const classes = ['proj-icone', `proj-icone-${tam}`];
+  if(corEhClara(cor)) classes.push('claro');
+  if(url) classes.push('com-imagem');
+  if(url && d.cor) classes.push('com-cor');
+  // Se a imagem não carregar, o quadrado volta a mostrar o ícone ou a inicial.
+  const img = url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.classList.remove('com-imagem','com-cor');this.remove()">` : '';
+  return `<span class="${classes.join(' ')}" style="--icone-cor:${cor}" aria-hidden="true">${miolo}${img}</span>`;
+}
+
+/* diálogo */
+
+let iconeRascunho = null;
+
+function abrirIconeProjeto(pid){
+  const p = state.projects.find(x=>x.id === pid);
+  if(!p || !temPermissaoVoz(pid, 'icone')) return;
+  if(iconeRascunho && iconeRascunho.blobUrl) URL.revokeObjectURL(iconeRascunho.blobUrl);
+  iconeRascunho = {
+    pid,
+    icone: ICONES_PROJETO[p.icone] ? p.icone : null,
+    cor: corDoIcone(p),
+    imagem: p.icone_imagem && ICONE_IMAGEM_RE.test(p.icone_imagem) ? p.icone_imagem : null,
+    arquivo: null, blobUrl: null, salvando: false
+  };
+  erroIconeProjeto('');
+  desenharIconeProjeto();
+  document.getElementById('icone-projeto').classList.add('open');
+}
+
+function fecharIconeProjeto(){
+  document.getElementById('icone-projeto').classList.remove('open');
+  if(iconeRascunho && iconeRascunho.blobUrl) URL.revokeObjectURL(iconeRascunho.blobUrl);
+  iconeRascunho = null;
+}
+
+function erroIconeProjeto(msg){
+  const el = document.getElementById('icone-projeto-erro');
+  el.textContent = msg;
+  el.hidden = !msg;
+}
+
+function dadosDoRascunho(r){
+  return {icone: r.icone, cor: r.cor, url: r.blobUrl || urlImagemIcone(r.imagem)};
+}
+
+// A grade de ícones e a de cores só são montadas uma vez por abertura; depois,
+// só a marcação muda, para o foco do teclado não se perder.
+function desenharIconeProjeto(){
+  const r = iconeRascunho;
+  if(!r) return;
+  const p = state.projects.find(x=>x.id === r.pid);
+  if(!p) return;
+  const dados = dadosDoRascunho(r);
+  const temImagem = !!dados.url;
+  document.getElementById('icone-projeto-previa').innerHTML = projetoIconeHtml(p, 'xg', dados);
+  document.getElementById('icone-projeto-previa-lateral').innerHTML =
+    `${projetoIconeHtml(p, 'p', dados)}<span class="sidebar-project-name">${esc(p.name)}</span>`;
+  document.getElementById('icone-projeto-tirar').hidden = !temImagem;
+  document.getElementById('icone-projeto-enviar').textContent = temImagem ? 'Trocar imagem' : 'Enviar imagem';
+
+  const icones = document.getElementById('icone-projeto-icones');
+  if(!icones.childElementCount){
+    const letra = `<button type="button" role="radio" class="ip-icone" data-icone="" title="Inicial do nome" aria-label="Inicial do nome" onclick="escolherIconeProjeto('')"><span class="ip-icone-letra" id="icone-projeto-letra"></span></button>`;
+    icones.innerHTML = letra + Object.keys(ICONES_PROJETO).map(k=>
+      `<button type="button" role="radio" class="ip-icone" data-icone="${k}" title="${ICONES_PROJETO[k].nome}" aria-label="${ICONES_PROJETO[k].nome}" onclick="escolherIconeProjeto('${k}')">${svgIconeProjeto(k)}</button>`
+    ).join('');
+  }
+  document.getElementById('icone-projeto-letra').textContent = inicialDoProjeto(p.name);
+  // O ícone marcado já aparece na cor escolhida.
+  icones.style.setProperty('--icone-cor', r.cor);
+  icones.classList.toggle('claro', corEhClara(r.cor));
+  const atual = temImagem ? null : (r.icone || '');
+  marcarRadios(icones, '.ip-icone', b=>b.dataset.icone === atual);
+
+  const cores = document.getElementById('icone-projeto-cores');
+  if(!cores.childElementCount){
+    cores.innerHTML = CORES_ICONE.map(c=>
+      `<button type="button" role="radio" class="color-swatch-btn${corEhClara(c.hex) ? ' claro' : ''}" style="--sw:${c.hex}" data-cor="${c.hex}" title="${c.nome}" aria-label="${c.nome}" onclick="escolherCorIcone('${c.hex}')"></button>`
+    ).join('') + `<label class="color-custom-pick" id="icone-projeto-cor-propria" title="Outra cor"><input type="color" aria-label="Escolher outra cor" oninput="escolherCorIcone(this.value)"></label>`;
+  }
+  const achou = marcarRadios(cores, '.color-swatch-btn', b=>b.dataset.cor === r.cor);
+  const propria = document.getElementById('icone-projeto-cor-propria');
+  propria.classList.toggle('selected', !achou);
+  propria.style.setProperty('--sw', r.cor);
+  propria.querySelector('input').value = r.cor;
+}
+
+// Rádio com tabindex móvel: só o marcado (ou o primeiro) entra no Tab.
+function marcarRadios(grupo, seletor, ehMarcado){
+  const botoes = [...grupo.querySelectorAll(seletor)];
+  let achou = false;
+  botoes.forEach(b=>{
+    const sel = ehMarcado(b);
+    if(sel) achou = true;
+    b.classList.toggle('selected', sel);
+    b.setAttribute('aria-checked', String(sel));
+    b.tabIndex = sel ? 0 : -1;
+  });
+  if(!achou && botoes.length) botoes[0].tabIndex = 0;
+  return achou;
+}
+
+// Escolher um ícone pronto (ou a inicial) tira a imagem: com ela, o ícone não
+// apareceria.
+function escolherIconeProjeto(chave){
+  const r = iconeRascunho;
+  if(!r) return;
+  r.icone = ICONES_PROJETO[chave] ? chave : null;
+  tirarImagemIcone(true);
+}
+
+function escolherCorIcone(cor){
+  if(!iconeRascunho || !/^#[0-9a-fA-F]{6}$/.test(cor)) return;
+  iconeRascunho.cor = cor.toUpperCase();
+  desenharIconeProjeto();
+}
+
+function tirarImagemIcone(semFoco){
+  const r = iconeRascunho;
+  if(!r) return;
+  if(r.blobUrl) URL.revokeObjectURL(r.blobUrl);
+  r.blobUrl = null;
+  r.arquivo = null;
+  r.imagem = null;
+  desenharIconeProjeto();
+  if(!semFoco) document.getElementById('icone-projeto-enviar').focus();
+}
+
+// Setas andam pelas grades como num grupo de rádio: mover já escolhe.
+function teclaGradeIcone(e){
+  const grade = e.currentTarget;
+  const botoes = [...grade.querySelectorAll('button[role="radio"]')];
+  const i = botoes.indexOf(document.activeElement);
+  if(i === -1) return;
+  const cols = getComputedStyle(grade).gridTemplateColumns.split(' ').length || 1;
+  const passo = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: cols, ArrowUp: -cols}[e.key];
+  if(passo === undefined) return;
+  const j = i + passo;
+  if(j < 0 || j >= botoes.length) return;
+  e.preventDefault();
+  botoes[j].click();
+  const novo = grade.querySelectorAll('button[role="radio"]')[j];
+  if(novo) novo.focus();
+}
+
+// A imagem vira um quadrado de até 256 px, recortado no centro, antes de subir:
+// o ícone tem no máximo 72 px na tela, e assim o arquivo fica pequeno.
+async function recortarImagemQuadrada(arquivo){
+  const bmp = await createImageBitmap(arquivo);
+  const m = Math.min(bmp.width, bmp.height);
+  const lado = Math.max(1, Math.min(256, m));
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = lado;
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, (bmp.width - m) / 2, (bmp.height - m) / 2, m, m, 0, 0, lado, lado);
+  if(bmp.close) bmp.close();
+  let blob = await new Promise(ok=>cv.toBlob(ok, 'image/webp', 0.9));
+  // Safari antigo não gera WebP e devolve PNG ou nada.
+  if(!blob || blob.type !== 'image/webp') blob = await new Promise(ok=>cv.toBlob(ok, 'image/png'));
+  return blob;
+}
+
+async function escolherImagemIcone(input){
+  const arquivo = input.files[0];
+  input.value = '';
+  const r = iconeRascunho;
+  if(!arquivo || !r) return;
+  if(!EXT_IMAGEM[arquivo.type]){ erroIconeProjeto('Formato não suportado. Escolha um JPG, PNG ou WebP.'); return; }
+  if(arquivo.size > 4 * 1024 * 1024){ erroIconeProjeto('Imagem acima de 4 MB. Escolha uma menor.'); return; }
+  let blob;
+  try{ blob = await recortarImagemQuadrada(arquivo); }catch(e){ console.warn(e); blob = null; }
+  if(iconeRascunho !== r) return;
+  if(!blob){ erroIconeProjeto('Não deu para ler essa imagem. Tente outra.'); return; }
+  erroIconeProjeto('');
+  if(r.blobUrl) URL.revokeObjectURL(r.blobUrl);
+  r.arquivo = blob;
+  r.blobUrl = URL.createObjectURL(blob);
+  desenharIconeProjeto();
+}
+
+async function salvarIconeProjeto(){
+  const r = iconeRascunho;
+  if(!r || r.salvando) return;
+  const p = state.projects.find(x=>x.id === r.pid);
+  if(!p) return fecharIconeProjeto();
+  const ok = document.getElementById('icone-projeto-ok');
+  r.salvando = true;
+  ok.disabled = true;
+  ok.textContent = 'Salvando…';
+  erroIconeProjeto('');
+  const terminar = (msg)=>{
+    r.salvando = false;
+    ok.disabled = false;
+    ok.textContent = 'Salvar';
+    if(msg) erroIconeProjeto(msg);
+  };
+
+  let caminho = r.imagem;
+  let enviado = null;
+  if(r.arquivo){
+    const ext = r.arquivo.type === 'image/webp' ? 'webp' : 'png';
+    enviado = `${session.user.id}/projeto-${p.id}-${Date.now()}.${ext}`;
+    const {error} = await sb.storage.from('avatars').upload(enviado, r.arquivo, {contentType: r.arquivo.type, cacheControl: '31536000', upsert: false});
+    if(error){ console.error(error); return terminar('Não deu para enviar a imagem. Tente de novo em instantes.'); }
+    caminho = enviado;
+  }
+
+  const antes = p.icone_imagem;
+  const mudanca = {icone: caminho ? null : r.icone, icone_cor: r.cor, icone_imagem: caminho || null};
+  const {error} = await sb.from('projects').update(mudanca).eq('id', p.id);
+  if(error){
+    console.error(error);
+    if(enviado) sb.storage.from('avatars').remove([enviado]).catch(()=>{});
+    const semColuna = error.code === '42703' || error.code === 'PGRST204' || /icone/.test(error.message || '');
+    return terminar(semColuna
+      ? 'O banco ainda não tem o ícone do projeto: falta rodar o supabase/icone_projeto.sql no Supabase.'
+      : 'Não deu para salvar o ícone. Tente de novo em instantes.');
+  }
+  // A imagem antiga sai do bucket, se for da própria pasta (a de outra pessoa
+  // o bucket não deixa apagar).
+  if(antes && antes !== caminho && antes.startsWith(session.user.id + '/') && ICONE_IMAGEM_RE.test(antes)){
+    sb.storage.from('avatars').remove([antes]).catch(()=>{});
+  }
+  Object.assign(p, mudanca);
+  terminar('');
+  fecharIconeProjeto();
+  render();
+  showToast('Ícone do projeto atualizado');
+}
+
+/* --- ordem dos projetos na barra lateral --- */
+
+// A ordem é de cada pessoa: fica no navegador (vale na hora e sem o banco) e
+// em profiles.ordem_projetos (vale em outro aparelho; supabase/ordem_projetos.sql).
+// Projeto que não está na lista (novo, ou aceito agora) entra no fim.
+function ordemProjetosKey(){
+  return session && session.user ? `ordemProjetos:${session.user.id}` : null;
+}
+
+function lerOrdemProjetos(){
+  const key = ordemProjetosKey();
+  if(!key) return [];
+  try{
+    const o = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(o) ? o.filter(x=>typeof x === 'string') : [];
+  }catch(e){ return []; }
+}
+
+function guardarOrdemProjetos(ids){
+  const key = ordemProjetosKey();
+  if(!key) return;
+  try{ localStorage.setItem(key, JSON.stringify(ids)); }catch(e){}
+}
+
+function ordenarProjetos(lista){
+  const ordem = lerOrdemProjetos();
+  const pos = id=>{ const i = ordem.indexOf(id); return i === -1 ? Infinity : i; };
+  return lista.map((p, i)=>({p, i})).sort((a, b)=>(pos(a.p.id) - pos(b.p.id)) || (a.i - b.i)).map(x=>x.p);
+}
+
+let salvarOrdemTimer = null;
+async function salvarOrdemProjetos(ids){
+  guardarOrdemProjetos(ids);
+  // Vários movimentos seguidos viram uma gravação só. Se o banco ainda não tem
+  // a coluna, a ordem segue valendo neste navegador.
+  clearTimeout(salvarOrdemTimer);
+  salvarOrdemTimer = setTimeout(async ()=>{
+    const {error} = await sb.from('profiles').update({ordem_projetos: ids}).eq('id', session.user.id);
+    if(error) console.warn('ordem dos projetos só neste navegador:', error.message);
+  }, 600);
+}
+
+function moverProjeto(id, novoIndice){
+  const ids = state.projects.map(p=>p.id);
+  const de = ids.indexOf(id);
+  if(de === -1 || novoIndice < 0 || novoIndice >= ids.length || novoIndice === de) return false;
+  ids.splice(novoIndice, 0, ids.splice(de, 1)[0]);
+  state.projects = ids.map(i=>state.projects.find(p=>p.id === i));
+  salvarOrdemProjetos(ids);
+  saveProjectsCache();
+  return true;
+}
+
+// No toque, segurar o projeto (~0,4 s) e arrastar para cima ou para baixo:
+// antes de segurar, mexer mais que alguns pixels cancela, e a barra rola
+// normalmente. Com o mouse não precisa segurar: clicar e arrastar já move (e
+// um clique sem arrastar abre o projeto). Alt + seta faz o mesmo pelo teclado.
+const SEGURAR_PROJETO_MS = 400;
+let arrastoProjeto = null;
+let ignorarCliqueProjeto = false;
+
+function iniciarArrastoProjeto(e){
+  if(e.button > 0 || arrastoProjeto) return;
+  const item = e.target.closest('.sidebar-project-item[data-pid]');
+  if(!item || state.projects.length < 2) return;
+  // Sem isto, segurar o botão do mouse e arrastar selecionava o texto da barra.
+  if(e.pointerType === 'mouse') e.preventDefault();
+  const a = arrastoProjeto = {
+    item, id: item.dataset.pid, pointerId: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse',
+    ativo: false, timer: null, itens: [], rects: null, ordem: null, ordemInicial: null
+  };
+  a.timer = setTimeout(()=>levantarProjeto(a), SEGURAR_PROJETO_MS);
+  document.addEventListener('pointermove', moverArrastoProjeto);
+  document.addEventListener('pointerup', terminarArrastoProjeto, {once: true});
+  document.addEventListener('pointercancel', terminarArrastoProjeto, {once: true});
+}
+
+function levantarProjeto(a){
+  if(arrastoProjeto !== a) return;
+  a.ativo = true;
+  a.itens = [...document.querySelectorAll('#sidebar-projects .sidebar-project-item[data-pid]')];
+  a.ordemInicial = a.itens.map(el=>el.dataset.pid);
+  a.ordem = [...a.ordemInicial];
+  a.rects = new Map(a.itens.map(el=>[el.dataset.pid, el.getBoundingClientRect()]));
+  a.item.classList.add('arrastando');
+  document.getElementById('sidebar-projects').classList.add('reordenando');
+  try{ a.item.setPointerCapture(a.pointerId); }catch(err){}
+  if(navigator.vibrate) navigator.vibrate(12);
+}
+
+function moverArrastoProjeto(e){
+  const a = arrastoProjeto;
+  if(!a || e.pointerId !== a.pointerId) return;
+  const dx = e.clientX - a.x, dy = e.clientY - a.y;
+  if(!a.ativo){
+    if(a.mouse && Math.abs(dy) > 4){ clearTimeout(a.timer); levantarProjeto(a); }
+    else{ if(Math.hypot(dx, dy) > 6) cancelarArrastoProjeto(); return; }
+  }
+  a.item.style.transform = `translateY(${dy}px) scale(1.02)`;
+  const meu = a.rects.get(a.id);
+  const centro = meu.top + meu.height / 2 + dy;
+  const centros = a.ordemInicial.map(k=>{ const r = a.rects.get(k); return r.top + r.height / 2; });
+  let idx = 0, melhor = Infinity;
+  centros.forEach((c, i)=>{ const d = Math.abs(c - centro); if(d < melhor){ melhor = d; idx = i; } });
+  const nova = a.ordemInicial.filter(k=>k !== a.id);
+  nova.splice(idx, 0, a.id);
+  if(nova.join() === a.ordem.join()) return;
+  a.ordem = nova;
+  for(const el of a.itens){
+    if(el === a.item) continue;
+    const k = el.dataset.pid;
+    const slot = a.rects.get(a.ordemInicial[nova.indexOf(k)]);
+    const orig = a.rects.get(k);
+    const mover = slot.top - orig.top;
+    el.style.transform = mover ? `translateY(${mover}px)` : '';
+  }
+}
+
+function cancelarArrastoProjeto(){
+  const a = arrastoProjeto;
+  if(!a) return;
+  clearTimeout(a.timer);
+  document.removeEventListener('pointermove', moverArrastoProjeto);
+  document.removeEventListener('pointerup', terminarArrastoProjeto);
+  document.removeEventListener('pointercancel', terminarArrastoProjeto);
+  arrastoProjeto = null;
+}
+
+function terminarArrastoProjeto(e){
+  const a = arrastoProjeto;
+  if(!a) return;
+  cancelarArrastoProjeto();
+  if(!a.ativo) return;
+  // O clique que sai de soltar o dedo não abre o projeto.
+  ignorarCliqueProjeto = true;
+  setTimeout(()=>{ ignorarCliqueProjeto = false; }, 0);
+  const wrap = document.getElementById('sidebar-projects');
+  if(wrap) wrap.classList.remove('reordenando');
+  for(const el of a.itens){ el.style.transform = ''; el.classList.remove('arrastando'); }
+  const mudou = e && e.type === 'pointerup' && a.ordem.join() !== a.ordemInicial.join();
+  if(mudou){
+    moverProjeto(a.id, a.ordem.indexOf(a.id));
+    renderSidebarProjects();
+  }
+}
+
+document.addEventListener('click', e=>{
+  if(ignorarCliqueProjeto && e.target.closest && e.target.closest('.sidebar-project-item')){
+    e.stopPropagation();
+    e.preventDefault();
+  }
+}, true);
+
+// No toque, depois de segurar, o dedo arrasta o projeto em vez de rolar a barra.
+document.addEventListener('touchmove', e=>{
+  if(arrastoProjeto && arrastoProjeto.ativo && e.cancelable) e.preventDefault();
+}, {passive: false});
+
+// Aviso só para leitor de tela, sem toast na vista.
+function anunciarNoApp(texto){
+  let el = document.getElementById('anuncio-app');
+  if(!el){
+    el = document.createElement('div');
+    el.id = 'anuncio-app';
+    el.className = 'sr-only';
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  el.textContent = '';
+  setTimeout(()=>{ el.textContent = texto; }, 30);
+}
+
+function teclaProjeto(e){
+  if(!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  const item = e.target.closest('.sidebar-project-item[data-pid]');
+  if(!item) return;
+  e.preventDefault();
+  const id = item.dataset.pid;
+  const i = state.projects.findIndex(p=>p.id === id);
+  if(!moverProjeto(id, i + (e.key === 'ArrowUp' ? -1 : 1))) return;
+  renderSidebarProjects();
+  const novo = document.querySelector(`#sidebar-projects .sidebar-project-item[data-pid="${id}"]`);
+  if(novo) novo.focus();
+  anunciarNoApp(`${state.projects.find(p=>p.id === id).name}: posição ${state.projects.findIndex(p=>p.id === id) + 1} de ${state.projects.length}`);
+}
+
 function renderSidebarProjects(){
   const wrap = document.getElementById('sidebar-projects');
   if(!wrap) return;
+  if(!wrap.dataset.arrasto){
+    wrap.dataset.arrasto = '1';
+    wrap.addEventListener('pointerdown', iniciarArrastoProjeto);
+    wrap.addEventListener('keydown', teclaProjeto);
+    wrap.addEventListener('contextmenu', e=>{ if(arrastoProjeto && arrastoProjeto.ativo) e.preventDefault(); });
+  }
 
   let html = '';
 
@@ -2764,11 +3428,11 @@ function renderSidebarProjects(){
       <button class="nav-empty-acao" onclick="entrarComCodigoRapido()">Entrar com código de convite</button>`;
   } else {
     html += state.projects.map(p=>{
-      const role = p.myRole === 'owner' ? 'Dono' : (myRoleInProject(p.id) === 'editor' ? 'Editor' : 'Vendo');
+      const role = esc(curtoDoCargo(myRoleInProject(p.id), p));
       const isActive = state.view === 'project' && state.currentProjectId === p.id;
       return `
-        <button class="sidebar-project-item ${isActive?'active':''}" onclick="openProjectView('${p.id}')" title="${esc(p.name)}">
-          <span class="sidebar-project-dot"></span>
+        <button class="sidebar-project-item ${isActive?'active':''}" data-pid="${p.id}" onclick="openProjectView('${p.id}')" title="${esc(p.name)} · arraste para mudar a ordem" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">
+          ${projetoIconeHtml(p, 'p')}
           <span class="sidebar-project-name">${esc(p.name)}</span>
           ${seloNaoLidas(p.id)}
           <span class="sidebar-project-role">${role}</span>
@@ -2790,6 +3454,61 @@ function myRoleInProject(projectId){
 function canEditProject(projectId){
   const role = myRoleInProject(projectId);
   return role === 'owner' || role === 'editor';
+}
+
+// Cargos (RFC 0005): dono, editor, participante e visualizador. O
+// participante mexe nas tarefas, não na estrutura (colunas, notas, canais,
+// ícone, abas). Quem decide de verdade é o RLS (configuracoes_projeto.sql,
+// SEC-085); aqui é só o que a tela mostra. Cargo desconhecido conta como
+// visualizador, o que pode menos.
+const CARGOS = {
+  owner: {nome: 'Dono', curto: 'Dono', nivel: 3, desc: 'Tudo, inclusive cargos, regras e excluir o projeto.'},
+  editor: {nome: 'Editor', curto: 'Editor', nivel: 2, desc: 'Tarefas, colunas, notas, canais, ícone e abas.'},
+  participante: {nome: 'Participante', curto: 'Participa', nivel: 1, desc: 'Cria e mexe nas tarefas, conversa e entra nas salas.'},
+  viewer: {nome: 'Visualizador', curto: 'Vendo', nivel: 0, desc: 'Vê o projeto, conversa e entra nas salas.'}
+};
+const CARGOS_DE_MEMBRO = ['editor', 'participante', 'viewer'];
+
+function cargoValido(role){
+  return role === 'owner' || CARGOS_DE_MEMBRO.includes(role) ? role : 'viewer';
+}
+
+// O dono pode dar outro nome a cada cargo do projeto (RFC 0006): o
+// "Editor" vira "Moderador". O nome é texto de quem escreveu: sempre por
+// esc() no HTML. Sem nome próprio (ou com um que não passa), o padrão.
+const CARGO_NOME_MAX = 24;
+function nomesDosCargos(p){
+  const n = p && p.nomes_cargos;
+  return n && typeof n === 'object' && !Array.isArray(n) ? n : {};
+}
+function nomeDoCargo(role, p){
+  const r = cargoValido(role);
+  const v = nomesDosCargos(p)[r];
+  return typeof v === 'string' && v.trim() && v.length <= CARGO_NOME_MAX && !/[<>\u0000-\u001f\u007f]/.test(v) ? v : CARGOS[r].nome;
+}
+// Na barra lateral cabe pouco: o nome próprio, se houver, ou o curto padrão.
+function curtoDoCargo(role, p){
+  const r = cargoValido(role);
+  const nome = nomeDoCargo(r, p);
+  return nome === CARGOS[r].nome ? CARGOS[r].curto : nome;
+}
+
+// O cargo de qualquer pessoa no projeto, pela lista carregada. null para
+// quem não é (mais) do projeto.
+function cargoNoProjeto(p, uid){
+  if(!p || !uid) return null;
+  if(uid === p.owner_id) return 'owner';
+  const m = (p.members || []).find(x=>x.user_id === uid && x.status === 'accepted');
+  return m ? cargoValido(m.role) : null;
+}
+
+function mexeEmTarefas(projectId){
+  const role = myRoleInProject(projectId);
+  return role === 'owner' || role === 'editor' || role === 'participante';
+}
+
+function opcoesDeCargo(atual, p){
+  return CARGOS_DE_MEMBRO.map(r=>`<option value="${r}" ${r === atual ? 'selected' : ''}>${esc(nomeDoCargo(r, p))}</option>`).join('');
 }
 
 // Título de seção da barra lateral com o + que só aparece ao passar o mouse
@@ -2824,7 +3543,7 @@ async function createProject(){
 // com clique fora e com Esc.
 function itensNovoProjeto(){
   const item = (k, nome, desc)=>`<button role="menuitem" class="novo-menu-item" onclick="escolherNovoProjeto('${k}')"><span class="novo-menu-nome">${nome}</span><span class="novo-menu-desc">${desc}</span></button>`;
-  return item('criar', 'Criar projeto', 'Quadro, chat e chamadas')
+  return item('criar', 'Criar projeto', 'Quadro, canais e salas de voz')
     + item('codigo', 'Entrar com código', 'O código ou link do convite');
 }
 
@@ -2844,7 +3563,7 @@ function entrarComCodigoRapido(){ abrirProjetoRapido('codigo'); }
 const PROJETO_RAPIDO = {
   criar: {
     titulo: 'Novo projeto',
-    texto: 'Um quadro do time, com chat e chamadas. Depois de criar, chame quem quiser pelo botão Convidar.',
+    texto: 'Um quadro do time, com canais de texto e salas de voz. Depois de criar, chame quem quiser pelo botão Convidar.',
     rotulo: 'Nome do projeto', placeholder: 'Ex: Lançamento da loja', dica: '',
     ok: 'Criar projeto', enviando: 'Criando…', max: 80
   },
@@ -2972,13 +3691,15 @@ async function inviteToProject(projectId){
   if(email === (session.user.email || '').toLowerCase()){showToast('Esse é o seu email — você já está no projeto.', 'erro');return;}
   const p = state.projects.find(x=>x.id===projectId);
   if(p && p.members.some(m=>m.invited_email === email)){showToast('Essa pessoa já foi convidada para este projeto.', 'erro');return;}
+  const role = cargoValido(roleSelect.value);
+  if(!cargosParaConvidar(projectId).includes(role)){showToast('Seu cargo não convida para esse cargo.', 'erro');return;}
   const {error} = await sb.from('project_members').insert({
     project_id: projectId,
     invited_email: email,
-    role: roleSelect.value,
+    role,
     status: 'pending'
   });
-  if(error){console.error(error);showToast('Não deu para enviar o convite. Confira o email e tente de novo.', 'erro');return;}
+  if(error){console.error(error);showToast(erroDeCargo(error, role) || 'Não deu para enviar o convite. Confira o email e tente de novo.', 'erro');return;}
   emailInput.value = '';
   await loadProjects();
   renderProjectsModal();
@@ -2999,21 +3720,26 @@ function genInviteCode(){
 async function generateInviteCode(projectId){
   const roleSelect = document.getElementById(`code-role-${projectId}`);
   const code = genInviteCode();
+  const role = cargoValido(roleSelect.value);
+  if(!cargosParaConvidar(projectId).includes(role)){showToast('Seu cargo não convida para esse cargo.', 'erro');return;}
   const {error} = await sb.from('project_members').insert({
     project_id: projectId,
     invited_email: null,
-    role: roleSelect.value,
+    role,
     status: 'pending',
     code
   });
-  if(error){console.error(error);showToast('Não deu para gerar o código. Tente de novo em instantes.', 'erro');return;}
+  if(error){console.error(error);showToast(erroDeCargo(error, role) || 'Não deu para gerar o código. Tente de novo em instantes.', 'erro');return;}
   await loadProjects();
   renderProjectsModal();
+  // Só o dono vê os convites pendentes na lista (SEC-044): quem não é dono
+  // fica com o código no aviso, que dura mais.
+  const dono = (state.projects.find(x=>x.id === projectId) || {}).myRole === 'owner';
   try{
     await navigator.clipboard.writeText(linkDoConvite(code));
     showToast(`Código ${code} gerado e link copiado. Mande para uma pessoa.`);
   }catch(e){
-    showToast(`Código gerado: ${code}. Use "Copiar link" ao lado dele.`);
+    showToast(dono ? `Código gerado: ${code}. Use "Copiar link" ao lado dele.` : `Código gerado: ${code}. Anote e mande para a pessoa: ela entra com ele em "Entrar com código".`);
   }
 }
 
@@ -3052,7 +3778,48 @@ async function removeMember(memberId){
   if(error){console.error(error);showToast('Não deu para concluir a ação. Tente de novo em instantes.', 'erro');return;}
   await loadProjects();
   renderProjectsModal();
+  if(configProjeto) desenharConfigProjeto();
   showToast('Removido');
+}
+
+// Sem o configuracoes_projeto.sql, a policy de convite recusa o participante e
+// a função de mudar cargo não existe: o aviso diz o que falta.
+function erroDeCargo(error, role){
+  if(!error) return '';
+  const t = `${error.message || ''} ${error.code || ''}`;
+  if(/PGRST202|42883/.test(t)) return 'Mudar cargo precisa do supabase/configuracoes_projeto.sql. Rode ele no Supabase.';
+  if(role === 'participante' && /row-level security|42501|check/.test(t)) return 'O cargo Participante precisa do supabase/configuracoes_projeto.sql. Rode ele no Supabase.';
+  if(/row-level security|42501/.test(t)) return 'O banco recusou o convite. Se você não é o dono, confira na aba Cargos se o seu cargo convida, e se o supabase/configuracoes_projeto.sql novo já rodou.';
+  if(/cargo_sem_permissao/.test(t)) return 'Só o dono do projeto muda cargos.';
+  return '';
+}
+
+// O dono muda o cargo pela função do banco (SEC-084): o UPDATE direto em
+// project_members continua fechado, para o convidado não escolher o próprio
+// cargo ao aceitar. O select volta ao cargo de antes se não der.
+async function mudarCargo(memberId, role, select){
+  role = cargoValido(role);
+  let p = null, m = null;
+  for(const x of state.projects){ const achou = (x.members || []).find(y=>y.id === memberId); if(achou){ p = x; m = achou; break; } }
+  if(!p || !m || role === 'owner' || !podeMudarCargoDe(p.id, m) || !cargosParaDar(p.id).includes(role)) return;
+  const antes = cargoValido(m.role);
+  if(antes === role) return;
+  if(select) select.disabled = true;
+  const {error} = await sb.rpc('definir_cargo_membro', {p_membro: memberId, p_cargo: role});
+  if(select) select.disabled = false;
+  if(error){
+    console.error(error);
+    if(select) select.value = antes;
+    showToast(erroDeCargo(error, role) || 'Não deu para mudar o cargo. Tente de novo em instantes.', 'erro');
+    return;
+  }
+  m.role = role;
+  const nome = (m.profile && m.profile.name) || m.invited_email || 'O convite';
+  showToast(`${nome} agora é ${nomeDoCargo(role, p)}`);
+  await loadProjects();
+  if(document.getElementById('projects-modal').classList.contains('open')) renderProjectsModal();
+  if(configProjeto) desenharConfigProjeto();
+  safeRerender();
 }
 
 async function acceptInvite(memberId){
@@ -3118,12 +3885,16 @@ function flushNotesIfPending(){
 
 function openProjectView(projectId){
   flushNotesIfPending();
+  const outroLugar = state.currentProjectId !== projectId || state.view !== 'project';
   if(state.currentProjectId !== projectId) state.projCalSelectedDate = null;
   if(state.view !== 'project') state.viewBeforeProject = state.view;
-  if(state.currentProjectId !== projectId || state.view !== 'project') state.projectTasksView = visaoProjetoSalva(projectId);
+  if(outroLugar) state.projectTasksView = visaoProjetoSalva(projectId);
   state.currentProjectId = projectId;
   state.view = 'project';
-  render();
+  // Chegar num projeto (ou trocar de projeto) tem a transição da tela; clicar
+  // no projeto em que já se está só redesenha.
+  if(outroLugar) trocarComTransicao(()=>render(), 'projeto', false);
+  else render();
   window.scrollTo(0,0);
 }
 
@@ -3220,14 +3991,27 @@ async function insertProjectImage(){
 
 // Quadro, calendário ou notas na página do projeto. Vale para todos os
 // projetos e fica salvo no aparelho, como a aba do Desafio.
-// Cada projeto lembra a última aba; o primeiro acesso abre no Início.
+// Cada projeto lembra a última aba; o primeiro acesso abre na Visão geral.
 const VISOES_PROJETO = ['inicio', 'kanban', 'calendar', 'notes', 'chat'];
+const ABAS_PROJETO = {inicio: 'Visão geral', kanban: 'Quadro', calendar: 'Calendário', notes: 'Notas', chat: 'Canais'};
+
+// A ordem das abas é do projeto e igual para todos (projects.ordem_abas,
+// configuracoes_projeto.sql, RFC 0005). Chave desconhecida sai; aba que
+// faltar entra no fim, na ordem padrão.
+function ordemAbasDoProjeto(p){
+  const salva = p && Array.isArray(p.ordem_abas) ? p.ordem_abas.filter(k=>VISOES_PROJETO.includes(k)) : [];
+  const unicas = [...new Set(salva)];
+  return [...unicas, ...VISOES_PROJETO.filter(k=>!unicas.includes(k))];
+}
+
+// Sem aba guardada, abre a primeira da ordem do projeto.
 function visaoProjetoSalva(pid){
   if(!pid) return 'inicio';
+  const primeira = ordemAbasDoProjeto(state.projects.find(x=>x.id === pid))[0];
   try{
     const v = localStorage.getItem(`projectView:${pid}`);
-    return VISOES_PROJETO.includes(v) ? v : 'inicio';
-  }catch(e){ return 'inicio'; }
+    return VISOES_PROJETO.includes(v) ? v : primeira;
+  }catch(e){ return primeira; }
 }
 
 function setProjectTasksView(visao){
@@ -3241,13 +4025,79 @@ function setProjectTasksView(visao){
   // Quadro e no Calendário.
   if(antes !== visao){
     const comFiltros = v => v === 'kanban' || v === 'calendar';
+    const ordem = ordemAbasDoProjeto(state.projects.find(x=>x.id === state.currentProjectId));
     trocaDeAba = {
-      volta: VISOES_PROJETO.indexOf(visao) < VISOES_PROJETO.indexOf(antes),
+      de: antes,
+      volta: ordem.indexOf(visao) < ordem.indexOf(antes),
       filtros: comFiltros(visao) && !comFiltros(antes)
     };
+    realceAntes = medirRealceDasAbas();
   }
   skipEntranceOnce = true;
-  render();
+  if(antes !== visao) trocarComTransicao(()=>render(), 'aba', trocaDeAba.volta);
+  else render();
+}
+
+// O realce da aba ativa anda da aba de antes até a nova (RFC 0005, Q18). Cada
+// render cria a barra de novo; o lugar de antes é medido antes e entra aqui.
+let realceAntes = null;
+
+function medirRealceDasAbas(){
+  const r = document.querySelector('#main .proj-view-abas .proj-aba-realce');
+  if(!r) return null;
+  const x = r.style.getPropertyValue('--realce-x'), w = r.style.getPropertyValue('--realce-w');
+  return x && w ? {x, w} : null;
+}
+
+function posicionarRealceDasAbas(de){
+  const caixa = document.querySelector('#main .proj-view-abas');
+  const r = caixa && caixa.querySelector('.proj-aba-realce');
+  const ativa = caixa && caixa.querySelector('.proj-view-aba.ativa');
+  if(!r || !ativa) return;
+  const x = `${ativa.offsetLeft}px`, w = `${ativa.offsetWidth}px`;
+  r.classList.add('sem-animar');
+  if(de && (de.x !== x || de.w !== w)){
+    r.style.setProperty('--realce-x', de.x);
+    r.style.setProperty('--realce-w', de.w);
+    void r.offsetWidth;
+    r.classList.remove('sem-animar');
+  }
+  r.style.setProperty('--realce-x', x);
+  r.style.setProperty('--realce-w', w);
+  if(r.classList.contains('sem-animar')){ void r.offsetWidth; r.classList.remove('sem-animar'); }
+}
+window.addEventListener('resize', ()=>posicionarRealceDasAbas(null));
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>posicionarRealceDasAbas(null));
+
+// Troca de aba ou de projeto pela View Transition do navegador: a tela velha
+// sai (recua para o lado, ou afunda) enquanto a nova entra com as animações
+// do CSS. Sem a API, com menos movimento pedido, com uma chamada aberta (o
+// vídeo congelaria na captura) ou com um modal por cima, a troca é direta e
+// só a entrada anima.
+let trocaVtSeq = 0;
+function trocarComTransicao(mudar, tipo, volta){
+  const reduzir = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(!document.startViewTransition || reduzir || chamada || document.visibilityState !== 'visible' || topOpenModal()){ mudar(); return; }
+  const raiz = document.documentElement;
+  const meu = ++trocaVtSeq;
+  raiz.dataset.troca = tipo;
+  if(volta) raiz.dataset.trocaVolta = ''; else delete raiz.dataset.trocaVolta;
+  const limpar = ()=>{
+    if(trocaVtSeq !== meu) return;
+    delete raiz.dataset.troca;
+    delete raiz.dataset.trocaVolta;
+  };
+  try{
+    const t = document.startViewTransition(mudar);
+    // Uma troca nova no meio de outra faz o navegador pular a antiga; não é erro.
+    t.ready.catch(()=>{});
+    t.updateCallbackDone.catch(()=>{});
+    const vigia = setTimeout(()=>{ try{ t.skipTransition(); }catch(e){} }, 1200);
+    t.finished.then(()=>{ clearTimeout(vigia); limpar(); }, ()=>{ clearTimeout(vigia); limpar(); });
+  }catch(e){
+    limpar();
+    mudar();
+  }
 }
 
 // Dono e membros aceitos, cada um com o perfil que tiver carregado.
@@ -3333,8 +4183,11 @@ function renderProjectPage(){
   }
   const isOwner = p.myRole === 'owner';
   const role = myRoleInProject(p.id);
+  // canEdit é a estrutura (colunas, notas, ícone); mexe é criar e mexer nas
+  // tarefas, que o participante também faz.
   const canEdit = isOwner || role === 'editor';
-  const roleLabel = isOwner ? 'Dono' : (role === 'editor' ? 'Editor' : 'Visualizador');
+  const mexe = mexeEmTarefas(p.id);
+  const roleLabel = esc(nomeDoCargo(isOwner ? 'owner' : role, p));
   // Itens = tarefas e eventos; o quadro e as contagens são só das tarefas.
   const projectItems = state.tasks.filter(t=>t.project_id===p.id);
   const projectTasks = projectItems.filter(t=>!ehEvento(t));
@@ -3379,13 +4232,11 @@ function renderProjectPage(){
     ? 'Nenhuma tarefa ainda'
     : `${openCount} em aberto · ${doneCount} concluída${doneCount!==1?'s':''}`;
 
-  const abas = [
-    {key:'inicio', label:'Início'},
-    {key:'kanban', label:'Quadro'},
-    {key:'calendar', label:'Calendário'},
-    {key:'notes', label:'Notas', marca: !asNotes && (state.notasProjeto[p.id] && !state.notasProjeto[p.id].semTabela ? state.notasProjeto[p.id].lista.length > 0 : projectHasNotes(p))},
-    {key:'chat', label:'Chat', selo: !asChat}
-  ];
+  const extrasDaAba = {
+    notes: {marca: !asNotes && (state.notasProjeto[p.id] && !state.notasProjeto[p.id].semTabela ? state.notasProjeto[p.id].lista.length > 0 : projectHasNotes(p))},
+    chat: {selo: !asChat}
+  };
+  const abas = ordemAbasDoProjeto(p).map(key=>({key, label: ABAS_PROJETO[key], ...(extrasDaAba[key] || {})}));
 
   const filtros = (asNotes || asInicio || asChat) ? '' : `
       <div class="proj-filtros">
@@ -3415,16 +4266,16 @@ function renderProjectPage(){
 
   let corpo;
   if(asInicio){
-    corpo = renderProjectInicio(p, canEdit, projectItems, projectTasks, cols);
+    corpo = renderProjectInicio(p, canEdit, projectItems, projectTasks, cols, mexe);
   } else if(asNotes){
     corpo = renderProjectNotes(p, canEdit);
   } else if(asChat){
     corpo = renderProjectChat(p);
-  } else if(!asCalendar && !canEdit && projectTasks.length === 0){
+  } else if(!asCalendar && !mexe && projectTasks.length === 0){
     corpo = `<div class="glass proj-surface proj-vazio"><strong>Nenhuma tarefa neste projeto ainda.</strong>Quem edita o projeto cria as tarefas aqui; elas aparecem para você assim que forem criadas.</div>`;
   } else if(asCalendar){
     corpo = `<div class="glass proj-surface">${renderProjectCalendar(p, filteredProjectTasks)}</div>
-      ${state.projCalSelectedDate ? renderDayPanel(state.projCalSelectedDate, groupTasksByCalDate(filteredProjectTasks)[state.projCalSelectedDate] || [], {projectId: p.id, canEdit}) : ''}`;
+      ${state.projCalSelectedDate ? renderDayPanel(state.projCalSelectedDate, groupTasksByCalDate(filteredProjectTasks)[state.projCalSelectedDate] || [], {projectId: p.id, canEdit: mexe}) : ''}`;
   } else {
     corpo = `
       <div class="kanban kanban-projeto">
@@ -3433,7 +4284,7 @@ function renderProjectPage(){
           const collapsed = col.hidden && !state.expandedCols.has(col.key);
           if(collapsed){
             return `
-              <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
+              <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" role="button" tabindex="0" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                 <div class="kb-col-collapsed-label"><span class="kb-col-dot" style="background:${corSegura(col.color)}"></span>${esc(col.name)}</div>
                 <div class="kb-col-count">${list.length}</div>
@@ -3472,13 +4323,19 @@ function renderProjectPage(){
         <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
       </button>
       <div class="proj-head-main">
+        ${temPermissaoVoz(p.id, 'icone')
+          ? `<button type="button" class="proj-icone-btn" onclick="abrirIconeProjeto('${p.id}')" title="Mudar o ícone do projeto" aria-label="Mudar o ícone do projeto">${projetoIconeHtml(p, 'g')}<span class="proj-icone-lapis" aria-hidden="true"><svg focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg></span></button>`
+          : projetoIconeHtml(p, 'g')}
         <h1 class="proj-title">${esc(p.name)}</h1>
         <div class="proj-meta">
-          <button class="proj-people" onclick="openProjectsModal()" title="${isOwner ? 'Ver e gerenciar membros' : 'Ver membros'}">
-            <span class="proj-avatars">${avatares}${excedente}</span>
-            <span>${people.length} pessoa${people.length!==1?'s':''}</span>
-          </button>
-          <span class="proj-role ${canEdit ? '' : 'leitura'}">${roleLabel}${canEdit ? '' : ' · só leitura'}</span>
+          <div class="proj-pessoas">
+            <button class="proj-people" onclick="alternarPessoasDoProjeto(this)" aria-haspopup="dialog" aria-expanded="false" title="Ver quem está no projeto">
+              <span class="proj-avatars">${avatares}${excedente}</span>
+              <span>${people.length} pessoa${people.length!==1?'s':''}</span>
+            </button>
+            <div class="proj-pessoas-pop" role="dialog" aria-label="${esc(`Pessoas em ${p.name}`)}" hidden>${pessoasDoProjetoHtml(p, isOwner)}</div>
+          </div>
+          <span class="proj-role ${mexe ? '' : 'leitura'}">${roleLabel}${mexe ? '' : ' · só leitura'}</span>
           <span class="proj-andamento">${andamento}</span>
         </div>
       </div>
@@ -3486,17 +4343,18 @@ function renderProjectPage(){
         <button class="btn-back refresh-btn" onclick="refreshAll()" title="Atualizar agora" aria-label="Atualizar agora">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
         </button>
-        ${botaoIniciarChamadaHtml(p)}
-        ${isOwner ? `<button class="btn-secondary btn-com-icone" onclick="convidarNoProjeto('${p.id}')"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>Convidar</button>` : ''}
+        <button class="btn-back proj-config-btn" onclick="abrirConfigProjeto('${p.id}')" title="Configurações do projeto" aria-label="Configurações do projeto">${ICONE_ENGRENAGEM}</button>
+        ${podeConvidar(p.id) ? `<button class="btn-secondary btn-com-icone" onclick="convidarNoProjeto('${p.id}')"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>Convidar</button>` : ''}
         ${canEdit && visao === 'kanban' ? `<button class="btn-secondary" onclick="openColumnModal(null, '${p.id}')">+ Nova coluna</button>` : ''}
-        ${canEdit ? renderMenuNovo() : ''}
+        ${mexe ? renderMenuNovo(canEdit) : ''}
       </div>
     </header>
 
     ${faixaChamadaHtml(p)}
 
     <div class="proj-toolbar">
-      <div class="proj-view-abas" role="group" aria-label="Ver o projeto como">
+      <div class="proj-view-abas com-realce" role="group" aria-label="Ver o projeto como">
+        <span class="proj-aba-realce sem-animar" aria-hidden="true"></span>
         ${abas.map(a=>`<button class="proj-view-aba ${visao===a.key ? 'ativa' : ''}" data-aba="${a.key}" aria-pressed="${visao===a.key}" onclick="setProjectTasksView('${a.key}')">${a.label}${a.marca ? '<span class="proj-view-marca" title="Tem notas"></span>' : ''}${a.selo ? seloNaoLidas(p.id) : ''}</button>`).join('')}
       </div>
       ${filtros}
@@ -3504,6 +4362,553 @@ function renderProjectPage(){
 
     ${corpo}
   `;
+}
+
+/* ---------- configurações do projeto (RFC 0005) ---------- */
+// A engrenagem ao lado do Convidar, como as configurações de um servidor do
+// Discord: Geral, Abas, Cargos e Membros. Todo mundo do projeto abre e vê como
+// está; os controles só aparecem para quem pode mudar, e o banco confere de
+// novo (configuracoes_projeto.sql, SEC-084 a SEC-086).
+
+const ICONE_ENGRENAGEM = '<svg aria-hidden="true" focusable="false" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>';
+const ICONE_PEGA = '<svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg>';
+const SETA_ACIMA = '<svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>';
+const SETA_ABAIXO = '<svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+
+const SECOES_CONFIG_PROJETO = [
+  ['geral', 'Geral', '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 9h8M8 13h8M8 17h5"/>'],
+  ['abas', 'Abas', '<rect x="3" y="5" width="18" height="15" rx="2"/><path d="M3 10h18M9 5v5M15 5v5"/>'],
+  ['cargos', 'Cargos', '<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/>'],
+  ['membros', 'Membros', '<path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>']
+];
+
+// As permissões de cada cargo (regras de cargo). O dono tem todas sempre; sem
+// regra salva, vale o padrão: o editor com as três e o participante
+// convidando. Convidar é só para cargo igual ou abaixo do de quem convida.
+// RFC 0006: nome e ícone separados, canais de texto e salas separados, e mudar
+// cargos. O padrão do editor é o que ele já fazia; "cargos" fica só com o dono.
+const PERMISSOES_VOZ = {
+  convidar: {grupo: 'Pessoas', nome: 'Convidar pessoas', desc: 'Cria convite por email ou por código, para cargo igual ou abaixo do seu.'},
+  cargos: {grupo: 'Pessoas', nome: 'Mudar cargos', desc: 'Muda o cargo de quem está igual ou abaixo, nunca o próprio nem para cima do seu.'},
+  nome: {grupo: 'Projeto', nome: 'Mudar o nome do projeto', desc: 'O nome que aparece para todo mundo.'},
+  icone: {grupo: 'Projeto', nome: 'Mudar a foto do projeto', desc: 'O ícone ou a imagem do projeto.'},
+  texto: {grupo: 'Canais', nome: 'Criar e editar canais de texto', desc: 'Criar, renomear, ordenar e apagar canais de texto e categorias.'},
+  voz: {grupo: 'Canais', nome: 'Criar e editar salas de voz', desc: 'Criar, renomear, ordenar e apagar salas de voz e categorias.'},
+  silenciar: {grupo: 'Salas de voz', nome: 'Silenciar outros nas salas', desc: 'Fecha o microfone de alguém na chamada, em todas as salas, até alguém liberar.'},
+  mover: {grupo: 'Salas de voz', nome: 'Mover e desconectar outros', desc: 'Leva alguém para outra sala de voz ou tira da chamada.'}
+};
+const REGRAS_PADRAO = {editor: ['convidar', 'nome', 'icone', 'texto', 'voz', 'silenciar', 'mover'], participante: ['convidar'], viewer: []};
+
+// Criar e mexer num canal pede a regra do tipo dele; categoria, qualquer uma.
+function podeMexerNoCanal(pid, tipo){
+  if(canaisSemTabela) return false;
+  if(tipo === 'texto') return temPermissaoVoz(pid, 'texto');
+  if(tipo === 'voz') return temPermissaoVoz(pid, 'voz');
+  if(tipo === 'categoria') return temPermissaoVoz(pid, 'texto') || temPermissaoVoz(pid, 'voz');
+  return false;
+}
+
+// Mudar o cargo de alguém: o dono, ou quem tem a regra, sobre cargo igual ou
+// abaixo do seu e nunca o próprio (definir_cargo_membro confere de novo).
+function podeMudarCargoDe(pid, m){
+  const p = state.projects.find(x=>x.id === pid);
+  if(!p || !m) return false;
+  if(p.myRole === 'owner') return true;
+  const meu = cargoNoProjeto(p, session.user.id);
+  if(!meu || m.user_id === session.user.id || !temPermissaoVoz(pid, 'cargos')) return false;
+  return CARGOS[cargoValido(m.role)].nivel <= CARGOS[meu].nivel;
+}
+
+function cargosParaDar(pid){
+  const p = state.projects.find(x=>x.id === pid);
+  if(p && p.myRole === 'owner') return CARGOS_DE_MEMBRO;
+  const meu = cargoNoProjeto(p, session.user.id);
+  return meu ? CARGOS_DE_MEMBRO.filter(r=>CARGOS[r].nivel <= CARGOS[meu].nivel) : [];
+}
+
+function podeConvidar(pid){
+  return temPermissaoVoz(pid, 'convidar');
+}
+
+// Os cargos que eu posso dar num convite: o meu e os de baixo (o dono, todos).
+function cargosParaConvidar(pid){
+  const p = state.projects.find(x=>x.id === pid);
+  const meu = cargoNoProjeto(p, session.user.id);
+  if(!meu || !podeConvidar(pid)) return [];
+  return CARGOS_DE_MEMBRO.filter(r=>CARGOS[r].nivel <= CARGOS[meu].nivel);
+}
+
+function opcoesDeConvite(pid){
+  const cargos = cargosParaConvidar(pid);
+  const p = state.projects.find(x=>x.id === pid);
+  const padrao = cargos.includes('editor') ? 'editor' : cargos[0];
+  return cargos.map(r=>`<option value="${r}" ${r === padrao ? 'selected' : ''}>${esc(nomeDoCargo(r, p))}</option>`).join('');
+}
+
+function regrasDoProjeto(p){
+  const r = p && p.regras_cargos && typeof p.regras_cargos === 'object' && !Array.isArray(p.regras_cargos) ? p.regras_cargos : {};
+  const out = {};
+  for(const cargo of CARGOS_DE_MEMBRO){
+    const lista = Array.isArray(r[cargo]) ? r[cargo] : REGRAS_PADRAO[cargo];
+    out[cargo] = Object.keys(PERMISSOES_VOZ).filter(k=>lista.includes(k));
+  }
+  return out;
+}
+
+function temPermissaoVoz(pid, perm, uid){
+  const p = state.projects.find(x=>x.id === pid);
+  const cargo = cargoNoProjeto(p, uid || (session && session.user.id));
+  if(!cargo || !PERMISSOES_VOZ[perm]) return false;
+  return cargo === 'owner' || regrasDoProjeto(p)[cargo].includes(perm);
+}
+
+// O que a tela oferece; quem decide é o banco (pode_moderar, SEC-087).
+// Ninguém modera o dono, e cada um só modera cargo igual ou abaixo do seu.
+function podeModerar(pid, alvo, perm){
+  const p = state.projects.find(x=>x.id === pid);
+  if(!p || !alvo || moderacaoSemTabela) return false;
+  const eu = cargoNoProjeto(p, session.user.id), dele = cargoNoProjeto(p, alvo);
+  if(!eu || !dele || dele === 'owner') return false;
+  if(CARGOS[dele].nivel > CARGOS[eu].nivel) return false;
+  return perm ? temPermissaoVoz(pid, perm) : (temPermissaoVoz(pid, 'silenciar') || temPermissaoVoz(pid, 'mover'));
+}
+
+function faltaColuna(error){
+  return !!error && (['42703', 'PGRST204'].includes(error.code) || /column|coluna/i.test(error.message || ''));
+}
+
+let configProjeto = null;
+
+function abrirConfigProjeto(pid, secao){
+  const p = state.projects.find(x=>x.id === pid);
+  if(!p) return;
+  alternarPessoasDoProjeto(null, true);
+  const mesma = configProjeto && configProjeto.pid === pid;
+  configProjeto = {pid, secao: secao || (mesma ? configProjeto.secao : 'geral')};
+  desenharConfigProjeto();
+  document.getElementById('config-projeto').classList.add('open');
+  setTimeout(()=>{
+    const b = document.querySelector('#config-projeto .set-aba[aria-selected="true"]');
+    if(b) b.focus();
+  }, 40);
+}
+
+function fecharConfigProjeto(){
+  document.getElementById('config-projeto').classList.remove('open');
+  const redesenhar = configProjeto && configProjeto.redesenharAoFechar;
+  configProjeto = null;
+  // Um cargo renomeado aparece no topo do projeto: redesenha só agora, para
+  // a página não passar por cima do diálogo aberto.
+  if(redesenhar && state.view === 'project'){ skipEntranceOnce = true; safeRerender(); }
+}
+
+function abrirSecaoProjeto(secao, focar){
+  if(!configProjeto) return;
+  configProjeto.secao = secao;
+  desenharConfigProjeto();
+  const paineis = document.getElementById('config-projeto-paineis');
+  if(paineis) paineis.scrollTop = 0;
+  if(focar){
+    const b = document.querySelector(`#config-projeto .set-aba[data-secao="${secao}"]`);
+    if(b) b.focus();
+  }
+}
+
+document.addEventListener('keydown', (e)=>{
+  const aba = e.target.closest && e.target.closest('#config-projeto .set-aba');
+  if(!aba || !['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const chaves = SECOES_CONFIG_PROJETO.map(s=>s[0]);
+  const i = chaves.indexOf(aba.dataset.secao);
+  const n = e.key === 'Home' ? 0 : e.key === 'End' ? chaves.length - 1
+    : (i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1) + chaves.length) % chaves.length;
+  e.preventDefault();
+  abrirSecaoProjeto(chaves[n], true);
+});
+
+// Redesenha o modal inteiro a partir do estado; o foco e o que está sendo
+// digitado no nome voltam para onde estavam.
+function desenharConfigProjeto(){
+  const c = configProjeto;
+  if(!c) return;
+  const p = state.projects.find(x=>x.id === c.pid);
+  if(!p){ fecharConfigProjeto(); return; }
+  const caixa = document.getElementById('config-projeto');
+  const ativo = document.activeElement;
+  const foco = ativo && caixa.contains(ativo) ? (ativo.dataset.foco || ativo.id) : null;
+  const campoNome = document.getElementById('cp-nome');
+  const rascunhoNome = campoNome && campoNome.dataset.mexido === '1' ? campoNome.value : null;
+  const meu = cargoValido(myRoleInProject(p.id));
+  document.getElementById('config-projeto-icone').innerHTML = projetoIconeHtml(p, 'm');
+  document.getElementById('config-projeto-sub').textContent = `${p.name} · você é ${nomeDoCargo(meu, p)}`;
+  document.getElementById('config-projeto-nav').innerHTML = SECOES_CONFIG_PROJETO.map(([k, nome, icone])=>`
+    <button class="set-aba" role="tab" id="cp-aba-${k}" data-secao="${k}" aria-controls="cp-${k}" aria-selected="${c.secao === k}" tabindex="${c.secao === k ? 0 : -1}" onclick="abrirSecaoProjeto('${k}')">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${icone}</svg>
+      ${nome}
+    </button>`).join('');
+  const corpo = c.secao === 'abas' ? painelAbasProjeto(p)
+    : c.secao === 'cargos' ? painelCargosProjeto(p)
+    : c.secao === 'membros' ? painelMembrosProjeto(p)
+    : painelGeralProjeto(p);
+  document.getElementById('config-projeto-paineis').innerHTML = `
+    <section class="set-painel cp-painel" role="tabpanel" id="cp-${c.secao}" aria-labelledby="cp-aba-${c.secao}">${corpo}</section>`;
+  if(rascunhoNome !== null){
+    const novo = document.getElementById('cp-nome');
+    if(novo){ novo.value = rascunhoNome; novo.dataset.mexido = '1'; }
+  }
+  if(foco){
+    const el = caixa.querySelector(`[data-foco="${foco}"]`) || document.getElementById(foco);
+    if(el) el.focus({preventScroll: true});
+  }
+}
+
+function painelGeralProjeto(p){
+  // Nome e ícone são regras separadas (RFC 0006).
+  const pode = temPermissaoVoz(p.id, 'nome');
+  const podeIcone = temPermissaoVoz(p.id, 'icone');
+  const dono = p.myRole === 'owner';
+  const meu = cargoValido(myRoleInProject(p.id));
+  return `
+    <h3 class="set-painel-titulo">Geral</h3>
+    <div class="cp-identidade">
+      ${podeIcone
+        ? `<button type="button" class="proj-icone-btn cp-icone-btn" data-foco="cp-icone" onclick="abrirIconeProjeto('${p.id}')" title="Mudar o ícone do projeto" aria-label="Mudar o ícone do projeto">${projetoIconeHtml(p, 'g')}<span class="proj-icone-lapis" aria-hidden="true">${ICONE_LAPIS}</span></button>`
+        : projetoIconeHtml(p, 'g')}
+      <div class="cp-nome-campos">
+        <label class="set-rotulo" for="cp-nome">Nome do projeto</label>
+        <div class="cp-nome-linha">
+          <input type="text" class="input" id="cp-nome" maxlength="80" autocomplete="off" value="${esc(p.name)}" ${pode ? '' : 'readonly aria-readonly="true"'} oninput="this.dataset.mexido='1';atualizarNomeConfig()" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarNomeProjeto();}">
+          ${pode ? '<button type="button" class="btn-primary" id="cp-nome-salvar" onclick="salvarNomeProjeto()" disabled>Salvar</button>' : ''}
+        </div>
+        ${pode && podeIcone ? '' : `<p class="cp-nota">${!pode && !podeIcone ? 'Seu cargo não muda o nome nem o ícone.' : !pode ? 'Seu cargo muda o ícone, mas não o nome.' : 'Seu cargo muda o nome, mas não o ícone.'} Quem decide é o dono, em Cargos.</p>`}
+      </div>
+    </div>
+    <div class="set-linha">
+      <div class="set-linha-texto">
+        <div class="set-linha-titulo">Seu cargo: ${esc(nomeDoCargo(meu, p))}</div>
+        <div class="set-linha-desc">${esc(CARGOS[meu].desc)}</div>
+      </div>
+      <button type="button" class="btn-secondary" data-foco="cp-ver-cargos" onclick="abrirSecaoProjeto('cargos')">Ver cargos</button>
+    </div>
+    <div class="set-linha">
+      <div class="set-linha-texto">
+        <div class="set-linha-titulo">${dono ? 'Excluir o projeto' : 'Sair do projeto'}</div>
+        <div class="set-linha-desc">${dono ? 'Some para todo mundo, com canais e mensagens. As tarefas voltam a ser privadas.' : 'Você perde o acesso às tarefas, aos canais e às salas dele.'}</div>
+      </div>
+      <button type="button" class="btn-danger" onclick="${dono ? `excluirProjetoDaConfig('${p.id}')` : `sairDoProjetoDaConfig('${p.id}')`}">${dono ? 'Excluir' : 'Sair'}</button>
+    </div>`;
+}
+
+function atualizarNomeConfig(){
+  const c = configProjeto;
+  const p = c && state.projects.find(x=>x.id === c.pid);
+  const campo = document.getElementById('cp-nome');
+  const ok = document.getElementById('cp-nome-salvar');
+  if(!p || !campo || !ok) return;
+  const nome = campo.value.trim();
+  ok.disabled = !nome || nome === p.name;
+}
+
+async function salvarNomeProjeto(){
+  const c = configProjeto;
+  const p = c && state.projects.find(x=>x.id === c.pid);
+  const campo = document.getElementById('cp-nome');
+  if(!p || !campo || !temPermissaoVoz(p.id, 'nome')) return;
+  const nome = campo.value.trim().slice(0, 80);
+  if(!nome){ showToast('O projeto precisa de um nome.', 'erro'); campo.focus(); return; }
+  if(nome === p.name) return;
+  const ok = document.getElementById('cp-nome-salvar');
+  if(ok){ ok.disabled = true; ok.textContent = 'Salvando…'; }
+  const {data, error} = await sb.from('projects').update({name: nome}).eq('id', p.id).select('id, name').maybeSingle();
+  if(error || !data){
+    if(error) console.error(error);
+    if(ok){ ok.textContent = 'Salvar'; ok.disabled = false; }
+    showToast(error ? 'Não deu para salvar o nome. Confira a conexão e tente de novo.' : 'Só o dono e quem edita mudam o nome.', 'erro');
+    return;
+  }
+  p.name = data.name;
+  saveProjectsCache();
+  campo.dataset.mexido = '';
+  renderSidebarProjects();
+  safeRerender();
+  desenharConfigProjeto();
+  showToast('Nome salvo');
+}
+
+async function excluirProjetoDaConfig(pid){
+  fecharConfigProjeto();
+  await deleteProject(pid);
+}
+
+async function sairDoProjetoDaConfig(pid){
+  fecharConfigProjeto();
+  await leaveProject(pid);
+}
+
+function painelAbasProjeto(p){
+  const pode = canEditProject(p.id);
+  const ordem = ordemAbasDoProjeto(p);
+  const padrao = ordem.join() === VISOES_PROJETO.join();
+  const itens = ordem.map((k, i)=>`
+    <li class="cp-aba ${pode ? 'movel' : ''}" data-chave="${k}">
+      ${pode ? `<span class="cp-aba-pega" aria-hidden="true">${ICONE_PEGA}</span>` : ''}
+      <span class="cp-aba-num" aria-hidden="true">${i + 1}</span>
+      <span class="cp-aba-nome">${ABAS_PROJETO[k]}${i === 0 ? '<span class="cp-aba-primeira">abre primeiro</span>' : ''}</span>
+      ${pode ? `<span class="cp-aba-acoes">
+        <button type="button" class="cn-acao" data-foco="aba-sobe-${k}" onclick="moverAbaProjeto('${k}', -1)" ${i === 0 ? 'disabled' : ''} aria-label="Subir ${ABAS_PROJETO[k]}" title="Subir">${SETA_ACIMA}</button>
+        <button type="button" class="cn-acao" data-foco="aba-desce-${k}" onclick="moverAbaProjeto('${k}', 1)" ${i === ordem.length - 1 ? 'disabled' : ''} aria-label="Descer ${ABAS_PROJETO[k]}" title="Descer">${SETA_ABAIXO}</button>
+      </span>` : ''}
+    </li>`).join('');
+  return `
+    <h3 class="set-painel-titulo">Abas</h3>
+    <p class="set-painel-desc">A ordem da barra de abas do projeto. Vale para todo mundo dele, e a primeira é a que abre para quem entra pela primeira vez.${pode ? ' Arraste pela alça ou use as setas.' : ''}</p>
+    <ol class="cp-abas" id="cp-abas" ${pode ? 'onpointerdown="arrastarAbaProjeto(event)"' : ''} aria-label="Ordem das abas">${itens}</ol>
+    ${pode
+      ? (padrao ? '' : '<button type="button" class="cp-link" data-foco="cp-abas-padrao" onclick="salvarOrdemAbas(null)">Voltar para a ordem padrão</button>')
+      : '<p class="cp-nota">Só o dono e quem edita mudam a ordem.</p>'}`;
+}
+
+function moverAbaProjeto(k, delta){
+  const p = configProjeto && state.projects.find(x=>x.id === configProjeto.pid);
+  if(!p) return;
+  const ordem = ordemAbasDoProjeto(p);
+  const i = ordem.indexOf(k), j = i + delta;
+  if(i < 0 || j < 0 || j >= ordem.length) return;
+  ordem.splice(j, 0, ordem.splice(i, 1)[0]);
+  salvarOrdemAbas(ordem, `aba-${delta < 0 ? 'sobe' : 'desce'}-${k}`);
+  anunciarNoApp(`${ABAS_PROJETO[k]}: posição ${j + 1} de ${ordem.length}`);
+}
+
+// Na lista das abas o arrasto começa na hora, pela alça ou pela linha: ela
+// fica num modal, sem rolagem disputando o gesto. O botão de seta não arrasta.
+function arrastarAbaProjeto(e){
+  if(e.button > 0 || (e.target.closest && e.target.closest('button'))) return;
+  const item = e.target.closest && e.target.closest('.cp-aba[data-chave]');
+  if(!item) return;
+  e.preventDefault();
+  arrastarNaLista(item, e, (ordem)=>salvarOrdemAbas(ordem));
+}
+
+// Arrastar um item de uma lista vertical simples. Os outros abrem espaço
+// enquanto o item passa; aoSoltar recebe a ordem nova das chaves.
+function arrastarNaLista(item, e, aoSoltar){
+  const lista = item.parentElement;
+  const itens = [...lista.children].filter(el=>el.dataset.chave);
+  const rects = new Map(itens.map(el=>[el.dataset.chave, el.getBoundingClientRect()]));
+  const inicial = itens.map(el=>el.dataset.chave);
+  const chave = item.dataset.chave;
+  let ordem = inicial;
+  const y0 = e.clientY;
+  item.classList.add('arrastando');
+  lista.classList.add('reordenando');
+  try{ item.setPointerCapture(e.pointerId); }catch(err){}
+  const mover = (ev)=>{
+    if(ev.pointerId !== e.pointerId) return;
+    const dy = ev.clientY - y0;
+    item.style.transform = `translateY(${dy}px) scale(1.02)`;
+    const r = rects.get(chave);
+    const centro = r.top + r.height / 2 + dy;
+    let idx = 0, melhor = Infinity;
+    inicial.forEach((k, i)=>{ const q = rects.get(k); const d = Math.abs(q.top + q.height / 2 - centro); if(d < melhor){ melhor = d; idx = i; } });
+    const nova = inicial.filter(k=>k !== chave);
+    nova.splice(idx, 0, chave);
+    ordem = nova;
+    for(const el of itens){
+      if(el === item) continue;
+      const k = el.dataset.chave;
+      const desloca = rects.get(inicial[nova.indexOf(k)]).top - rects.get(k).top;
+      el.style.transform = desloca ? `translateY(${desloca}px)` : '';
+    }
+  };
+  const soltar = (ev)=>{
+    if(ev.pointerId !== e.pointerId) return;
+    document.removeEventListener('pointermove', mover);
+    document.removeEventListener('pointerup', soltar);
+    document.removeEventListener('pointercancel', soltar);
+    lista.classList.remove('reordenando');
+    for(const el of itens){ el.style.transform = ''; el.classList.remove('arrastando'); }
+    if(ev.type === 'pointerup' && ordem.join() !== inicial.join()) aoSoltar(ordem);
+  };
+  document.addEventListener('pointermove', mover);
+  document.addEventListener('pointerup', soltar);
+  document.addEventListener('pointercancel', soltar);
+}
+
+// null volta para a ordem padrão. Muda na hora na tela e desfaz se o banco
+// recusar.
+async function salvarOrdemAbas(ordem, foco){
+  const p = configProjeto && state.projects.find(x=>x.id === configProjeto.pid);
+  if(!p || !canEditProject(p.id)) return;
+  const antes = p.ordem_abas;
+  p.ordem_abas = ordem;
+  desenharConfigProjeto();
+  if(foco){ const b = document.querySelector(`#config-projeto [data-foco="${foco}"]`); if(b && !b.disabled) b.focus(); }
+  if(state.view === 'project' && state.currentProjectId === p.id){ skipEntranceOnce = true; safeRerender(); }
+  const {data, error} = await sb.from('projects').update({ordem_abas: ordem}).eq('id', p.id).select('id').maybeSingle();
+  if(error || !data){
+    if(error) console.error(error);
+    p.ordem_abas = antes;
+    desenharConfigProjeto();
+    if(state.view === 'project' && state.currentProjectId === p.id){ skipEntranceOnce = true; safeRerender(); }
+    showToast(faltaColuna(error) ? 'A ordem das abas precisa do supabase/configuracoes_projeto.sql. Rode ele no Supabase.'
+      : error ? 'Não deu para salvar a ordem. Confira a conexão e tente de novo.' : 'Só o dono e quem edita mudam a ordem.', 'erro');
+    return;
+  }
+  saveProjectsCache();
+}
+
+function painelCargosProjeto(p){
+  const dono = p.myRole === 'owner';
+  const regras = regrasDoProjeto(p);
+  const quantos = (cargo)=>projectPeople(p).filter(pe=>cargoNoProjeto(p, pe.id) === cargo).length;
+  const bloco = (cargo)=>{
+    const c = CARGOS[cargo];
+    const n = quantos(cargo);
+    // O dono tem tudo, sempre: o bloco dele só diz isso. Os outros, agrupados.
+    let grupo = '';
+    const perms = cargo === 'owner' ? '' : Object.entries(PERMISSOES_VOZ).map(([k, perm])=>{
+      const ligado = regras[cargo].includes(k);
+      const travado = !dono;
+      const cab = perm.grupo !== grupo ? `<div class="cp-perm-grupo">${esc(perm.grupo)}</div>` : '';
+      grupo = perm.grupo;
+      return `${cab}
+        <div class="cp-perm">
+          <div class="cp-perm-texto">
+            <span class="cp-perm-nome" id="cp-perm-${cargo}-${k}">${esc(perm.nome)}</span>
+            <span class="cp-perm-desc">${esc(perm.desc)}</span>
+          </div>
+          <label class="sound-toggle">
+            <input type="checkbox" data-foco="perm-${cargo}-${k}" ${ligado ? 'checked' : ''} ${travado ? 'disabled' : ''} aria-labelledby="cp-cargo-nome-${cargo} cp-perm-${cargo}-${k}" onchange="alternarRegraCargo('${cargo}', '${k}', this.checked, this)">
+            <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
+          </label>
+        </div>`;
+    }).join('');
+    return `
+      <div class="cp-cargo nivel-${c.nivel}">
+        <div class="cp-cargo-cab">
+          ${dono
+            ? `<input type="text" class="cp-cargo-nome cp-cargo-renomear" id="cp-cargo-nome-${cargo}" data-foco="nome-cargo-${cargo}" value="${esc(nomeDoCargo(cargo, p))}" maxlength="${CARGO_NOME_MAX}" placeholder="${esc(c.nome)}" spellcheck="false" autocomplete="off" aria-label="${esc(`Nome do cargo ${c.nome}`)}" title="Clique para renomear o cargo" onkeydown="teclaNomeCargo(event, this)" onchange="renomearCargo('${cargo}', this)">`
+            : `<span class="cp-cargo-nome" id="cp-cargo-nome-${cargo}">${esc(nomeDoCargo(cargo, p))}</span>`}
+          ${nomeDoCargo(cargo, p) !== c.nome ? `<span class="cp-cargo-padrao" title="Nome padrão">${esc(c.nome)}</span>` : ''}
+          <span class="cp-cargo-n">${n} ${n === 1 ? 'pessoa' : 'pessoas'}</span>
+        </div>
+        <p class="cp-cargo-desc">${esc(c.desc)}${cargo === 'owner' ? ' Tem todas as permissões, sempre.' : ''}</p>
+        ${perms}
+      </div>`;
+  };
+  return `
+    <h3 class="set-painel-titulo">Cargos</h3>
+    <p class="set-painel-desc">${dono ? 'O que cada cargo pode fazer. Clique no nome de um cargo para renomear. Cada regra liga e desliga aqui e vale na hora para todo mundo daquele cargo.' : 'O que cada cargo pode fazer. Só o dono muda as regras e os nomes.'}</p>
+    <div class="cp-cargos">${['owner', ...CARGOS_DE_MEMBRO].map(bloco).join('')}</div>
+    <p class="cp-nota">Convidar e mudar cargos só vão até o cargo de quem faz, e ninguém muda o próprio cargo. Ninguém silencia nem move o dono, e cada pessoa só modera quem tem cargo igual ou abaixo do seu. As mensagens diretas são só de quem conversa, nem o dono vê.</p>`;
+}
+
+// Enter grava (o change vem do blur); Esc volta ao nome de antes sem gravar.
+function teclaNomeCargo(e, input){
+  if(e.key === 'Enter'){ e.preventDefault(); input.blur(); }
+  else if(e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); input.value = input.defaultValue; input.blur(); }
+}
+
+// Só o dono (SEC-086). Nome vazio, ou igual ao padrão, volta ao padrão.
+async function renomearCargo(cargo, input){
+  const p = configProjeto && state.projects.find(x=>x.id === configProjeto.pid);
+  if(!p || p.myRole !== 'owner' || !CARGOS[cargo] || !input) return;
+  const padrao = CARGOS[cargo].nome;
+  const v = input.value.replace(/[<>\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, CARGO_NOME_MAX) || padrao;
+  if(v === nomeDoCargo(cargo, p)){ input.value = v; return; }
+  const antes = p.nomes_cargos;
+  const novo = {...nomesDosCargos(p)};
+  if(v === padrao) delete novo[cargo]; else novo[cargo] = v;
+  const valor = Object.keys(novo).length ? novo : null;
+  p.nomes_cargos = valor;
+  input.disabled = true;
+  const {data, error} = await sb.from('projects').update({nomes_cargos: valor}).eq('id', p.id).select('id').maybeSingle();
+  input.disabled = false;
+  if(error || !data){
+    if(error) console.error(error);
+    p.nomes_cargos = antes;
+    input.value = nomeDoCargo(cargo, p);
+    showToast(faltaColuna(error) ? 'Renomear cargos precisa do supabase/configuracoes_projeto.sql novo. Rode ele no Supabase.'
+      : error ? 'Não deu para renomear o cargo. Confira a conexão e tente de novo.' : 'Só o dono renomeia os cargos.', 'erro');
+    return;
+  }
+  saveProjectsCache();
+  anunciarNoApp(v === padrao ? `O cargo voltou a se chamar ${padrao}` : `${padrao} agora se chama ${v}`);
+  configProjeto.redesenharAoFechar = true;
+  desenharConfigProjeto();
+  renderSidebarProjects();
+}
+
+async function alternarRegraCargo(cargo, perm, ligado, input){
+  const p = configProjeto && state.projects.find(x=>x.id === configProjeto.pid);
+  if(!p || p.myRole !== 'owner' || !CARGOS_DE_MEMBRO.includes(cargo) || !PERMISSOES_VOZ[perm]) return;
+  const regras = regrasDoProjeto(p);
+  const lista = new Set(regras[cargo]);
+  if(ligado) lista.add(perm); else lista.delete(perm);
+  regras[cargo] = Object.keys(PERMISSOES_VOZ).filter(k=>lista.has(k));
+  const antes = p.regras_cargos;
+  p.regras_cargos = regras;
+  if(input) input.disabled = true;
+  const {data, error} = await sb.from('projects').update({regras_cargos: regras}).eq('id', p.id).select('id').maybeSingle();
+  if(input) input.disabled = false;
+  if(error || !data){
+    if(error) console.error(error);
+    p.regras_cargos = antes;
+    if(input) input.checked = !ligado;
+    showToast(faltaColuna(error) ? 'As regras de cargo precisam do supabase/configuracoes_projeto.sql. Rode ele no Supabase.'
+      : error ? 'Não deu para salvar a regra. Confira a conexão e tente de novo.' : 'Só o dono muda as regras de cargo.', 'erro');
+    return;
+  }
+  saveProjectsCache();
+  anunciarNoApp(`${nomeDoCargo(cargo, p)}: ${PERMISSOES_VOZ[perm].nome.toLowerCase()} ${ligado ? 'ligado' : 'desligado'}`);
+  if(chamada && chamada.pid === p.id) desenharChamada();
+  atualizarListaCanais();
+}
+
+function painelMembrosProjeto(p){
+  const dono = p.myRole === 'owner';
+  const eu = session.user.id;
+  const linhaDono = `
+    <li class="cp-membro">
+      ${avatarChip(p.owner_id === eu ? {avatar_url: state.myAvatarUrl} : p.ownerProfile, ((p.ownerProfile && p.ownerProfile.name) || p.owner_email || '?')[0])}
+      <span class="cp-membro-texto">
+        <span class="cp-membro-nome">${nomePessoaHtml(p.owner_id === eu ? meuPerfilDeNome() : p.ownerProfile, (p.ownerProfile && p.ownerProfile.name) || p.owner_email || 'Dono')}${p.owner_id === eu ? ' <span class="proj-pessoa-voce">(você)</span>' : ''}</span>
+      </span>
+      <span class="cp-cargo-pilula nivel-3">${esc(nomeDoCargo('owner', p))}</span>
+    </li>`;
+  const membros = (p.members || []).filter(m=>m.user_id !== p.owner_id)
+    .sort((a, b)=>(a.status === 'accepted' ? 0 : 1) - (b.status === 'accepted' ? 0 : 1)
+      || (CARGOS[cargoValido(b.role)].nivel - CARGOS[cargoValido(a.role)].nivel));
+  const linhas = membros.map(m=>{
+    const cargo = cargoValido(m.role);
+    const pendente = m.status !== 'accepted';
+    const nome = m.code && !m.user_id ? 'Convite por código' : ((m.profile && m.profile.name) || m.invited_email || 'Membro');
+    const sou = m.user_id === eu;
+    const detalhe = pendente ? (m.code && !m.user_id ? 'Ainda não usado' : 'Convite pendente') : (m.profile && m.profile.name && m.invited_email ? m.invited_email : '');
+    return `
+      <li class="cp-membro ${pendente ? 'pendente' : ''}">
+        ${avatarChip(m.profile, (nome || '?')[0])}
+        <span class="cp-membro-texto">
+          <span class="cp-membro-nome">${pendente ? esc(nome) : nomePessoaHtml(sou ? meuPerfilDeNome() : m.profile, nome)}${sou ? ' <span class="proj-pessoa-voce">(você)</span>' : ''}</span>
+          ${detalhe ? `<span class="cp-membro-detalhe">${esc(detalhe)}</span>` : ''}
+        </span>
+        ${!pendente && !sou && m.user_id && !canaisSemTabela ? `<button type="button" class="cn-acao cp-membro-dm" data-foco="dm-${m.id}" onclick="fecharConfigProjeto();abrirConversaDireta('${p.id}','${m.user_id}')" title="Mensagem direta" aria-label="${esc(`Mensagem direta para ${nome}`)}">${ICONE_DM}</button>` : ''}
+        ${podeMudarCargoDe(p.id, m)
+          ? `<select class="select cp-membro-cargo" data-foco="cargo-${m.id}" aria-label="${esc(`Cargo de ${nome}`)}" onchange="mudarCargo('${m.id}', this.value, this)">${cargosParaDar(p.id).map(r=>`<option value="${r}" ${r === cargo ? 'selected' : ''}>${esc(nomeDoCargo(r, p))}</option>`).join('')}</select>`
+          : `<span class="cp-cargo-pilula nivel-${CARGOS[cargo].nivel}">${esc(nomeDoCargo(cargo, p))}</span>`}
+        ${dono
+          ? `<button type="button" class="cn-acao cp-membro-tirar" data-foco="tirar-${m.id}" onclick="removeMember('${m.id}')" title="${pendente ? 'Cancelar convite' : 'Remover do projeto'}" aria-label="${esc(`${pendente ? 'Cancelar o convite de' : 'Remover'} ${nome}`)}"><svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>`
+          : ''}
+      </li>`;
+  }).join('');
+  return `
+    <div class="set-sub-head">
+      <h3 class="set-painel-titulo">Membros</h3>
+      ${podeConvidar(p.id) ? `<button type="button" class="btn-secondary btn-com-icone set-btn-pequeno" onclick="fecharConfigProjeto();convidarNoProjeto('${p.id}')">${ICONE_MAIS}Convidar</button>` : ''}
+    </div>
+    <p class="set-painel-desc">${dono ? 'Mude o cargo de cada pessoa. Vale na hora, inclusive para quem está com o projeto aberto.'
+      : temPermissaoVoz(p.id, 'cargos') ? 'Você muda o cargo de quem está igual ou abaixo do seu. Vale na hora.'
+      : 'Quem está no projeto e o cargo de cada um. Seu cargo não muda cargos.'}</p>
+    <ul class="cp-membros" role="list">${linhaDono}${linhas}</ul>`;
 }
 
 function limparFiltrosProjeto(){
@@ -3534,7 +4939,7 @@ function renderProjectsList(){
         <div class="pending-invite-card">
           <div>
             <div style="font-weight:500;color:var(--text-strong);font-size:13.5px;">${esc(inv.projects ? inv.projects.name : 'Projeto')}</div>
-            <div style="font-size:11.5px;color:var(--text-muted);">Convite como ${inv.role === 'editor' ? 'editor' : 'visualizador'}</div>
+            <div style="font-size:11.5px;color:var(--text-muted);">Convite como ${nomeDoCargo(inv.role).toLowerCase()}</div>
           </div>
           <div style="display:flex;gap:6px;">
             <button class="btn-secondary" style="padding:7px 12px;font-size:12px;" onclick="declineInvite('${inv.id}')">Recusar</button>
@@ -3547,13 +4952,13 @@ function renderProjectsList(){
   const listHtml = state.projects.length === 0
     ? `<div class="empty"><strong>Nenhum projeto compartilhado ainda.</strong>Crie um ou entre com um código de convite em "Gerenciar".</div>`
     : `<div class="projects-list-grid">${state.projects.map(p=>{
-        const role = p.myRole === 'owner' ? 'Dono' : (myRoleInProject(p.id) === 'editor' ? 'Editor' : 'Visualizador');
+        const role = esc(nomeDoCargo(myRoleInProject(p.id), p));
         const tasks = state.tasks.filter(t=>t.project_id===p.id);
         const active = tasks.filter(t=>taskColumnType(t)!=='done').length;
         return `
-          <div class="glass project-list-card" onclick="openProjectView('${p.id}')">
+          <div class="glass project-list-card" role="button" tabindex="0" onclick="openProjectView('${p.id}')">
             <div class="project-card-head" style="margin-bottom:6px;">
-              <div class="project-card-name">${esc(p.name)}${seloNaoLidas(p.id)}</div>
+              <div class="project-card-name">${projetoIconeHtml(p, 'm')}<span class="project-card-nome">${esc(p.name)}</span>${seloNaoLidas(p.id)}</div>
               <div class="project-card-role">${role}</div>
             </div>
             <div class="project-list-card-meta">${active} ativa${active!==1?'s':''} · ${tasks.length} no total</div>
@@ -3578,6 +4983,67 @@ function renderProjectsList(){
     ${invitesHtml}
     ${listHtml}`;
 }
+
+// "N pessoas", no topo do projeto: uma lista simples de quem está nele, como
+// a lista de membros de um servidor do Discord. Foto, nome, papel e, se a
+// pessoa estiver numa sala de voz, qual. Convidar e remover continuam no
+// "Gerenciar membros" (o modal dos projetos), só para o dono.
+function pessoasDoProjetoHtml(p, isOwner){
+  const naSalaDe = {};
+  try{
+    const porSala = pessoasNasSalas(p.id);
+    for(const [sala, gente] of Object.entries(porSala)) for(const x of gente) naSalaDe[x.uid] = sala;
+  }catch(e){}
+  const pessoas = projectPeople(p)
+    .map(pe=>{ const cargo = cargoNoProjeto(p, pe.id) || 'viewer'; return {...pe, cargo, papel: esc(nomeDoCargo(cargo, p))}; })
+    .sort((a, b)=>(CARGOS[b.cargo].nivel - CARGOS[a.cargo].nivel) || a.label.localeCompare(b.label, 'pt-BR'));
+  const linhas = pessoas.map(pe=>{
+    const eu = pe.id === session.user.id;
+    const sala = naSalaDe[pe.id] && canalDoProjeto(p.id, naSalaDe[pe.id]);
+    return `
+      <li class="proj-pessoa">
+        ${avatarChip(eu ? meuPerfilDeNome() : pe.profile, pe.label[0])}
+        <span class="proj-pessoa-texto">
+          <span class="proj-pessoa-nome">${nomePessoaHtml(eu ? meuPerfilDeNome() : pe.profile, pe.label)}${eu ? ' <span class="proj-pessoa-voce">(você)</span>' : ''}</span>
+          ${sala ? `<span class="proj-pessoa-sala">${ICONE_SALA}${esc(sala.nome)}</span>` : ''}
+        </span>
+        <span class="proj-pessoa-papel">${pe.papel}</span>
+      </li>`;
+  }).join('');
+  return `
+    <p class="proj-pessoas-titulo">${pessoas.length} ${pessoas.length === 1 ? 'pessoa' : 'pessoas'} no projeto</p>
+    <ul class="proj-pessoas-lista">${linhas}</ul>
+    <button type="button" class="proj-pessoas-gerenciar" onclick="abrirConfigProjeto('${p.id}', 'membros')">${isOwner ? 'Gerenciar membros e cargos' : 'Ver cargos'}</button>`;
+}
+
+function alternarPessoasDoProjeto(btn, fechar){
+  const botoes = btn ? [btn] : [...document.querySelectorAll('.proj-pessoas .proj-people')];
+  for(const b of botoes){
+    const pop = b.nextElementSibling;
+    if(!pop) continue;
+    const abrir = !fechar && pop.hidden;
+    pop.hidden = !abrir;
+    b.setAttribute('aria-expanded', abrir);
+    if(abrir){ const alvo = pop.querySelector('button') || pop; pop.tabIndex = -1; alvo.focus(); }
+  }
+}
+
+document.addEventListener('click', (e)=>{
+  document.querySelectorAll('.proj-pessoas').forEach(w=>{
+    if(w.contains(e.target)) return;
+    const b = w.querySelector('.proj-people');
+    if(b && b.getAttribute('aria-expanded') === 'true') alternarPessoasDoProjeto(b, true);
+  });
+});
+
+document.addEventListener('keydown', (e)=>{
+  if(e.key !== 'Escape') return;
+  const b = document.querySelector('.proj-pessoas .proj-people[aria-expanded="true"]');
+  if(!b) return;
+  e.preventDefault();
+  alternarPessoasDoProjeto(b, true);
+  b.focus();
+});
 
 function openProjectsModal(){
   renderProjectsModal();
@@ -3696,7 +5162,7 @@ function renderProjectsModal(){
       <div class="pending-invite-card">
         <div>
           <div style="font-weight:500;color:var(--text-strong);font-size:13.5px;">${esc(inv.projects ? inv.projects.name : 'Projeto')}</div>
-          <div style="font-size:11.5px;color:var(--text-muted);">Convite como ${inv.role === 'editor' ? 'editor' : 'visualizador'}</div>
+          <div style="font-size:11.5px;color:var(--text-muted);">Convite como ${nomeDoCargo(inv.role).toLowerCase()}</div>
         </div>
         <div style="display:flex;gap:6px;">
           <button class="btn-secondary" style="padding:7px 12px;font-size:12px;" onclick="declineInvite('${inv.id}')">Recusar</button>
@@ -3736,7 +5202,7 @@ function renderProjectsModal(){
         <div class="member-row">
           ${avatarChip(p.ownerProfile, (p.owner_email||'?')[0])}
           <div class="member-email">${esc((p.ownerProfile && p.ownerProfile.name) || p.owner_email || '—')}</div>
-          <div class="member-status accepted">Dono</div>
+          <div class="member-status accepted">${esc(nomeDoCargo('owner', p))}</div>
         </div>` : '';
       const membersHtml = p.members.length === 0
         ? `<div style="font-size:12px;color:var(--text-soft);padding:6px 0;">Ninguém convidado ainda.</div>`
@@ -3752,7 +5218,9 @@ function renderProjectsModal(){
             ${avatarChip(m.profile, (m.invited_email||'?')[0])}
             <div class="member-email">${label}</div>
             ${isOwner && codeSeguro ? `<button class="member-copy" onclick="copiarLinkConvite('${codeSeguro}')">Copiar link</button>` : ''}
-            <div class="member-status ${m.status}">${m.status === 'accepted' ? 'Ativo' : 'Pendente'} · ${m.role === 'editor' ? 'Editor' : 'Visualizador'}</div>
+            ${isOwner
+              ? `<select class="member-cargo" aria-label="${esc(`Cargo de ${(m.profile && m.profile.name) || m.invited_email || 'convite por código'}`)}" onchange="mudarCargo('${m.id}', this.value, this)">${opcoesDeCargo(cargoValido(m.role), p)}</select><div class="member-status ${m.status === 'accepted' ? 'accepted' : 'pending'}">${m.status === 'accepted' ? 'Ativo' : 'Pendente'}</div>`
+              : `<div class="member-status ${m.status === 'accepted' ? 'accepted' : 'pending'}">${m.status === 'accepted' ? 'Ativo' : 'Pendente'} · ${esc(nomeDoCargo(m.role, p))}</div>`}
             ${isOwner ? `<button class="member-remove" onclick="removeMember('${m.id}')" title="Remover"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>` : ''}
           </div>`;
         }).join('');
@@ -3760,20 +5228,19 @@ function renderProjectsModal(){
       return `
         <div class="project-card">
           <div class="project-card-head">
-            <div class="project-card-name">${esc(p.name)}${seloNaoLidas(p.id)}</div>
+            <div class="project-card-name">${projetoIconeHtml(p, 'm')}<span class="project-card-nome">${esc(p.name)}</span>${seloNaoLidas(p.id)}</div>
             <div style="display:flex;align-items:center;gap:8px;">
-              <div class="project-card-role">${isOwner ? 'Dono' : myRoleInProject(p.id) === 'editor' ? 'Editor' : 'Visualizador'}</div>
+              <div class="project-card-role">${esc(nomeDoCargo(myRoleInProject(p.id), p))}</div>
               <button class="btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="closeProjectsModal();openProjectView('${p.id}');">Abrir quadro</button>
             </div>
           </div>
           ${ownerRow}
           ${membersHtml}
-          ${isOwner ? `
+          ${podeConvidar(p.id) ? `
             <div class="invite-row">
-              <input type="email" class="input" id="invite-email-${p.id}" placeholder="Email pra convidar">
-              <select id="invite-role-${p.id}">
-                <option value="editor">Editor</option>
-                <option value="viewer">Visualizador</option>
+              <input type="email" class="input" id="invite-email-${p.id}" placeholder="Email pra convidar" aria-label="Email pra convidar para ${esc(p.name)}">
+              <select id="invite-role-${p.id}" aria-label="Cargo de quem for convidado">
+                ${opcoesDeConvite(p.id)}
               </select>
               <button class="btn-secondary" style="flex-shrink:0;padding:0 14px;" onclick="inviteToProject('${p.id}')">Convidar</button>
             </div>
@@ -3783,16 +5250,15 @@ function renderProjectsModal(){
                 <div class="invite-code-title">Código de convite</div>
                 <div class="invite-code-hint">Pra quem já tem login no app.</div>
               </div>
-              <select id="code-role-${p.id}" aria-label="Papel de quem entrar pelo código">
-                <option value="editor">Editor</option>
-                <option value="viewer">Visualizador</option>
+              <select id="code-role-${p.id}" aria-label="Cargo de quem entrar pelo código">
+                ${opcoesDeConvite(p.id)}
               </select>
               <button class="btn-secondary" style="flex-shrink:0;padding:0 14px;" onclick="generateInviteCode('${p.id}')">Gerar código</button>
             </div>
-            <button class="btn-danger" style="width:100%;margin-top:10px;" onclick="deleteProject('${p.id}')">Excluir projeto</button>
-          ` : `
-            <button class="btn-danger" style="width:100%;margin-top:12px;" onclick="leaveProject('${p.id}')">Sair do projeto</button>
-          `}
+          ` : ''}
+          ${isOwner
+            ? `<button class="btn-danger" style="width:100%;margin-top:10px;" onclick="deleteProject('${p.id}')">Excluir projeto</button>`
+            : `<button class="btn-danger" style="width:100%;margin-top:12px;" onclick="leaveProject('${p.id}')">Sair do projeto</button>`}
         </div>
       `;
     }).join('');
@@ -3893,6 +5359,20 @@ const modalFocusStack = [];
 function focusablesIn(root){
   return Array.from(root.querySelectorAll(FOCUSABLE_SEL)).filter(el=>el.offsetParent !== null);
 }
+
+// QUA-020: linha de tarefa, cartão do kanban, cartão de projeto, contador do
+// painel e dia do mini calendário são <div onclick> com role="button" e
+// tabindex="0" (virar <button> quebraria o layout deles, que tem blocos
+// dentro). Enter e Espaço neles fazem o mesmo que o clique, como num botão.
+document.addEventListener('keydown', (e)=>{
+  if(e.key !== 'Enter' && e.key !== ' ') return;
+  if(e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+  const el = e.target;
+  if(!el || el.getAttribute('role') !== 'button' || !el.hasAttribute('onclick')) return;
+  if(/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(el.tagName) || el.isContentEditable) return;
+  e.preventDefault();
+  el.click();
+});
 
 function topOpenModal(){
   const abertos = Array.from(document.querySelectorAll('.modal-bg.open'));
@@ -4155,6 +5635,8 @@ function render(){
   skipEntranceOnce = false;
   trocaDeAba = null;
   m.scrollLeft = keepScroll;
+  if(state.view === 'project') posicionarRealceDasAbas(realceAntes);
+  realceAntes = null;
   attachEvents();
   tornarClicaveisAcessiveis(m);
   if(state.view === 'project' && state.projectTasksView === 'chat') aposRenderChat();
@@ -4212,7 +5694,7 @@ function renderDashboard(){
     const pName = t.project_id ? projectName(t.project_id) : null;
     const projBadge = pName ? `<span class="project-badge">${esc(pName)}</span>` : '';
     return `
-      <div class="task-row ${cls}" onclick="openModal('${t.id}')">
+      <div class="task-row ${cls}" role="button" tabindex="0" onclick="openModal('${t.id}')">
         <div class="task-check ${dot.cls}" style="${dot.style}"></div>
         <div class="task-title">${esc(t.title)}</div>
         <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
@@ -4229,7 +5711,7 @@ function renderDashboard(){
         <div class="eyebrow">${dataStr}</div>
         <h1>${saudacao}, ${esc(getUserName())}</h1>
       </div>
-      <div class="header-cta" onclick="openModal()" style="cursor:pointer;">
+      <div class="header-cta" role="button" tabindex="0" onclick="openModal()" style="cursor:pointer;">
         <div class="header-cta-info">
           <div class="header-cta-title">Precisa lançar algo?</div>
           <div class="header-cta-sub">Atalho: tecla N</div>
@@ -4241,8 +5723,8 @@ function renderDashboard(){
       </div>
     </div>
     <div class="status-row">
-      ${colCounts.map(c=>`<div class="status-item" onclick="openStatusDetail('col:${c.key}')"><div class="lbl">${esc(c.name)}</div><div class="val" data-chave="${esc('col:' + c.key)}" data-count="${c.count}">0</div></div>`).join('')}
-      <div class="status-item overdue" onclick="openStatusDetail('overdue', 'Atrasadas')"><div class="lbl">Atrasadas</div><div class="val" data-chave="overdue" data-count="${overdue}">0</div></div>
+      ${colCounts.map(c=>`<div class="status-item" role="button" tabindex="0" onclick="openStatusDetail('col:${c.key}')"><div class="lbl">${esc(c.name)}</div><div class="val" data-chave="${esc('col:' + c.key)}" data-count="${c.count}">0</div></div>`).join('')}
+      <div class="status-item overdue" role="button" tabindex="0" onclick="openStatusDetail('overdue', 'Atrasadas')"><div class="lbl">Atrasadas</div><div class="val" data-chave="overdue" data-count="${overdue}">0</div></div>
     </div>
     <div class="dash-grid">
       <section class="glass panel dash-acoes" aria-labelledby="dash-acoes-titulo">
@@ -4363,7 +5845,7 @@ function openMiniCalDay(iso){
       const rowStyle = isDone ? `--col-color:${taskColumnColor(t)};` : '';
       const dot = taskDotStyle(t);
       return `
-        <div class="task-row ${cls}" style="${rowStyle}" onclick="closeStatusModal();openModal('${t.id}')">
+        <div class="task-row ${cls}" style="${rowStyle}" role="button" tabindex="0" onclick="closeStatusModal();openModal('${t.id}')">
           <div class="task-check ${dot.cls}" style="${dot.style}"></div>
           <div class="task-title">${esc(t.title)}</div>
           <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
@@ -4395,7 +5877,8 @@ function renderMiniCal(){
     const iso = `${year}-${String(month+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
     const isToday = today.getDate()===day && today.getMonth()===month && today.getFullYear()===year;
     const hasTask = tasksWithDate.has(iso);
-    cells += `<div class="mini-cal-day ${isToday?'today':''} ${hasTask?'has-task':''}" onclick="openMiniCalDay('${iso}')">${day}</div>`;
+    const rotuloDia = `${day} de ${meses[month].toLowerCase()}${isToday ? ', hoje' : ''}${hasTask ? ', com tarefas' : ''}`;
+    cells += `<div class="mini-cal-day ${isToday?'today':''} ${hasTask?'has-task':''}" role="button" tabindex="0" aria-label="${rotuloDia}" onclick="openMiniCalDay('${iso}')">${day}</div>`;
   }
   const filled = startDow + daysInMonth;
   const trailing = (7 - filled % 7) % 7;
@@ -4457,7 +5940,7 @@ function renderKbCard(t, col, opts){
   const draggable = opts.draggable === false ? false : (!state.selecting && canEditTask(t));
   const dragAttrs = draggable ? `ondragstart="dragStart(event,'${t.id}')" ondragend="dragEnd(event)"` : '';
   return `
-    <div class="kb-card ${doneCls} ${state.selected.has(t.id)?'is-selected':''}" style="--col-color:${taskColor(t)}" draggable="${draggable}" ${dragAttrs} onclick="cardClick(event,'${t.id}')">
+    <div class="kb-card ${doneCls} ${state.selected.has(t.id)?'is-selected':''}" style="--col-color:${taskColor(t)}" draggable="${draggable}" ${dragAttrs} role="button" tabindex="0" onclick="cardClick(event,'${t.id}')">
       ${state.selecting ? `<span class="kb-card-check">${state.selected.has(t.id)?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><polyline points="20 6 9 17 4 12"/></svg>':''}</span>` : ''}
       ${t.client && !opts.clientInMeta ? `<div class="kb-card-client">${esc(t.client)}</div>` : ''}
       <div class="kb-card-title">${esc(t.title)}</div>
@@ -4502,7 +5985,7 @@ function renderKanban(){
     const collapsed = col.hidden && !state.expandedCols.has(col.key);
     if(collapsed){
       return `
-        <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
+        <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" role="button" tabindex="0" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
           <div class="kb-col-collapsed-label"><span class="kb-col-dot" style="background:${corSegura(col.color)}"></span>${esc(col.name)}</div>
           <div class="kb-col-count">${list.length}</div>
@@ -4569,21 +6052,21 @@ function renderKanban(){
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:5px;"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>${state.selecting?'Cancelar':'Selecionar'}
         </button>
         <button class="btn-secondary" onclick="openColumnModal()">+ Nova coluna</button>
-        <button class="btn-primary" onclick="openModal()">+ Nova tarefa</button>
+        <button class="btn-primary kb-nova-tarefa" onclick="openModal()">+ Nova tarefa</button>
       </div>
     </div>
     ${renderBulkBar()}
     <div class="kanban-filter-row">
       <div class="search-box">
-        <svg class="search-box-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="search" class="input" id="kf-search" name="kf-search" autocomplete="off" placeholder="Pesquisar tarefas…" value="${esc(state.filter.kanbanSearch)}">
+        <svg class="search-box-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input type="search" class="input" id="kf-search" name="kf-search" autocomplete="off" placeholder="Pesquisar tarefas…" aria-label="Pesquisar tarefas" value="${esc(state.filter.kanbanSearch)}">
       </div>
-      <select class="select" id="kf-client" style="width:auto;">
+      <select class="select" id="kf-client" style="width:auto;" aria-label="Filtrar por cliente">
         <option value="">Todos clientes</option>
         ${clientOptions.map(c=>`<option value="${esc(c)}" ${state.filter.kanbanClient===c?'selected':''}>${esc(c)}</option>`).join('')}
       </select>
       ${renderTagFilterSelect('kf-tag', tagOptions, state.filter.kanbanTag)}
-      <select class="select" id="kf-date" style="width:auto;">
+      <select class="select" id="kf-date" style="width:auto;" aria-label="Filtrar por prazo">
         <option value="all" ${(!state.filter.kanbanDate||state.filter.kanbanDate==='all')?'selected':''}>Qualquer prazo</option>
         <option value="today" ${state.filter.kanbanDate==='today'?'selected':''}>Hoje</option>
         <option value="next3" ${state.filter.kanbanDate==='next3'?'selected':''}>Próximos dias</option>
@@ -4943,7 +6426,7 @@ function renderDayPanel(iso, tasks, opts){
               const priorityBadge = t.priority === 'urgent' ? '<span class="priority-badge urgent">Urgente</span>' : t.priority === 'high' ? '<span class="priority-badge high">Alta</span>' : '';
               const assignee = o.projectId ? getAssigneeLabel(t) : null;
               return `
-                <div class="day-task ${taskColumnType(t)==='done'?'done':''}" style="--col-color:${taskColumnColor(t)}" onclick="openModal('${t.id}')">
+                <div class="day-task ${taskColumnType(t)==='done'?'done':''}" style="--col-color:${taskColumnColor(t)}" role="button" tabindex="0" onclick="openModal('${t.id}')">
                   <div class="day-task-head">
                     <div class="day-task-title">${esc(t.title)}</div>
                     ${priorityBadge}
@@ -5381,7 +6864,7 @@ function aplicarTipoItem(){
     b.setAttribute('aria-checked', sel);
   });
   document.getElementById('m-kind-hint').textContent = evento
-    ? 'Aparece no Início e no Calendário do projeto, fora do quadro.'
+    ? 'Aparece na Visão geral e no Calendário do projeto, fora do quadro.'
     : 'Vai para o quadro do projeto.';
   // Evento não tem coluna, prioridade nem responsável.
   document.getElementById('m-status-field').style.display = evento ? 'none' : '';
@@ -5545,7 +7028,7 @@ function hideClientSuggestions(){
 }
 
 function populateProjectSelect(){
-  const editableProjects = state.projects.filter(p=>p.myRole === 'owner' || myRoleInProject(p.id) === 'editor');
+  const editableProjects = state.projects.filter(p=>mexeEmTarefas(p.id));
   const field = document.getElementById('m-project-field');
   const sel = document.getElementById('m-project');
   if(editableProjects.length === 0){
@@ -5716,11 +7199,14 @@ const FECHAR_MODAL = {
   'routine-modal': ()=>closeRoutineModal(),
   'status-modal': ()=>closeStatusModal(),
   'projects-modal': ()=>closeProjectsModal(),
+  'config-projeto': ()=>fecharConfigProjeto(),
   'meta-modal': ()=>fecharNovaMeta(),
   'metas-intro-modal': ()=>fecharApresentacaoMetas(),
   'metas-historico-modal': ()=>fecharHistoricoMetas(),
   'chamada-previa': ()=>fecharPreviaChamada(),
   'projeto-rapido': ()=>fecharProjetoRapido(),
+  'canal-rapido': ()=>fecharCanalRapido(),
+  'icone-projeto': ()=>fecharIconeProjeto(),
   'confirm-modal': ()=>resolveDialog(null)
 };
 const SALVAR_MODAL = {
@@ -8745,7 +10231,7 @@ function rotuloDia(iso){
 // Ao abrir o projeto: o que vem nos próximos 7 dias (eventos e tarefas
 // juntos, por dia e hora), as notas mais recentes, o quadro em números e o
 // que está com quem está olhando.
-function renderProjectInicio(p, canEdit, itens, tarefas, cols){
+function renderProjectInicio(p, canEdit, itens, tarefas, cols, mexe){
   const hoje = todayIso();
   const limite = isoMaisDias(hoje, 6);
   const aberta = t=>ehEvento(t) || taskColumnType(t) !== 'done';
@@ -8773,7 +10259,7 @@ function renderProjectInicio(p, canEdit, itens, tarefas, cols){
   const agenda = (atrasadas.length || dias.length) ? `
     ${atrasadas.length ? `<div class="pi-dia atrasado"><h3 class="pi-dia-titulo">Atrasadas<span>${atrasadas.length}</span></h3>${atrasadas.slice(0, 5).map(linha).join('')}</div>` : ''}
     ${dias.map(g=>`<div class="pi-dia ${g.iso === hoje ? 'hoje' : ''}"><h3 class="pi-dia-titulo">${rotuloDia(g.iso)}<span>${g.itens.length}</span></h3>${g.itens.map(linha).join('')}</div>`).join('')}`
-    : `<div class="pi-vazio"><p>Nada marcado para os próximos 7 dias.</p>${canEdit ? `<div class="pi-vazio-acoes">${state.temTipoEvento !== false ? `<button class="btn-secondary" onclick="novoNoProjeto('evento')">Novo evento</button>` : ''}<button class="btn-secondary" onclick="novoNoProjeto('tarefa')">Nova tarefa</button></div>` : ''}</div>`;
+    : `<div class="pi-vazio"><p>Nada marcado para os próximos 7 dias.</p>${mexe ? `<div class="pi-vazio-acoes">${state.temTipoEvento !== false ? `<button class="btn-secondary" onclick="novoNoProjeto('evento')">Novo evento</button>` : ''}<button class="btn-secondary" onclick="novoNoProjeto('tarefa')">Nova tarefa</button></div>` : ''}</div>`;
 
   // Notas: as três mexidas por último.
   const n = state.notasProjeto[p.id];
@@ -8837,7 +10323,9 @@ function abrirNotaDoInicio(id){
 
 /* ---------- + Novo (tarefa, evento, nota) ---------- */
 
-function renderMenuNovo(){
+// comNota: a nota é estrutura do projeto, e o participante cria só tarefas e
+// eventos.
+function renderMenuNovo(comNota){
   const item = (k, nome, desc)=>`<button role="menuitem" class="novo-menu-item" onclick="novoNoProjeto('${k}')"><span class="novo-menu-nome">${nome}</span><span class="novo-menu-desc">${desc}</span></button>`;
   return `
     <div class="novo-menu">
@@ -8845,7 +10333,7 @@ function renderMenuNovo(){
       <div class="novo-menu-lista" role="menu" hidden>
         ${item('tarefa', 'Tarefa', 'Vai para o quadro')}
         ${state.temTipoEvento !== false ? item('evento', 'Evento', 'Reunião, call, entrega com hora') : ''}
-        ${item('nota', 'Nota', 'Anotações do time')}
+        ${comNota !== false ? item('nota', 'Nota', 'Anotações do time') : ''}
       </div>
     </div>`;
 }
@@ -8887,37 +10375,434 @@ function novoNoProjeto(k){
   else openModal(null, '', pid);
 }
 
-/* ---------- chat do projeto (RFC 0002, fase 1) ---------- */
-// Cada projeto tem um chat de texto. As mensagens vêm de project_messages e
-// chegam em tempo real pelo canal 'chat-projeto'; "até onde li" e "silenciado"
-// ficam em project_chat_reads, uma linha por pessoa e projeto. Quem pode ler
-// e escrever é o banco que decide (supabase/chat_projeto.sql, SEC-070).
+/* ---------- canais e chat do projeto (RFC 0002, fase 1, e RFC 0004) ---------- */
+// Cada projeto tem categorias, canais de texto e salas de voz, como um
+// servidor do Discord. A estrutura vem de project_channels; as mensagens vêm
+// de project_messages, cada uma presa a um canal, e chegam em tempo real pelo
+// canal 'chat-projeto'. "Até onde li" é por canal (project_channel_reads) e
+// "silenciado" é por projeto (project_chat_reads). Quem lê, escreve e mexe na
+// estrutura é o banco que decide (supabase/chat_projeto.sql e
+// supabase/canais_projeto.sql, SEC-070 e SEC-080).
+//
+// Sem o canais_projeto.sql, cada projeto mostra um #geral e uma sala Geral
+// virtuais, que são o chat e a chamada de antes: o id do #geral virtual é o
+// do próprio projeto, e as consultas filtram pelo projeto em vez do canal.
 
 const CHAT_LIMITE_TEXTO = 4000;
 const CHAT_POR_PAGINA = 100;
+const CANAL_LIMITE_NOME = 60;
+const CANAL_ID = /^(voz-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // Sem a tabela (SQL ainda não rodou) a aba explica, e nada mais tenta o banco.
 let chatSemTabela = false;
 let canalChat = null;
 const chatCarregando = new Set();
-// {pid: n} mensagens dos outros depois do "até onde li".
+// {pid: n} mensagens dos outros depois do "até onde li", somando os canais.
 let chatNaoLidas = {};
-// {pid: {lidoAte, silenciado}} a linha de project_chat_reads de cada projeto.
+// {canalId: n} o mesmo, canal por canal.
+let chatNaoLidasCanal = {};
+// {pid: {silenciado}} a linha de project_chat_reads de cada projeto.
 let chatLeitura = {};
+// {canalId: data} o "até onde li" de cada canal.
+let leituraCanal = {};
 let chatContagemTimer = null;
+
+let canaisSemTabela = false;
+let canaisCarregados = false;
+let canaisCarregando = null;
+let canaisErro = '';
+let canaisTimer = null;
+// {pid: [canal]} canais e categorias de cada projeto, na ordem do banco.
+let canaisPorProjeto = {};
+// {pid: true}: no celular, a conversa está aberta no lugar da lista.
+const lendoCanal = {};
+
+const ICONE_CANAL_TEXTO = '<svg class="cn-icone" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>';
+const ICONE_SALA = '<svg class="cn-icone" aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 010 7.07"/><path d="M19.07 4.93a10 10 0 010 14.14"/></svg>';
+const ICONE_LAPIS = '<svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+const ICONE_SETA_CATEGORIA = '<svg class="cn-seta" aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
 
 function chatErroSemTabela(error){
   return !!error && ['42P01', 'PGRST205', '42883', 'PGRST202'].includes(error.code);
 }
 
 function mensagemChatLinha(r){
-  return {id: r.id, projectId: r.project_id, authorId: r.author_id, kind: r.kind, body: r.body || '', created: r.created_at, apagada: !!r.apagada_em, duracao: r.duracao_seg};
+  // autorNome: o nome que o banco guardou na mensagem (autor_das_mensagens.sql),
+  // para quem já saiu do projeto continuar assinando o que escreveu.
+  const autorNome = typeof r.autor_nome === 'string' && r.autor_nome.trim() ? r.autor_nome.trim().slice(0, 80) : null;
+  const imagem = typeof r.imagem === 'string' && IMAGEM_CHAT.test(r.imagem) ? r.imagem : null;
+  return {id: r.id, projectId: r.project_id, canalId: r.canal_id || null, authorId: r.author_id, autorNome, kind: r.kind, body: r.body || '', imagem, created: r.created_at, apagada: !!r.apagada_em, duracao: r.duracao_seg};
+}
+
+// Foto no chat (RFC 0006, SEC-090): bucket privado "chat", caminho
+// <projeto>/<canal>/<quem enviou>_<aleatório>.<ext>. O mesmo formato que o
+// banco confere (imagens_no_chat.sql); a foto só abre por URL assinada.
+const UUID_PARTE = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const IMAGEM_CHAT = new RegExp(`^${UUID_PARTE}/${UUID_PARTE}/${UUID_PARTE}_[0-9a-f]{8,32}\\.(png|jpg|webp|gif)$`);
+const IMAGEM_CHAT_MAX = 5 * 1024 * 1024;
+const IMAGEM_CHAT_LADO = 1600;
+let imagensSemBucket = false;
+const urlsFotoChat = new Map();
+
+// Foto grande vira webp (ou jpeg) de até 1600px; o GIF vai como está, para
+// não perder a animação. Também tira os metadados (EXIF, localização) das
+// fotos que passam pelo canvas.
+async function prepararImagemChat(arquivo){
+  if(arquivo.type === 'image/gif') return arquivo.size <= IMAGEM_CHAT_MAX ? {blob: arquivo, ext: 'gif'} : null;
+  let bitmap;
+  try{ bitmap = await createImageBitmap(arquivo); }catch(e){ return null; }
+  const escala = Math.min(1, IMAGEM_CHAT_LADO / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * escala));
+  canvas.height = Math.max(1, Math.round(bitmap.height * escala));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  if(bitmap.close) bitmap.close();
+  const gerar = (tipo, q)=>new Promise(ok=>canvas.toBlob(ok, tipo, q));
+  let blob = await gerar('image/webp', 0.85);
+  let ext = 'webp';
+  if(!blob || blob.type !== 'image/webp'){ blob = await gerar('image/jpeg', 0.85); ext = 'jpg'; }
+  if(blob && blob.size > IMAGEM_CHAT_MAX){ blob = await gerar('image/jpeg', 0.6); ext = 'jpg'; }
+  return blob && blob.size <= IMAGEM_CHAT_MAX ? {blob, ext} : null;
+}
+
+// De onde a foto sai: a conversa da página do projeto ou o chat da chamada.
+function destinoDoChat(idCampo){
+  if(idCampo === 'ch-chat-input'){
+    if(!chamada) return {};
+    const canal = canalDoChatDaChamada(chamada);
+    return {pid: chamada.pid, canal, c: canal && state.chatProjeto[canal.id]};
+  }
+  const {canal, c} = conversaAberta();
+  return {pid: state.currentProjectId, canal, c};
+}
+
+function escolherImagemChat(idCampo){
+  const entrada = document.createElement('input');
+  entrada.type = 'file';
+  entrada.accept = 'image/png,image/jpeg,image/webp,image/gif';
+  entrada.addEventListener('change', ()=>{ if(entrada.files && entrada.files[0]) enviarImagemChat(idCampo, entrada.files[0]); });
+  entrada.click();
+}
+
+// Colar uma imagem (print, foto copiada) no campo também envia.
+function colarImagemChat(e, idCampo){
+  const itens = e.clipboardData ? [...e.clipboardData.items] : [];
+  const item = itens.find(i=>i.kind === 'file' && /^image\/(png|jpeg|webp|gif)$/.test(i.type));
+  if(!item) return;
+  const arquivo = item.getAsFile();
+  if(!arquivo) return;
+  e.preventDefault();
+  enviarImagemChat(idCampo, arquivo);
+}
+
+let imagemEnviando = false;
+async function enviarImagemChat(idCampo, arquivo){
+  const {pid, canal, c} = destinoDoChat(idCampo);
+  if(!pid || !canal || !c || canal.virtual || !CANAL_ID.test(canal.id) || !session) return;
+  if(imagemEnviando || chatEnviando) return;
+  if(imagensSemBucket){ showToast('Fotos no chat: falta rodar o supabase/imagens_no_chat.sql.', 'erro'); return; }
+  if(!/^image\/(png|jpeg|webp|gif)$/.test(arquivo.type)){ showToast('Envie uma imagem PNG, JPG, WebP ou GIF.', 'erro'); return; }
+  const campo = document.getElementById(idCampo);
+  const legenda = campo ? campo.value.trim() : '';
+  if(legenda.length > CHAT_LIMITE_TEXTO){ showToast(`A legenda passa de ${CHAT_LIMITE_TEXTO.toLocaleString(LOCALE_APP)} caracteres.`, 'erro'); return; }
+  imagemEnviando = true;
+  marcarEnviandoImagem(idCampo, true);
+  try{
+    const pronta = await prepararImagemChat(arquivo);
+    if(!pronta){ showToast('Não deu para usar essa imagem. Ela precisa ter até 5 MB.', 'erro'); return; }
+    const sorte = new Uint8Array(12);
+    crypto.getRandomValues(sorte);
+    const caminho = `${pid}/${canal.id}/${session.user.id}_${[...sorte].map(b=>b.toString(16).padStart(2, '0')).join('')}.${pronta.ext}`;
+    const tipo = {gif: 'image/gif', webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png'}[pronta.ext];
+    const subida = await sb.storage.from('chat').upload(caminho, pronta.blob, {contentType: tipo, upsert: false});
+    if(subida.error){
+      console.error(subida.error);
+      const semBucket = /bucket not found|not found/i.test(subida.error.message || '');
+      if(semBucket) imagensSemBucket = true;
+      showToast(semBucket ? 'Fotos no chat: falta rodar o supabase/imagens_no_chat.sql.' : 'A foto não subiu. Confira a conexão e tente de novo.', 'erro');
+      return;
+    }
+    pedirPermissaoNotificacao();
+    const {data, error} = await sb.from('project_messages').insert({project_id: pid, canal_id: canal.id, body: legenda, imagem: caminho}).select().single();
+    if(error){
+      console.error(error);
+      sb.storage.from('chat').remove([caminho]);
+      if(/chat_limite/.test(error.message || '')) showToast('Calma: muitas mensagens seguidas. Espere um minuto e envie de novo.', 'erro');
+      else if(chatErroSemTabela(error) || /imagem/.test(error.message || '')) showToast('Fotos no chat: falta rodar o supabase/imagens_no_chat.sql.', 'erro');
+      else showToast('A foto não foi enviada. Tente de novo.', 'erro');
+      return;
+    }
+    c.rascunho = '';
+    if(idCampo === 'ch-chat-input') c.doFimChamada = 0; else c.doFim = 0;
+    const atual = document.getElementById(idCampo);
+    if(atual){ atual.value = ''; ajustarAlturaChat(atual); atual.focus({preventScroll: true}); }
+    const botao = document.getElementById(idCampo === 'ch-chat-input' ? 'ch-chat-enviar' : 'chat-enviar');
+    if(botao) botao.disabled = true;
+    receberMensagemChat(mensagemChatLinha(data));
+    marcarChatLido();
+    marcarLidoNaChamada();
+  }finally{
+    imagemEnviando = false;
+    marcarEnviandoImagem(idCampo, false);
+  }
+}
+
+function marcarEnviandoImagem(idCampo, sim){
+  const campo = document.getElementById(idCampo);
+  const b = campo && campo.closest('form') && campo.closest('form').querySelector('.chat-anexar');
+  if(!b) return;
+  b.disabled = sim;
+  b.classList.toggle('enviando', sim);
+  b.setAttribute('aria-label', sim ? 'Enviando a foto…' : 'Enviar foto');
+}
+
+const ICONE_FOTO = '<svg aria-hidden="true" focusable="false" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 9"/></svg>';
+function botaoFotoChat(idCampo){
+  return `<button type="button" class="chat-anexar" onclick="escolherImagemChat('${idCampo}')" title="Enviar foto (ou cole uma imagem no campo)" aria-label="Enviar foto">${ICONE_FOTO}</button>`;
+}
+
+// As fotos chegam por URL assinada de 1 hora, pedidas juntas para o que está
+// na tela. Um observador pega toda imagem com data-anexo nova, seja da página ou
+// do chat da chamada.
+let fotosPendentes = false;
+function pedirFotosChat(){
+  if(fotosPendentes) return;
+  fotosPendentes = true;
+  requestAnimationFrame(async ()=>{
+    fotosPendentes = false;
+    const imgs = [...document.querySelectorAll('img[data-anexo]:not([src])')];
+    if(!imgs.length) return;
+    const agora = Date.now();
+    const faltam = [...new Set(imgs.map(i=>i.dataset.anexo))].filter(c=>IMAGEM_CHAT.test(c) && !(urlsFotoChat.has(c) && urlsFotoChat.get(c).ate > agora));
+    if(faltam.length){
+      const {data, error} = await sb.storage.from('chat').createSignedUrls(faltam, 3600);
+      if(error) console.warn('fotos do chat:', error.message);
+      for(const r of data || []) if(r && r.signedUrl && r.path) urlsFotoChat.set(r.path, {url: r.signedUrl, ate: agora + 50 * 60 * 1000});
+    }
+    for(const img of document.querySelectorAll('img[data-anexo]:not([src])')){
+      const u = urlsFotoChat.get(img.dataset.anexo);
+      if(u) img.src = u.url;
+      else img.closest('.chat-foto')?.classList.add('falhou');
+    }
+  });
+}
+new MutationObserver(muts=>{
+  for(const m of muts) for(const n of m.addedNodes){
+    if(n.nodeType === 1 && (n.matches('img[data-anexo]') || n.querySelector('img[data-anexo]'))){ pedirFotosChat(); return; }
+  }
+}).observe(document.documentElement, {childList: true, subtree: true});
+
+// A foto que termina de carregar empurra a conversa; quem estava no fim
+// continua no fim.
+function fotoChatCarregou(img){
+  img.closest('.chat-foto')?.classList.add('pronta');
+  const lista = img.closest('.chat-lista');
+  if(!lista) return;
+  const chamadaLista = lista.id === 'ch-chat-lista';
+  const canal = chamadaLista ? (chamada && canalDoChatDaChamada(chamada)) : (state.currentProjectId && canalAberto(state.currentProjectId));
+  const c = canal && state.chatProjeto[canal.id];
+  if(c && !(chamadaLista ? c.doFimChamada : c.doFim)) lista.scrollTop = lista.scrollHeight;
+}
+
+function abrirFotoChat(caminho){
+  const u = urlsFotoChat.get(caminho);
+  if(u) window.open(u.url, '_blank', 'noopener');
+}
+
+// privado, regraMic e criadoPor vêm do salas_projeto.sql (RFC 0005); sem ele,
+// todo canal é aberto e toda sala é livre.
+function canalLinha(r){
+  return {
+    id: r.id, projectId: r.project_id, tipo: r.tipo, nome: r.nome || '', categoriaId: r.categoria_id || null, posicao: Number(r.posicao) || 0, created: r.created_at || '',
+    privado: r.privado === true && r.tipo !== 'categoria',
+    regraMic: r.tipo === 'voz' && ['fechado', 'silencio'].includes(r.regra_mic) ? r.regra_mic : 'livre',
+    criadoPor: typeof r.criado_por === 'string' ? r.criado_por : null
+  };
+}
+
+// O chat e a chamada de antes, para quando o canais_projeto.sql ainda não rodou.
+function canaisVirtuais(pid){
+  return [
+    {id: pid, projectId: pid, tipo: 'texto', nome: 'geral', categoriaId: null, posicao: 0, created: '', virtual: true},
+    {id: `voz-${pid}`, projectId: pid, tipo: 'voz', nome: 'Geral', categoriaId: null, posicao: 1, created: '', virtual: true}
+  ];
+}
+
+function ordemCanal(a, b){
+  return (a.posicao - b.posicao) || (a.created < b.created ? -1 : a.created > b.created ? 1 : 0) || (a.id < b.id ? -1 : 1);
+}
+
+function canaisDoProjeto(pid){
+  if(canaisSemTabela) return canaisVirtuais(pid);
+  return (canaisPorProjeto[pid] || []).filter(c=>CANAL_ID.test(c.id)).sort(ordemCanal);
+}
+
+function canalDoProjeto(pid, id){
+  return id ? canaisDoProjeto(pid).find(c=>c.id === id) || null : null;
+}
+
+// Quem vê um canal privado: o dono, quem criou e a lista (SEC-088). A lista
+// vem com os canais; o banco confere de novo.
+let membrosDosCanais = {};
+function pessoaVeCanal(pid, canal, uid){
+  if(!canal || !canal.privado) return true;
+  const p = state.projects.find(x=>x.id === pid);
+  return !!p && (uid === p.owner_id || uid === canal.criadoPor || !!(membrosDosCanais[canal.id] && membrosDosCanais[canal.id].has(uid)));
+}
+
+// Como a lista mostra: os canais sem categoria no topo, como no Discord, e
+// depois cada categoria com os dela. Canal cuja categoria acabou de sumir
+// fica solto até a lista recarregar.
+function estruturaCanais(pid){
+  const todos = canaisDoProjeto(pid);
+  const categorias = todos.filter(c=>c.tipo === 'categoria');
+  const ids = new Set(categorias.map(c=>c.id));
+  const canais = todos.filter(c=>c.tipo === 'texto' || c.tipo === 'voz');
+  return {
+    soltos: canais.filter(c=>!c.categoriaId || !ids.has(c.categoriaId)),
+    categorias: categorias.map(cat=>({cat, canais: canais.filter(c=>c.categoriaId === cat.id)}))
+  };
+}
+
+function canaisNaOrdem(pid){
+  const e = estruturaCanais(pid);
+  return [...e.soltos, ...e.categorias.flatMap(g=>g.canais)];
+}
+
+function canaisDeTexto(pid){ return canaisNaOrdem(pid).filter(c=>c.tipo === 'texto'); }
+function salasDoProjeto(pid){ return canaisNaOrdem(pid).filter(c=>c.tipo === 'voz'); }
+
+// Mensagem direta (RFC 0006, SEC-091): um canal privado de duas pessoas, fora
+// da árvore de canais. Só as duas veem; nem o dono do projeto.
+function conversasDiretas(pid){
+  if(canaisSemTabela) return [];
+  return canaisDoProjeto(pid).filter(c=>c.tipo === 'direta');
+}
+function ehConversaDireta(canal){ return !!canal && canal.tipo === 'direta'; }
+function canalDeMensagens(canal){ return !!canal && (canal.tipo === 'texto' || canal.tipo === 'direta'); }
+// O outro lado da conversa: quem está na lista e não sou eu.
+function outroDaConversa(canal){
+  const lista = canal && membrosDosCanais[canal.id];
+  const eu = session && session.user.id;
+  return lista ? [...lista].find(u=>u !== eu) || null : null;
+}
+function nomeDaConversa(pid, canal){
+  const outro = outroDaConversa(canal);
+  const p = state.projects.find(x=>x.id === pid);
+  return outro && p ? nomeAutorChat(p, outro, null) : 'Conversa direta';
+}
+// Como o canal aparece em textos curtos: #nome, o nome da pessoa ou da sala.
+function rotuloDoCanal(pid, canal){
+  if(!canal) return '';
+  if(ehConversaDireta(canal)) return nomeDaConversa(pid, canal);
+  return canal.tipo === 'texto' ? `#${canal.nome}` : canal.nome;
+}
+
+// Pode mexer em algum tipo de canal (o + da lista, o modo de organizar).
+function podeEditarCanais(p){
+  return !!p && !canaisSemTabela && (temPermissaoVoz(p.id, 'texto') || temPermissaoVoz(p.id, 'voz'));
+}
+
+function telaEstreita(){
+  return window.matchMedia('(max-width:900px)').matches;
+}
+
+// O canal de texto aberto em cada projeto fica guardado no aparelho; sem
+// escolha (ou com o canal apagado), abre o primeiro.
+function canalAberto(pid){
+  let escolhido = '';
+  try{ escolhido = localStorage.getItem(`canal:${pid}`) || ''; }catch(e){}
+  const textos = canaisDeTexto(pid);
+  return textos.find(c=>c.id === escolhido) || conversasDiretas(pid).find(c=>c.id === escolhido) || textos[0] || null;
+}
+
+function guardarCanalAberto(pid, id){
+  try{ localStorage.setItem(`canal:${pid}`, id); }catch(e){}
+}
+
+async function carregarCanais(){
+  if(!session || canaisSemTabela){ canaisCarregados = true; return; }
+  if(canaisCarregando) return canaisCarregando;
+  canaisCarregando = (async ()=>{
+    const ids = state.projects.map(p=>p.id);
+    if(!ids.length){ canaisPorProjeto = {}; canaisCarregados = true; canaisErro = ''; return; }
+    const {data, error} = await sb.from('project_channels').select('*').in('project_id', ids);
+    if(error){
+      if(chatErroSemTabela(error)){
+        canaisSemTabela = true;
+        canaisCarregados = true;
+        console.warn('Canais do projeto: rode supabase/canais_projeto.sql para ativar.', error);
+      }else{
+        console.error(error);
+        canaisErro = `${error.code || 'erro'}: ${error.message || ''}`;
+      }
+      return;
+    }
+    const novo = {};
+    ids.forEach(id=>{ novo[id] = []; });
+    (data || []).forEach(r=>{ const c = canalLinha(r); if(novo[c.projectId]) novo[c.projectId].push(c); });
+    // Quem vê cada canal privado (só dos que eu vejo, pelo RLS), para o
+    // "Mover para" não oferecer sala em que a pessoa não pode entrar.
+    const privados = Object.values(novo).flat().filter(c=>c.privado).map(c=>c.id);
+    const listas = {};
+    if(privados.length){
+      const {data: membros, error: erroMembros} = await sb.from('project_channel_membros').select('canal_id, user_id').in('canal_id', privados);
+      if(erroMembros) console.warn('lista dos canais privados:', erroMembros.message);
+      for(const m of membros || []) (listas[m.canal_id] = listas[m.canal_id] || new Set()).add(m.user_id);
+    }
+    canaisPorProjeto = novo;
+    membrosDosCanais = listas;
+    canaisCarregados = true;
+    canaisErro = '';
+  })();
+  try{ await canaisCarregando; }finally{ canaisCarregando = null; }
+}
+
+function tentarCanaisDeNovo(){
+  canaisErro = '';
+  skipEntranceOnce = true;
+  render();
+  carregarNaoLidasChat();
+}
+
+// Criar, renomear e apagar canal chega pelo realtime (de quem quer que seja,
+// inclusive desta aba). Junta as mudanças seguidas numa recarga só.
+function agendarCanais(){
+  clearTimeout(canaisTimer);
+  canaisTimer = setTimeout(async ()=>{
+    await carregarCanais();
+    aposMudarCanais();
+  }, 300);
+}
+
+function aposMudarCanais(){
+  for(const chave of Object.keys(state.chatProjeto)){
+    const c = state.chatProjeto[chave];
+    if(c.projectId && !canalDoProjeto(c.projectId, chave)) delete state.chatProjeto[chave];
+  }
+  agendarContagemChat();
+  // Sala privada nova (ou que deixou de ser) muda os tópicos assinados, e a
+  // sala da chamada pode ter mudado de tópico ou sumido.
+  conferirSalaDaChamada();
+  if(!chamada) sincronizarCanaisChamada();
+  aplicarModeracaoNaChamada();
+  atualizarFaixaChamada();
+  if(state.view !== 'project' || state.projectTasksView !== 'chat') return;
+  // Com o mesmo canal aberto troca só a lista, para não mexer no campo em que
+  // a pessoa está digitando; se o canal aberto sumiu, redesenha.
+  const conversa = document.querySelector('.cn-conversa');
+  const aberto = canalAberto(state.currentProjectId);
+  if(conversa && (conversa.dataset.canal || '') === (aberto ? aberto.id : '')) atualizarListaCanais();
+  else { skipEntranceOnce = true; safeRerender(); }
 }
 
 async function carregarNaoLidasChat(){
   if(chatSemTabela || !session) return;
-  const [{data, error}, {data: leituras}] = await Promise.all([
-    sb.rpc('contar_nao_lidas'),
-    sb.from('project_chat_reads').select('project_id, lido_ate, silenciado')
+  await carregarCanais();
+  const porCanal = !canaisSemTabela;
+  const [{data, error}, {data: leituras}, {data: leiturasCanal}] = await Promise.all([
+    sb.rpc(porCanal ? 'contar_nao_lidas_canais' : 'contar_nao_lidas'),
+    sb.from('project_chat_reads').select('project_id, lido_ate, silenciado'),
+    porCanal ? sb.from('project_channel_reads').select('canal_id, lido_ate') : Promise.resolve({data: []})
   ]);
   if(error){
     if(chatErroSemTabela(error)){
@@ -8927,16 +10812,31 @@ async function carregarNaoLidasChat(){
     return;
   }
   chatNaoLidas = {};
-  (data || []).forEach(r=>{ chatNaoLidas[r.project_id] = Number(r.n) || 0; });
+  chatNaoLidasCanal = {};
+  (data || []).forEach(r=>{
+    const n = Number(r.n) || 0;
+    chatNaoLidasCanal[porCanal ? r.canal_id : r.project_id] = n;
+    chatNaoLidas[r.project_id] = (chatNaoLidas[r.project_id] || 0) + n;
+  });
   chatLeitura = {};
-  (leituras || []).forEach(r=>{ chatLeitura[r.project_id] = {lidoAte: r.lido_ate, silenciado: !!r.silenciado}; });
-  // Quem saiu de um projeto não guarda a conversa dele na memória da aba.
-  const ativos = new Set(state.projects.map(p=>p.id));
-  Object.keys(state.chatProjeto).forEach(pid=>{ if(!ativos.has(pid)) delete state.chatProjeto[pid]; });
+  leituraCanal = {};
+  (leituras || []).forEach(r=>{
+    chatLeitura[r.project_id] = {silenciado: !!r.silenciado};
+    if(!porCanal) leituraCanal[r.project_id] = r.lido_ate;
+  });
+  (leiturasCanal || []).forEach(r=>{ leituraCanal[r.canal_id] = r.lido_ate; });
+  // Quem saiu de um projeto, ou viu o canal ser apagado, não guarda a conversa
+  // dele na memória da aba.
+  for(const chave of Object.keys(state.chatProjeto)){
+    const c = state.chatProjeto[chave];
+    if(!c.projectId || !canalDoProjeto(c.projectId, chave)) delete state.chatProjeto[chave];
+  }
   ligarRealtimeChat();
   marcarChatLido();
   renderSidebarProjects();
   atualizarContadorAbaChat();
+  atualizarListaCanais();
+  atualizarFaixaChamada();
 }
 
 function agendarContagemChat(){
@@ -8956,10 +10856,10 @@ function rotuloNaoLidas(n){
 function seloNaoLidas(pid){
   const n = naoLidasChat(pid);
   if(!n) return '';
-  return `<span class="chat-selo" aria-label="${n} mensage${n > 1 ? 'ns' : 'm'} não lida${n > 1 ? 's' : ''} no chat">${rotuloNaoLidas(n)}</span>`;
+  return `<span class="chat-selo" aria-label="${n} mensage${n > 1 ? 'ns' : 'm'} não lida${n > 1 ? 's' : ''} nos canais">${rotuloNaoLidas(n)}</span>`;
 }
 
-// A aba Chat é a única coisa do projeto que muda com o contador; trocar só
+// A aba Canais é a única coisa do projeto que muda com o contador; trocar só
 // ela evita redesenhar o quadro inteiro a cada mensagem.
 function atualizarContadorAbaChat(){
   const aba = document.querySelector('.proj-view-aba[data-aba="chat"]');
@@ -8967,30 +10867,50 @@ function atualizarContadorAbaChat(){
   const velho = aba.querySelector('.chat-selo');
   if(velho) velho.remove();
   if(state.projectTasksView !== 'chat') aba.insertAdjacentHTML('beforeend', seloNaoLidas(state.currentProjectId));
+  // O selo muda a largura da aba; o realce acompanha sem andar.
+  posicionarRealceDasAbas(null);
 }
 
-function chatAberto(pid){
-  return state.view === 'project' && state.currentProjectId === pid && state.projectTasksView === 'chat';
+// A conversa deste canal está montada na aba Canais do projeto aberto.
+function canalNaTela(canalId){
+  if(state.view !== 'project' || state.projectTasksView !== 'chat' || !state.currentProjectId) return false;
+  const aberto = canalAberto(state.currentProjectId);
+  return !!aberto && aberto.id === canalId;
 }
 
-async function carregarChatProjeto(pid, anteriores){
-  if(chatCarregando.has(pid)) return;
-  const atual = state.chatProjeto[pid];
-  chatCarregando.add(pid);
-  let q = sb.from('project_messages').select('*').eq('project_id', pid).order('created_at', {ascending: false}).limit(CHAT_POR_PAGINA);
+// E está à vista: no celular, a lista ocupa a tela até a pessoa abrir o canal.
+function chatAberto(canalId){
+  return canalNaTela(canalId) && (!telaEstreita() || !!lendoCanal[state.currentProjectId]);
+}
+
+function chaveConversa(m){
+  return canaisSemTabela ? m.projectId : m.canalId;
+}
+
+function conversaVazia(canal, atual){
+  return {projectId: canal.projectId, lista: [], erro: null, temMais: false, rascunho: atual ? atual.rascunho : '', doFim: 0};
+}
+
+async function carregarChatCanal(canal, anteriores){
+  if(!canal || chatCarregando.has(canal.id)) return;
+  const atual = state.chatProjeto[canal.id];
+  chatCarregando.add(canal.id);
+  let q = sb.from('project_messages').select('*');
+  q = canal.virtual ? q.eq('project_id', canal.projectId) : q.eq('canal_id', canal.id);
+  q = q.order('created_at', {ascending: false}).limit(CHAT_POR_PAGINA);
   if(anteriores && atual && atual.lista.length) q = q.lt('created_at', atual.lista[0].created);
   const {data, error} = await q;
-  chatCarregando.delete(pid);
+  chatCarregando.delete(canal.id);
   if(error){
     console.error(error);
-    if(chatErroSemTabela(error)){
+    if(chatErroSemTabela(error) && canal.virtual){
       chatSemTabela = true;
-      state.chatProjeto[pid] = {lista: [], erro: null, temMais: false, rascunho: atual ? atual.rascunho : '', doFim: 0};
+      state.chatProjeto[canal.id] = conversaVazia(canal, atual);
     }else if(anteriores){
       showToast('Não deu para carregar as mensagens anteriores. Tente de novo em instantes.', 'erro');
       return;
     }else{
-      state.chatProjeto[pid] = {lista: [], erro: `${error.code || 'erro'}: ${error.message || ''}`, temMais: false, rascunho: atual ? atual.rascunho : '', doFim: 0};
+      state.chatProjeto[canal.id] = {...conversaVazia(canal, atual), erro: `${error.code || 'erro'}: ${error.message || ''}`};
     }
   }else{
     const novas = (data || []).map(mensagemChatLinha).reverse();
@@ -8998,61 +10918,85 @@ async function carregarChatProjeto(pid, anteriores){
       atual.lista = [...novas, ...atual.lista];
       atual.temMais = novas.length === CHAT_POR_PAGINA;
     }else{
-      state.chatProjeto[pid] = {lista: novas, erro: null, temMais: novas.length === CHAT_POR_PAGINA, rascunho: atual ? atual.rascunho : '', doFim: 0};
+      state.chatProjeto[canal.id] = {...conversaVazia(canal, atual), lista: novas, temMais: novas.length === CHAT_POR_PAGINA};
     }
     ligarRealtimeChat();
   }
-  if(chatAberto(pid)){
-    if(anteriores) atualizarListaChat(pid, true);
+  if(canalNaTela(canal.id)){
+    if(anteriores) atualizarListaChat(canal.id, true);
     else { skipEntranceOnce = true; safeRerender(); }
     marcarChatLido();
   }
+  if(chatDaChamadaMostra(canal.id)){
+    if(anteriores) atualizarChatDaChamada(canal.id, true);
+    else montarPainelChat();
+    marcarLidoNaChamada();
+  }
+}
+
+// O botão vem da página do projeto ou do chat da chamada (que pode ser de
+// outro projeto que o da tela).
+function carregarAnterioresChat(canalId){
+  const pid = state.currentProjectId;
+  const canal = (pid && canalDoProjeto(pid, canalId)) || (chamada && canalDoProjeto(chamada.pid, canalId));
+  carregarChatCanal(canal, true);
 }
 
 // Canal próprio, ligado só depois que a tabela respondeu, como o das notas.
 // Postgres Changes reconfere o RLS de leitura a cada mensagem: quem sai do
-// projeto para de receber na hora.
+// projeto para de receber na hora. Os canais vêm pelo mesmo canal.
 function ligarRealtimeChat(){
   if(canalChat || chatSemTabela) return;
-  canalChat = sb.channel('chat-projeto')
+  let c = sb.channel('chat-projeto')
     .on('postgres_changes', {event:'INSERT', schema:'public', table:'project_messages'}, (payload)=>{
       if(payload.new) receberMensagemChat(mensagemChatLinha(payload.new));
     })
     .on('postgres_changes', {event:'UPDATE', schema:'public', table:'project_messages'}, (payload)=>{
       if(!payload.new) return;
       const m = mensagemChatLinha(payload.new);
-      const c = state.chatProjeto[m.projectId];
+      const chave = chaveConversa(m);
+      const c = chave && state.chatProjeto[chave];
       if(c){
         const i = c.lista.findIndex(x=>x.id === m.id);
-        if(i >= 0){ c.lista[i] = m; atualizarListaChat(m.projectId); }
+        if(i >= 0){ c.lista[i] = m; atualizarListaChat(chave); atualizarChatDaChamada(chave); }
       }
       // Uma mensagem apagada sai da contagem de quem ainda não tinha lido.
       if(m.apagada && m.authorId !== session.user.id) agendarContagemChat();
-    })
-    .subscribe();
+    });
+  if(!canaisSemTabela) c = c.on('postgres_changes', {event:'*', schema:'public', table:'project_channels'}, ()=>agendarCanais());
+  canalChat = c.subscribe();
 }
 
 function receberMensagemChat(m){
   const pid = m.projectId;
-  const c = state.chatProjeto[pid];
+  const chave = chaveConversa(m);
+  const c = chave && state.chatProjeto[chave];
+  // Mensagem de um canal que eu ainda não conheço: uma conversa direta que a
+  // outra pessoa acabou de abrir comigo. A lista de canais recarrega.
+  if(chave && !canaisSemTabela && !canalDoProjeto(pid, chave)) agendarCanais();
   if(c && !c.lista.some(x=>x.id === m.id)){
     c.lista.push(m);
-    atualizarListaChat(pid);
+    atualizarListaChat(chave);
+    atualizarChatDaChamada(chave);
   }
   if(m.kind === 'chamada_inicio') avisarChamadaIniciada(m);
   if(m.authorId === session.user.id || m.kind !== 'texto' || m.apagada) return;
-  if(chatAberto(pid) && !document.hidden){
+  if((chatAberto(chave) || chatDaChamadaMostra(chave)) && !document.hidden){
     marcarChatLido();
+    marcarLidoNaChamada();
     return;
   }
+  if(chave) chatNaoLidasCanal[chave] = (chatNaoLidasCanal[chave] || 0) + 1;
   chatNaoLidas[pid] = (chatNaoLidas[pid] || 0) + 1;
   renderSidebarProjects();
   atualizarContadorAbaChat();
+  atualizarSeloChatDaChamada();
+  atualizarListaCanais();
   if(state.view === 'projects') safeRerender();
   notificarMensagemChat(m);
 }
 
-// Só com a aba do app escondida e o chat do projeto não silenciado. A API de
+// Só com a aba do app escondida e o projeto não silenciado. A API de
 // notificação recebe texto puro, então nada aqui passa por esc().
 function notificarMensagemChat(m){
   if(!document.hidden) return;
@@ -9060,52 +11004,92 @@ function notificarMensagemChat(m){
   if(!window.Notification || Notification.permission !== 'granted') return;
   const p = state.projects.find(x=>x.id === m.projectId);
   if(!p) return;
+  const canal = canalDoProjeto(p.id, chaveConversa(m));
   const trecho = m.body.length > 100 ? m.body.slice(0, 100) + '…' : m.body;
+  // Com um canal só, o nome dele não diz nada; com vários, vai na frente.
+  const corpo = ehConversaDireta(canal) ? `(mensagem direta) ${trecho}` : canal && canaisDeTexto(p.id).length > 1 ? `#${canal.nome}: ${trecho}` : trecho;
   try{
-    const n = new Notification(`${nomeAutorChat(p, m.authorId)} em ${p.name}`, {body: trecho, tag: `chat-${p.id}`});
+    const n = new Notification(`${nomeAutorChat(p, m.authorId, m.autorNome)} em ${p.name}`, {body: corpo, tag: `chat-${canal ? canal.id : p.id}`});
     n.onclick = ()=>{
       window.focus();
       n.close();
-      abrirChatDoProjeto(p.id);
+      abrirChatDoProjeto(p.id, canal && canal.id);
     };
   }catch(e){}
 }
 
-function abrirChatDoProjeto(pid){
+function abrirChatDoProjeto(pid, canalId){
+  if(canalId){ guardarCanalAberto(pid, canalId); lendoCanal[pid] = true; }
   if(!(state.view === 'project' && state.currentProjectId === pid)) openProjectView(pid);
   setProjectTasksView('chat');
 }
 
-// Guarda o "até onde li" no banco quando o chat está na tela. Usa a data da
-// última mensagem (do servidor), não o relógio do aparelho.
+function abrirCanal(id){
+  const pid = state.currentProjectId;
+  const canal = pid && canalDoProjeto(pid, id);
+  if(!canalDeMensagens(canal)) return;
+  guardarCanalAberto(pid, id);
+  lendoCanal[pid] = true;
+  skipEntranceOnce = true;
+  render();
+  // No computador o foco vai para o campo, para já escrever.
+  const campo = document.getElementById('chat-input');
+  if(campo && !telaEstreita()) campo.focus({preventScroll: true});
+}
+
+function voltarListaCanais(){
+  const pid = state.currentProjectId;
+  if(!pid) return;
+  lendoCanal[pid] = false;
+  skipEntranceOnce = true;
+  render();
+  const aberto = canalAberto(pid);
+  const linha = aberto && document.querySelector(`[data-foco="canal:${aberto.id}"]`);
+  if(linha) linha.focus();
+}
+
+// Guarda o "até onde li" no banco quando a conversa está na tela. Usa a data
+// da última mensagem (do servidor), não o relógio do aparelho.
 let chatLeituraEmVoo = null;
 async function marcarChatLido(){
   const pid = state.currentProjectId;
-  if(!pid || !chatAberto(pid) || document.hidden || chatSemTabela) return;
-  const c = state.chatProjeto[pid];
+  if(!pid || document.hidden || chatSemTabela) return;
+  const canal = canalAberto(pid);
+  if(!canal || !chatAberto(canal.id)) return;
+  await marcarCanalLido(pid, canal);
+}
+
+// O "até onde li" de um canal que está à vista (na página do projeto ou no
+// chat da chamada).
+async function marcarCanalLido(pid, canal){
+  if(!pid || !canal || document.hidden || chatSemTabela) return;
+  const c = state.chatProjeto[canal.id];
   if(!c || !c.lista.length) return;
   const ultima = c.lista[c.lista.length - 1].created;
-  const leitura = chatLeitura[pid];
-  const tinha = naoLidasChat(pid);
-  if(leitura && leitura.lidoAte && new Date(leitura.lidoAte) >= new Date(ultima) && !tinha) return;
-  if(chatLeituraEmVoo === `${pid}:${ultima}`) return;
-  chatLeituraEmVoo = `${pid}:${ultima}`;
-  chatNaoLidas[pid] = 0;
-  chatLeitura[pid] = {lidoAte: ultima, silenciado: !!(leitura && leitura.silenciado)};
-  if(tinha) renderSidebarProjects();
-  const {error} = await sb.from('project_chat_reads').upsert({project_id: pid, user_id: session.user.id, lido_ate: ultima}, {onConflict: 'project_id,user_id'});
+  const lidoAte = leituraCanal[canal.id];
+  const tinha = chatNaoLidasCanal[canal.id] || 0;
+  if(lidoAte && new Date(lidoAte) >= new Date(ultima) && !tinha) return;
+  if(chatLeituraEmVoo === `${canal.id}:${ultima}`) return;
+  chatLeituraEmVoo = `${canal.id}:${ultima}`;
+  chatNaoLidasCanal[canal.id] = 0;
+  chatNaoLidas[pid] = Math.max(0, (chatNaoLidas[pid] || 0) - tinha);
+  leituraCanal[canal.id] = ultima;
+  if(tinha){ renderSidebarProjects(); atualizarListaCanais(); atualizarSeloChatDaChamada(); }
+  const {error} = canal.virtual
+    ? await sb.from('project_chat_reads').upsert({project_id: pid, user_id: session.user.id, lido_ate: ultima}, {onConflict: 'project_id,user_id'})
+    : await sb.from('project_channel_reads').upsert({canal_id: canal.id, project_id: pid, user_id: session.user.id, lido_ate: ultima}, {onConflict: 'canal_id,user_id'});
   chatLeituraEmVoo = null;
   if(error) console.error(error);
 }
 
 document.addEventListener('visibilitychange', ()=>{
-  if(!document.hidden) marcarChatLido();
+  if(!document.hidden){ marcarChatLido(); marcarLidoNaChamada(); }
 });
 
 async function alternarSilencioChat(){
   const pid = state.currentProjectId;
   if(!pid) return;
-  const leitura = chatLeitura[pid] || {lidoAte: null, silenciado: false};
+  const leitura = chatLeitura[pid] || {silenciado: false};
   const silenciado = !leitura.silenciado;
   chatLeitura[pid] = {...leitura, silenciado};
   skipEntranceOnce = true;
@@ -9116,21 +11100,24 @@ async function alternarSilencioChat(){
     chatLeitura[pid] = leitura;
     skipEntranceOnce = true;
     safeRerender();
-    showToast('Não deu para mudar as notificações do chat. Tente de novo em instantes.', 'erro');
+    showToast('Não deu para mudar as notificações do projeto. Tente de novo em instantes.', 'erro');
     return;
   }
-  showToast(silenciado ? 'Chat silenciado: o contador continua, a notificação para' : 'Notificações do chat ligadas');
+  showToast(silenciado ? 'Projeto silenciado: o contador continua, a notificação para' : 'Notificações do projeto ligadas');
 }
 
-function nomeAutorChat(p, authorId){
+function nomeAutorChat(p, authorId, autorNome){
   if(authorId && authorId === session.user.id) return 'Você';
-  // Quem não divide mais projeto com você some do RLS de profiles e daqui.
+  // Quem ainda está no projeto aparece com o nome de agora. Quem saiu some do
+  // RLS de profiles e daqui, e fica o nome que a mensagem guardou; sem ele
+  // (mensagem de antes do autor_das_mensagens.sql, ou perfil sem nome),
+  // "Ex-membro".
   const pessoa = authorId && projectPeople(p).find(pe=>pe.id === authorId);
-  return pessoa ? pessoa.label : 'Ex-membro';
+  return pessoa ? pessoa.label : (autorNome || 'Ex-membro');
 }
 
 function perfilAutorChat(p, authorId){
-  if(authorId === session.user.id) return {avatar_url: state.myAvatarUrl};
+  if(authorId === session.user.id) return meuPerfilDeNome();
   const pessoa = authorId && projectPeople(p).find(pe=>pe.id === authorId);
   return pessoa ? pessoa.profile : null;
 }
@@ -9165,12 +11152,13 @@ function horaChat(iso){
 // aparecem uma vez por sequência, e não a cada mensagem. As suas também levam
 // nome e foto, do lado direito, para a conversa ler igual para todo mundo.
 // O horário fica no canto de cada balão.
-function renderListaChat(p, c){
+function renderListaChat(p, c, canal){
   if(!c.lista.length){
-    return `<div class="chat-vazio"><strong>Nenhuma mensagem ainda.</strong>Todo mundo do projeto lê e escreve aqui, inclusive quem só visualiza.</div>`;
+    if(ehConversaDireta(canal)) return `<div class="chat-vazio"><strong>Comece a conversa com ${esc(nomeDaConversa(p.id, canal))}.</strong>Só vocês dois veem estas mensagens, nem o dono do projeto.</div>`;
+    return `<div class="chat-vazio"><strong>Nenhuma mensagem em #${esc(canal.nome)} ainda.</strong>${canal.privado ? 'Só quem está na lista deste canal lê e escreve aqui.' : 'Todo mundo do projeto lê e escreve aqui, inclusive quem só visualiza. Quem é de fora não vê.'}</div>`;
   }
   const isOwner = p.myRole === 'owner';
-  let html = c.temMais ? `<div class="chat-anteriores"><button class="btn-secondary" onclick="carregarChatProjeto('${p.id}', true)">Mostrar mensagens anteriores</button></div>` : '';
+  let html = c.temMais && CANAL_ID.test(canal.id) ? `<div class="chat-anteriores"><button class="btn-secondary" onclick="carregarAnterioresChat('${canal.id}')">Mostrar mensagens anteriores</button></div>` : '';
   let diaAnterior = '';
   let autorAnterior = null;
   let ultimaHora = 0;
@@ -9181,6 +11169,8 @@ function renderListaChat(p, c){
       diaAnterior = dia;
       autorAnterior = null;
     }
+    // Só no chat de antes (sem os canais) as linhas de chamada caem aqui; com
+    // os canais, elas são da sala de voz.
     if(m.kind !== 'texto'){
       const texto = m.kind === 'chamada_inicio' ? 'Chamada iniciada'
         : `Chamada encerrada${m.duracao ? ` · ${Math.max(1, Math.round(m.duracao / 60))} min` : ''}`;
@@ -9196,7 +11186,7 @@ function renderListaChat(p, c){
     ultimaHora = t;
     // nomeAutorChat diz "Você" para a própria conta (serve à notificação);
     // no balão vai o nome do perfil, o mesmo que os outros veem.
-    const nome = minha ? (getUserName() || 'Você') : nomeAutorChat(p, m.authorId);
+    const nome = minha ? (getUserName() || 'Você') : nomeAutorChat(p, m.authorId, m.autorNome);
     const podeApagar = !m.apagada && (isOwner || minha);
     // O horário é de cada mensagem e vai dentro do balão; em cima do grupo
     // fica só o nome, ao lado da foto.
@@ -9205,11 +11195,11 @@ function renderListaChat(p, c){
       <div class="chat-msg ${minha ? 'minha' : ''} ${novoGrupo ? 'inicio' : ''}">
         ${novoGrupo ? `<div class="chat-msg-avatar">${avatarChip(perfilAutorChat(p, m.authorId), nome[0])}</div>` : ''}
         <div class="chat-msg-corpo">
-          ${novoGrupo ? `<div class="chat-msg-nome">${esc(nome)}</div>` : ''}
+          ${novoGrupo ? `<div class="chat-msg-nome">${nomePessoaHtml(minha ? meuPerfilDeNome() : perfilAutorChat(p, m.authorId), nome)}</div>` : ''}
           <div class="chat-msg-linha">
             ${m.apagada
               ? `<div class="chat-balao apagada">mensagem apagada${horaNoBalao}</div>`
-              : `<div class="chat-balao"><span class="chat-texto">${textoChatHtml(m.body)}</span>${horaNoBalao}</div>`}
+              : `<div class="chat-balao ${m.imagem ? 'com-foto' : ''} ${m.imagem && !m.body.trim() ? 'so-foto' : ''}">${m.imagem ? `<button type="button" class="chat-foto" onclick="abrirFotoChat('${m.imagem}')" aria-label="${esc(`Abrir a foto de ${nome}`)}"><img data-anexo="${m.imagem}" alt="${esc(m.body.trim() ? `Foto: ${m.body.trim().slice(0, 80)}` : `Foto enviada por ${nome}`)}" decoding="async" onload="fotoChatCarregou(this)" onerror="this.closest('.chat-foto').classList.add('falhou')"></button>` : ''}${m.body.trim() ? `<span class="chat-texto">${textoChatHtml(m.body)}</span>` : ''}${horaNoBalao}</div>`}
             ${podeApagar ? `<button class="chat-apagar" onclick="apagarMensagemChat('${m.id}')" title="Apagar mensagem" aria-label="Apagar mensagem">
               <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
             </button>` : ''}
@@ -9220,33 +11210,384 @@ function renderListaChat(p, c){
   return html;
 }
 
-function renderProjectChat(p){
-  if(chatSemTabela){
-    return `<div class="glass proj-surface proj-vazio"><strong>O chat ainda não foi ativado.</strong>Falta rodar o supabase/chat_projeto.sql no Supabase.</div>`;
+/* --- lista de canais --- */
+
+function categoriasFechadas(pid){
+  try{ return new Set(JSON.parse(localStorage.getItem(`canaisFechados:${pid}`) || '[]')); }catch(e){ return new Set(); }
+}
+
+function alternarCategoria(id){
+  const pid = state.currentProjectId;
+  if(!pid || !canalDoProjeto(pid, id)) return;
+  const fechadas = categoriasFechadas(pid);
+  if(fechadas.has(id)) fechadas.delete(id); else fechadas.add(id);
+  try{ localStorage.setItem(`canaisFechados:${pid}`, JSON.stringify([...fechadas])); }catch(e){}
+  atualizarListaCanais();
+}
+
+// Quem está em cada sala, pela Presence dos tópicos do projeto (o dele e o de
+// cada sala privada que a pessoa vê).
+function pessoasNasSalas(pid){
+  const porSala = {};
+  for(const x of emChamadaDoProjeto(pid)) if(x.sala) (porSala[x.sala] = porSala[x.sala] || []).push(x);
+  return porSala;
+}
+
+function botaoEditarCanal(canal){
+  const rotulo = canal.tipo === 'categoria' ? `Editar a categoria ${canal.nome}` : canal.tipo === 'voz' ? `Editar a sala ${canal.nome}` : `Editar o canal #${canal.nome}`;
+  return `<button class="cn-acao cn-editar" data-foco="editar:${canal.id}" onclick="editarCanal('${canal.id}')" title="${canal.tipo === 'categoria' ? 'Editar categoria' : canal.tipo === 'voz' ? 'Editar sala' : 'Editar canal'}" aria-label="${esc(rotulo)}">${ICONE_LAPIS}</button>`;
+}
+
+const ICONE_CADEADO = '<svg class="cn-cadeado" aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>';
+
+// Cadeado no canal privado e o microfone riscado na sala com regra (RFC 0005).
+function marcasDoCanal(canal){
+  let html = '';
+  if(canal.privado) html += `<span class="cn-marca" title="${canal.tipo === 'voz' ? 'Sala privada' : 'Canal privado'}">${ICONE_CADEADO}<span class="sr-only">, privado</span></span>`;
+  if(canal.tipo === 'voz' && canal.regraMic !== 'livre'){
+    const t = canal.regraMic === 'silencio' ? 'Sala de silêncio' : 'Entra com o microfone fechado';
+    html += `<span class="cn-marca ${canal.regraMic}" title="${t}">${iconeChamada('micOff', 12)}<span class="sr-only">, ${t.toLowerCase()}</span></span>`;
   }
-  const c = state.chatProjeto[p.id];
-  if(!c){
-    if(!chatCarregando.has(p.id)) carregarChatProjeto(p.id);
-    return `<div class="glass proj-surface proj-vazio" role="status">Carregando o chat…</div>`;
+  return html;
+}
+
+function linhaCanalTexto(canal, aberto, pode){
+  const ativo = !!aberto && canal.id === aberto.id;
+  const n = chatNaoLidasCanal[canal.id] || 0;
+  const movel = pode && !canal.virtual;
+  return `
+    <li class="cn-linha ${movel ? 'editavel' : ''}" data-id="${canal.id}" data-cat="${canal.categoriaId || ''}"${movel ? ' data-movel="1"' : ''}>
+      ${movel && organizandoCanais ? `<span class="cn-alca" aria-hidden="true">${ICONE_PEGA}</span>` : ''}
+      <button class="cn-canal ${ativo ? 'ativo' : ''} ${n && !ativo ? 'nao-lido' : ''}" data-foco="canal:${canal.id}" onclick="abrirCanal('${canal.id}')"${ativo ? ' aria-current="true"' : ''}${movel ? ' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"' : ''}>
+        ${ICONE_CANAL_TEXTO}<span class="sr-only">Canal de texto </span><span class="cn-nome">${esc(canal.nome)}</span>${marcasDoCanal(canal)}${n && !ativo ? `<span class="chat-selo" aria-label="${n} não lida${n > 1 ? 's' : ''}">${rotuloNaoLidas(n)}</span>` : ''}
+      </button>
+      ${movel ? botaoEditarCanal(canal) : ''}
+    </li>`;
+}
+
+// Itens do menu de moderação de alguém numa sala: o que o cargo de quem abre
+// permite (SEC-087). O banco confere de novo.
+function itensModeracao(pid, uid, salaAtual){
+  const item = (acao, nome, desc, perigo)=>`<button role="menuitem" class="novo-menu-item ${perigo ? 'perigo' : ''}" onclick="fecharMenuNovoAberto();${acao}"><span class="novo-menu-nome">${nome}</span>${desc ? `<span class="novo-menu-desc">${desc}</span>` : ''}</button>`;
+  const partes = [];
+  if(podeModerar(pid, uid, 'silenciar')){
+    const sil = silenciadoPeloModerador(pid, uid);
+    partes.push(item(`moderarVoz('${pid}','${uid}','${sil ? 'liberar' : 'silenciar'}')`, sil ? 'Liberar o microfone' : 'Silenciar nas salas', sil ? 'Volta a poder falar' : 'Fecha o microfone até alguém liberar'));
   }
-  if(c.erro) return `<div class="glass proj-surface proj-vazio"><strong>Não deu para carregar o chat.</strong>${esc(c.erro)}<button class="btn-secondary" style="margin-top:12px;" onclick="delete state.chatProjeto['${p.id}'];render()">Tentar de novo</button></div>`;
+  // Mover é arrastando a pessoa para outra sala; o menu fica só com o resto.
+  if(podeModerar(pid, uid, 'mover')){
+    partes.push(item(`moderarVoz('${pid}','${uid}','desconectar')`, 'Desconectar da chamada', 'Tira da sala', true));
+  }
+  return partes.join('');
+}
+
+function linhaSala(p, sala, gente, pode){
+  const minha = !!chamada && chamada.pid === p.id && chamada.sala === sala.id;
+  const n = gente.length;
+  const pessoas = gente.map(x=>{
+    const nome = nomeNaChamada(p.id, x.uid);
+    const perfil = perfilNaChamada(p.id, x.uid);
+    const moderado = silenciadoPeloModerador(p.id, x.uid);
+    const fechado = x.ensurdecido || !x.mic || moderado;
+    const tituloMudo = moderado ? 'Silenciado por um moderador' : x.ensurdecido ? 'Sem som' : 'Microfone fechado';
+    const conteudo = `
+        ${avatarChip(perfil, nome[0])}
+        <span class="cn-pessoa-nome">${nomePessoaHtml(perfil, nome)}</span>
+        ${x.tela ? '<span class="cn-pessoa-tela">Tela</span>' : ''}
+        ${fechado ? `<span class="cn-pessoa-mudo ${moderado ? 'moderado' : ''}" title="${tituloMudo}">${iconeChamada(x.ensurdecido && !moderado ? 'foneOff' : 'micOff', 13)}<span class="sr-only">${tituloMudo.toLowerCase()}</span></span>` : ''}`;
+    const menu = x.uid !== session.user.id && podeModerar(p.id, x.uid) ? itensModeracao(p.id, x.uid, sala.id) : '';
+    if(!menu) return `<li class="cn-pessoa" data-fala="${x.uid}">${conteudo}</li>`;
+    const movel = podeModerar(p.id, x.uid, 'mover');
+    return `
+      <li class="cn-pessoa moderavel" data-fala="${x.uid}" data-uid="${x.uid}" data-sala="${sala.id}"${movel ? ' data-movel="1"' : ''}>
+        <div class="novo-menu cn-pessoa-menu">
+          <button type="button" class="cn-pessoa-btn novo-menu-btn" data-foco="pessoa:${x.uid}" aria-haspopup="menu" aria-expanded="false" onclick="alternarMenuNovo(this)" aria-label="${esc(`${nome}: moderar`)}"${movel ? ' title="Clique para moderar, ou segure e arraste para outra sala"' : ''}>${conteudo}</button>
+          <div class="novo-menu-lista cn-pessoa-lista" role="menu" hidden>${menu}</div>
+        </div>
+      </li>`;
+  }).join('');
+  const movel = pode && !sala.virtual;
+  // Há quanto tempo a sala está em ligação (RFC 0006): desde quem entrou
+  // primeiro entre os que estão nela agora. Na minha sala, o mesmo relógio
+  // da chamada.
+  const desde = !n ? 0 : (minha && chamada.inicio ? chamada.inicio : Math.min(...gente.map(x=>Number(x.desde) || Date.now())));
+  const tempo = desde ? `<span class="cn-sala-tempo" data-desde="${desde}" title="Tempo em ligação"><span class="sr-only">, em ligação há </span><span class="cn-sala-tempo-v">${formatarDuracaoChamada(Math.max(0, Date.now() - desde))}</span></span>` : '';
+  if(desde) ligarRelogioDasSalas();
+  return `
+    <li class="cn-linha ${movel ? 'editavel' : ''}" data-id="${sala.id}" data-cat="${sala.categoriaId || ''}" data-sala="${sala.id}"${movel ? ' data-movel="1"' : ''}>
+      ${movel && organizandoCanais ? `<span class="cn-alca" aria-hidden="true">${ICONE_PEGA}</span>` : ''}
+      <button class="cn-canal voz ${minha ? 'ativo' : ''} ${n ? 'com-gente' : ''}" data-foco="canal:${sala.id}" onclick="entrarNaSala('${p.id}','${sala.id}')" title="${minha ? 'Você está nesta sala' : 'Entrar na sala'}"${movel ? ' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"' : ''}>
+        ${ICONE_SALA}<span class="sr-only">Sala de voz </span><span class="cn-nome">${esc(sala.nome)}</span>${marcasDoCanal(sala)}${tempo}${n ? `<span class="cn-sala-n"><span class="sr-only">, </span>${n}<span class="sr-only"> na sala</span></span>` : ''}
+      </button>
+      ${movel ? botaoEditarCanal(sala) : ''}
+      ${n ? `<ul class="cn-sala-gente" role="list" aria-label="Na sala ${esc(sala.nome)}">${pessoas}</ul>` : ''}
+    </li>`;
+}
+
+const ICONE_DM = '<svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1121 12z"/></svg>';
+
+// Mensagens diretas na lista de canais (RFC 0006): a conversa de cada pessoa,
+// com o avatar dela, e o + para começar uma nova com quem está no projeto.
+function secaoConversasDiretas(p, aberto){
+  if(canaisSemTabela || !session) return '';
+  const eu = session.user.id;
+  const conversas = conversasDiretas(p.id)
+    .map(c=>({c, outro: outroDaConversa(c)}))
+    .filter(x=>x.outro)
+    .sort((a, b)=>nomeAutorChat(p, a.outro, null).localeCompare(nomeAutorChat(p, b.outro, null), 'pt-BR'));
+  const comConversa = new Set(conversas.map(x=>x.outro));
+  const pessoas = projectPeople(p).filter(pe=>pe.id && pe.id !== eu && CHAMADA_UUID.test(pe.id) && !comConversa.has(pe.id));
+  const linhas = conversas.map(({c, outro})=>{
+    const ativo = !!aberto && c.id === aberto.id;
+    const n = chatNaoLidasCanal[c.id] || 0;
+    const nome = nomeAutorChat(p, outro, null);
+    return `
+      <li class="cn-linha cn-dm" data-id="${c.id}">
+        <button class="cn-canal ${ativo ? 'ativo' : ''} ${n && !ativo ? 'nao-lido' : ''}" data-foco="canal:${c.id}" onclick="abrirCanal('${c.id}')"${ativo ? ' aria-current="true"' : ''}>
+          ${avatarChip(perfilAutorChat(p, outro), (nome || '?')[0])}<span class="sr-only">Mensagem direta com </span><span class="cn-nome">${esc(nome)}</span>${n && !ativo ? `<span class="chat-selo" aria-label="${n} não lida${n > 1 ? 's' : ''}">${rotuloNaoLidas(n)}</span>` : ''}
+        </button>
+      </li>`;
+  }).join('');
+  const item = pe=>`<button role="menuitem" class="novo-menu-item cn-dm-pessoa" onclick="abrirConversaDireta('${p.id}','${pe.id}')">${avatarChip(pe.profile, (pe.label || '?')[0])}<span class="novo-menu-nome">${nomePessoaHtml(pe.profile, pe.label)}</span></button>`;
+  const mais = pessoas.length ? `
+        <div class="novo-menu cn-novo">
+          <button class="cn-acao novo-menu-btn" data-foco="novo-dm" aria-haspopup="menu" aria-expanded="false" onclick="alternarMenuNovo(this)" title="Nova mensagem direta" aria-label="Nova mensagem direta">${ICONE_MAIS}</button>
+          <div class="novo-menu-lista" role="menu" hidden><div class="novo-menu-titulo" role="presentation">Conversar com</div>${pessoas.map(item).join('')}</div>
+        </div>` : '';
+  if(!linhas && !mais) return '';
+  return `
+      <div class="cn-cat cn-diretas">
+        <div class="cn-cat-cab">
+          <h4 class="cn-diretas-titulo">Mensagens diretas</h4>
+          ${mais}
+        </div>
+        ${linhas ? `<ul class="cn-grupo" role="list">${linhas}</ul>` : '<p class="cn-diretas-vazio">Só você e a outra pessoa veem a conversa.</p>'}
+      </div>`;
+}
+
+// Abre (ou cria, pelo banco) a conversa direta com alguém do projeto.
+let conversaDiretaAbrindo = false;
+async function abrirConversaDireta(pid, uid){
+  fecharMenuNovoAberto();
+  if(!session || canaisSemTabela || conversaDiretaAbrindo || !CHAMADA_UUID.test(uid) || uid === session.user.id) return;
+  let canal = conversasDiretas(pid).find(c=>outroDaConversa(c) === uid);
+  if(!canal){
+    conversaDiretaAbrindo = true;
+    try{
+      const {data, error} = await sb.rpc('abrir_conversa_direta', {p_projeto: pid, p_outro: uid});
+      if(error){
+        console.error(error);
+        showToast(chatErroSemTabela(error) ? 'Mensagens diretas: falta rodar o supabase/salas_projeto.sql de novo' : String(error.message || '').startsWith('direta_limite') ? 'O projeto chegou ao limite de conversas diretas' : 'Não deu para abrir a conversa');
+        return;
+      }
+      await carregarCanais();
+      aposMudarCanais();
+      canal = typeof data === 'string' ? canalDoProjeto(pid, data) : null;
+    }finally{ conversaDiretaAbrindo = false; }
+    if(!canal){ showToast('Não deu para abrir a conversa'); return; }
+  }
+  abrirChatDoProjeto(pid, canal.id);
+  abrirCanal(canal.id);
+}
+
+// Um relógio só para todas as salas com gente na tela; para sozinho quando
+// não sobra nenhuma.
+let relogioDasSalas = null;
+function ligarRelogioDasSalas(){
+  if(relogioDasSalas) return;
+  relogioDasSalas = setInterval(()=>{
+    const els = document.querySelectorAll('.cn-sala-tempo[data-desde]');
+    if(!els.length){ clearInterval(relogioDasSalas); relogioDasSalas = null; return; }
+    const agora = Date.now();
+    els.forEach(el=>{
+      const v = el.querySelector('.cn-sala-tempo-v');
+      if(v) v.textContent = formatarDuracaoChamada(Math.max(0, agora - Number(el.dataset.desde)));
+    });
+  }, 1000);
+}
+
+// Cada opção aparece para quem tem a regra do tipo (RFC 0006).
+function menuNovoCanal(p){
+  const item = (acao, nome, desc)=>`<button role="menuitem" class="novo-menu-item" onclick="${acao}"><span class="novo-menu-nome">${nome}</span><span class="novo-menu-desc">${desc}</span></button>`;
+  const semCategoria = !canaisDoProjeto(p.id).some(c=>c.tipo === 'categoria');
+  const texto = podeMexerNoCanal(p.id, 'texto'), voz = podeMexerNoCanal(p.id, 'voz');
+  return `
+    <div class="novo-menu cn-novo">
+      <button class="cn-acao novo-menu-btn" data-foco="novo" aria-haspopup="menu" aria-expanded="false" onclick="alternarMenuNovo(this)" title="Criar canal, sala ou categoria" aria-label="Criar canal, sala ou categoria">${ICONE_MAIS}</button>
+      <div class="novo-menu-lista" role="menu" hidden>
+        ${texto ? item(`novoCanal('texto')`, 'Canal de texto', 'Conversa com histórico') : ''}
+        ${voz ? item(`novoCanal('voz')`, 'Sala de voz', 'Voz, câmera e tela') : ''}
+        ${item(`novoCanal('categoria')`, 'Categoria', 'Agrupa canais e salas')}
+        ${semCategoria && texto && voz ? item('usarModeloEquipe()', 'Usar o modelo de equipe', 'Comunicação, reuniões com 5 salas e intervalo') : ''}
+      </div>
+    </div>`;
+}
+
+// Modo de organizar (RFC 0006): tocar no título "Canais" liga e desliga. Com
+// ele ligado, cada canal mostra a alça e se arrasta já no primeiro movimento,
+// sem precisar segurar.
+let organizandoCanais = false;
+function alternarOrganizarCanais(){
+  const p = state.projects.find(x=>x.id === state.currentProjectId);
+  if(!podeEditarCanais(p)) return;
+  organizandoCanais = !organizandoCanais;
+  atualizarListaCanais();
+  anunciarNoApp(organizandoCanais ? 'Organizando os canais: arraste pela alça. Toque em Pronto para terminar.' : 'Pronto, canais organizados.');
+  const b = document.querySelector('#cn-lista .cn-topo-nome');
+  if(b) b.focus();
+}
+
+function renderNavCanais(p, aberto){
+  const pode = podeEditarCanais(p);
+  if(!pode) organizandoCanais = false;
+  const e = estruturaCanais(p.id);
+  const fechadas = categoriasFechadas(p.id);
+  const salas = pessoasNasSalas(p.id);
+  const linha = (canal)=> canal.tipo === 'voz' ? linhaSala(p, canal, salas[canal.id] || [], podeMexerNoCanal(p.id, 'voz')) : linhaCanalTexto(canal, aberto, podeMexerNoCanal(p.id, 'texto'));
+  const podeCat = podeMexerNoCanal(p.id, 'categoria');
+  const grupo = (lista)=> lista.length ? `<ul class="cn-grupo" role="list">${lista.map(linha).join('')}</ul>` : '';
+  const categorias = e.categorias.map(({cat, canais})=>{
+    const fechada = fechadas.has(cat.id);
+    // Recolhida, continua mostrando o canal aberto, os não lidos e as salas
+    // com gente.
+    const visiveis = !fechada ? canais : canais.filter(c=>(aberto && c.id === aberto.id)
+      || (c.tipo === 'voz' && (salas[c.id] || []).length) || (c.tipo === 'texto' && chatNaoLidasCanal[c.id]));
+    return `
+      <div class="cn-cat ${fechada ? 'fechada' : ''}" data-cat-id="${cat.id}">
+        <div class="cn-cat-cab ${podeCat ? 'editavel' : ''}" data-cat-id="${cat.id}"${podeCat ? ' data-movel="1"' : ''}>
+          ${podeCat && organizandoCanais ? `<span class="cn-alca" aria-hidden="true">${ICONE_PEGA}</span>` : ''}
+          <button class="cn-cat-nome" data-foco="cat:${cat.id}" aria-expanded="${!fechada}" onclick="alternarCategoria('${cat.id}')"${podeCat ? ' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"' : ''}>
+            ${ICONE_SETA_CATEGORIA}<span>${esc(cat.nome)}</span>
+          </button>
+          ${podeCat ? `${botaoEditarCanal(cat)}<button class="cn-acao" data-foco="novo:${cat.id}" onclick="novoCanal('${podeMexerNoCanal(p.id, 'texto') ? 'texto' : 'voz'}','${cat.id}')" title="Criar canal nesta categoria" aria-label="${esc(`Criar canal ou sala em ${cat.nome}`)}">${ICONE_MAIS}</button>` : ''}
+        </div>
+        ${grupo(visiveis)}
+      </div>`;
+  }).join('');
+  const vazia = !e.soltos.length && !e.categorias.length;
+  // "Canais" é um botão para quem pode mexer: liga o modo de organizar.
+  const titulo = pode
+    ? `<button type="button" class="cn-topo-nome cn-topo-organizar ${organizandoCanais ? 'ativo' : ''}" data-foco="organizar" onclick="alternarOrganizarCanais()" aria-pressed="${organizandoCanais}" title="${organizandoCanais ? 'Terminar de organizar' : 'Organizar: arrastar canais, salas e categorias'}">${organizandoCanais ? 'Pronto' : 'Canais'}${organizandoCanais ? '' : `<span class="cn-organizar-dica" aria-hidden="true">${ICONE_PEGA}</span>`}</button>`
+    : '<h3 class="cn-topo-nome">Canais</h3>';
+  return `
+    <nav class="cn-lista ${organizandoCanais ? 'organizando' : ''}" id="cn-lista" aria-label="${esc(`Canais de ${p.name}`)}" onpointerdown="iniciarArrastoCanais(event)" onkeydown="teclaCanais(event)">
+      <div class="cn-topo">
+        ${titulo}
+        ${pode && !organizandoCanais ? menuNovoCanal(p) : ''}
+      </div>
+      <div class="cn-itens">
+        ${grupo(e.soltos)}
+        ${categorias}
+        ${vazia ? `<p class="cn-vazia">${pode ? 'Nenhum canal ainda. Crie o primeiro no +.' : 'Nenhum canal ainda. Quem edita o projeto cria os canais.'}</p>` : ''}
+        ${organizandoCanais ? '' : secaoConversasDiretas(p, aberto)}
+      </div>
+    </nav>`;
+}
+
+// Troca só a lista (contadores, quem está nas salas, nomes), sem mexer na
+// conversa nem no campo de texto. O foco e a rolagem voltam para onde estavam.
+function atualizarListaCanais(){
+  if(state.view !== 'project' || state.projectTasksView !== 'chat') return;
+  // No meio de um arrasto, redesenhar tiraria o item da mão; ao soltar a lista
+  // é redesenhada.
+  if(arrastoCanais){ arrastoCanais.redesenhar = true; return; }
+  const nav = document.getElementById('cn-lista');
+  const p = state.projects.find(x=>x.id === state.currentProjectId);
+  if(!nav || !p) return;
+  const ativo = document.activeElement;
+  const foco = ativo && nav.contains(ativo) ? ativo.dataset.foco : null;
+  const itens = nav.querySelector('.cn-itens');
+  const rolagem = itens ? itens.scrollTop : 0;
+  const menuAberto = !!nav.querySelector('.novo-menu-btn[aria-expanded="true"]');
+  if(menuAberto) return;
+  const aberto = canalAberto(p.id);
+  nav.outerHTML = renderNavCanais(p, aberto);
+  const nova = document.getElementById('cn-lista');
+  const novosItens = nova && nova.querySelector('.cn-itens');
+  if(novosItens) novosItens.scrollTop = rolagem;
+  if(foco){
+    const alvo = nova.querySelector(`[data-foco="${foco}"]`);
+    if(alvo) alvo.focus({preventScroll: true});
+  }
+  // O anel de quem está falando agora volta já, sem esperar a próxima fala.
+  for(const [chave, m] of falaMedidores) if(m.falando) marcarFalaChamada(chave, true);
+  // O nome do canal aberto pode ter mudado.
+  const titulo = document.querySelector('#cn-conversa-nome .cn-conversa-texto');
+  const nomeVisivel = aberto && (ehConversaDireta(aberto) ? nomeDaConversa(p.id, aberto) : aberto.nome);
+  if(titulo && aberto && titulo.textContent !== nomeVisivel){
+    titulo.textContent = nomeVisivel;
+    const campo = document.getElementById('chat-input');
+    if(campo){ campo.placeholder = ehConversaDireta(aberto) ? `Mensagem para ${nomeVisivel}…` : `Escreva em #${aberto.nome}…`; campo.setAttribute('aria-label', `Mensagem para ${rotuloDoCanal(p.id, aberto)}`); }
+  }
+}
+
+function renderConversaCanal(p, canal){
+  if(!canal){
+    return `
+      <div class="cn-conversa cn-conversa-vazia" data-canal="">
+        <div class="chat-vazio"><strong>Nenhum canal de texto.</strong>${podeEditarCanais(p) ? 'Crie um no + da lista de canais.' : 'Quem edita o projeto cria os canais.'}</div>
+      </div>`;
+  }
+  const c = state.chatProjeto[canal.id];
+  const direta = ehConversaDireta(canal);
+  const outro = direta ? outroDaConversa(canal) : null;
+  const nomeTopo = direta ? nomeDaConversa(p.id, canal) : canal.nome;
+  const rotulo = rotuloDoCanal(p.id, canal);
   const silenciado = !!(chatLeitura[p.id] && chatLeitura[p.id].silenciado);
   const sino = silenciado
     ? '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.73 21a2 2 0 01-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0118 8"/><path d="M6.26 6.26A5.86 5.86 0 006 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 00-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg>'
     : '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>';
-  return `
-    <section class="glass proj-surface proj-chat" aria-label="Chat do projeto">
-      <div class="chat-topo">
-        <span class="chat-topo-info">Só quem está no projeto vê estas mensagens.</span>
-        <button class="chat-silenciar ${silenciado ? 'ativo' : ''}" onclick="alternarSilencioChat()" aria-pressed="${silenciado}" title="${silenciado ? 'Voltar a receber notificações deste chat' : 'Parar as notificações deste chat (o contador continua)'}">${sino}${silenciado ? 'Silenciado' : 'Silenciar'}</button>
-      </div>
-      <div class="chat-lista" id="chat-lista" role="log" aria-live="polite" aria-label="Mensagens" onscroll="rolagemChat(this)">${renderListaChat(p, c)}</div>
+  const topo = `
+    <div class="chat-topo">
+      <button class="cn-voltar" onclick="voltarListaCanais()">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>Canais
+      </button>
+      <h3 class="cn-conversa-nome ${direta ? 'direta' : ''}" id="cn-conversa-nome">${direta ? avatarChip(perfilAutorChat(p, outro), (nomeTopo || '?')[0]) : ICONE_CANAL_TEXTO}<span class="cn-conversa-texto">${esc(nomeTopo)}</span>${direta ? '<span class="cn-conversa-detalhe">Mensagem direta</span>' : ''}</h3>
+      <button class="chat-silenciar ${silenciado ? 'ativo' : ''}" onclick="alternarSilencioChat()" aria-pressed="${silenciado}" title="${silenciado ? 'Voltar a receber notificações deste projeto' : 'Parar as notificações deste projeto (o contador continua)'}">${sino}${silenciado ? 'Silenciado' : 'Silenciar'}</button>
+    </div>`;
+  let resto;
+  if(!c){
+    if(!chatCarregando.has(canal.id)) carregarChatCanal(canal);
+    resto = `<div class="chat-lista" role="status"><div class="chat-vazio">Carregando as mensagens…</div></div>`;
+  }else if(c.erro){
+    resto = `<div class="chat-lista"><div class="chat-vazio"><strong>Não deu para carregar as mensagens.</strong>${esc(c.erro)}<button class="btn-secondary" style="margin-top:12px;" onclick="recarregarConversa('${CANAL_ID.test(canal.id) ? canal.id : ''}')">Tentar de novo</button></div></div>`;
+  }else{
+    resto = `
+      <div class="chat-lista" id="chat-lista" role="log" aria-live="polite" aria-label="${esc(`Mensagens de ${rotulo}`)}" onscroll="rolagemChat(this)">${renderListaChat(p, c, canal)}</div>
       <form class="chat-escrever" onsubmit="event.preventDefault();enviarMensagemChat()">
-        <textarea id="chat-input" class="input chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="Escreva para o projeto…" aria-label="Mensagem para o projeto" oninput="rascunhoChat(this)" onkeydown="teclaChat(event)">${esc(c.rascunho)}</textarea>
+        ${canal.virtual ? '' : botaoFotoChat('chat-input')}
+        <textarea id="chat-input" class="input chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(direta ? `Mensagem para ${nomeTopo}…` : `Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para ${rotulo}`)}" oninput="rascunhoChat(this)" onkeydown="teclaChat(event)" onpaste="colarImagemChat(event,'chat-input')">${esc(c.rascunho)}</textarea>
         <button type="submit" class="btn-primary chat-enviar" id="chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${c.rascunho.trim() ? '' : 'disabled'}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
-      </form>
+      </form>`;
+  }
+  return `<div class="cn-conversa" data-canal="${canal.id}">${topo}${resto}</div>`;
+}
+
+function recarregarConversa(id){
+  if(id) delete state.chatProjeto[id];
+  render();
+}
+
+function renderProjectChat(p){
+  if(chatSemTabela){
+    return `<div class="glass proj-surface proj-vazio"><strong>O chat ainda não foi ativado.</strong>Falta rodar o supabase/chat_projeto.sql no Supabase.</div>`;
+  }
+  if(!canaisCarregados){
+    if(canaisErro) return `<div class="glass proj-surface proj-vazio"><strong>Não deu para carregar os canais.</strong>${esc(canaisErro)}<button class="btn-secondary" style="margin-top:12px;" onclick="tentarCanaisDeNovo()">Tentar de novo</button></div>`;
+    if(!canaisCarregando) carregarCanais().then(()=>{ if(state.view === 'project' && state.projectTasksView === 'chat'){ skipEntranceOnce = true; safeRerender(); } });
+    return `<div class="glass proj-surface proj-vazio" role="status">Carregando os canais…</div>`;
+  }
+  const canal = canalAberto(p.id);
+  // O canal que está na tela fica guardado: criar canais acima dele (o modelo
+  // de equipe põe o #avisos no topo) não troca a conversa de ninguém.
+  if(canal && !canal.virtual) guardarCanalAberto(p.id, canal.id);
+  const lendo = !!lendoCanal[p.id] && !!canal;
+  return `
+    <section class="glass proj-surface proj-chat proj-canais ${lendo ? 'lendo' : ''}" aria-label="Canais do projeto">
+      ${renderNavCanais(p, canal)}
+      ${renderConversaCanal(p, canal)}
     </section>`;
 }
 
@@ -9254,7 +11595,8 @@ function renderProjectChat(p){
 // e o campo cresce com o texto.
 function aposRenderChat(){
   const lista = document.getElementById('chat-lista');
-  const c = state.chatProjeto[state.currentProjectId];
+  const canal = state.currentProjectId && canalAberto(state.currentProjectId);
+  const c = canal && state.chatProjeto[canal.id];
   if(lista && c) lista.scrollTop = lista.scrollHeight - lista.clientHeight - c.doFim;
   const campo = document.getElementById('chat-input');
   if(campo) ajustarAlturaChat(campo);
@@ -9263,21 +11605,27 @@ function aposRenderChat(){
 
 // Mensagem nova não redesenha a tela: troca só a lista, para não mexer no
 // campo em que a pessoa está digitando. Quem estava no fim continua no fim.
-function atualizarListaChat(pid, manterTopo){
-  if(!chatAberto(pid)) return;
+function atualizarListaChat(canalId, manterTopo){
+  if(!canalNaTela(canalId)) return;
   const lista = document.getElementById('chat-lista');
-  const p = state.projects.find(x=>x.id === pid);
-  const c = state.chatProjeto[pid];
-  if(!lista || !p || !c) return;
+  const p = state.projects.find(x=>x.id === state.currentProjectId);
+  const c = state.chatProjeto[canalId];
+  const canal = p && canalDoProjeto(p.id, canalId);
+  if(!lista || !p || !c || !canal) return;
   const alturaAntes = lista.scrollHeight;
   const topoAntes = lista.scrollTop;
-  lista.innerHTML = renderListaChat(p, c);
+  lista.innerHTML = renderListaChat(p, c, canal);
   if(manterTopo) lista.scrollTop = topoAntes + (lista.scrollHeight - alturaAntes);
   else lista.scrollTop = lista.scrollHeight - lista.clientHeight - c.doFim;
 }
 
+function conversaAberta(){
+  const canal = state.currentProjectId && canalAberto(state.currentProjectId);
+  return canal ? {canal, c: state.chatProjeto[canal.id]} : {canal: null, c: null};
+}
+
 function rolagemChat(lista){
-  const c = state.chatProjeto[state.currentProjectId];
+  const {c} = conversaAberta();
   if(!c) return;
   const doFim = lista.scrollHeight - lista.clientHeight - lista.scrollTop;
   // Perto do fim conta como no fim: mensagem nova continua aparecendo.
@@ -9290,7 +11638,7 @@ function ajustarAlturaChat(campo){
 }
 
 function rascunhoChat(campo){
-  const c = state.chatProjeto[state.currentProjectId];
+  const {c} = conversaAberta();
   if(c) c.rascunho = campo.value;
   ajustarAlturaChat(campo);
   const b = document.getElementById('chat-enviar');
@@ -9307,52 +11655,773 @@ function teclaChat(e){
 }
 
 let chatEnviando = false;
-async function enviarMensagemChat(){
-  const pid = state.currentProjectId;
-  const c = state.chatProjeto[pid];
-  const campo = document.getElementById('chat-input');
-  if(!pid || !c || !campo || chatEnviando) return;
+function enviarMensagemChat(){
+  const {canal, c} = conversaAberta();
+  return enviarNoCanal(state.currentProjectId, canal, c, 'chat-input', 'chat-enviar');
+}
+
+// Envia o que está no campo para um canal: o da página do projeto
+// (chat-input) ou o do chat da chamada (ch-chat-input).
+async function enviarNoCanal(pid, canal, c, idCampo, idBotao){
+  const campo = document.getElementById(idCampo);
+  if(!pid || !canal || !c || !campo || chatEnviando) return;
   const texto = campo.value.trim();
   if(!texto) return;
   if(texto.length > CHAT_LIMITE_TEXTO){ showToast(`A mensagem passa de ${CHAT_LIMITE_TEXTO.toLocaleString(LOCALE_APP)} caracteres.`, 'erro'); return; }
   chatEnviando = true;
-  const botao = document.getElementById('chat-enviar');
+  const botao = document.getElementById(idBotao);
   if(botao) botao.disabled = true;
   // O clique em Enviar é o gesto que o navegador pede para liberar a permissão.
   pedirPermissaoNotificacao();
-  const {data, error} = await sb.from('project_messages').insert({project_id: pid, body: texto}).select().single();
+  const linha = canal.virtual ? {project_id: pid, body: texto} : {project_id: pid, canal_id: canal.id, body: texto};
+  const {data, error} = await sb.from('project_messages').insert(linha).select().single();
   chatEnviando = false;
   if(error){
     console.error(error);
     if(botao) botao.disabled = false;
     if(/chat_limite/.test(error.message || '')) showToast('Calma: muitas mensagens seguidas. Espere um minuto e envie de novo.', 'erro');
+    else if(/canal_tipo|23503/.test(`${error.message || ''} ${error.code || ''}`)){ showToast('Este canal não existe mais. A lista foi atualizada.', 'erro'); agendarCanais(); }
     else showToast('A mensagem não foi enviada. Confira a conexão e tente de novo.', 'erro');
     return;
   }
   c.rascunho = '';
   c.doFim = 0;
-  const atual = document.getElementById('chat-input');
+  const atual = document.getElementById(idCampo);
   if(atual){ atual.value = ''; ajustarAlturaChat(atual); atual.focus(); }
   receberMensagemChat(mensagemChatLinha(data));
   marcarChatLido();
+  marcarLidoNaChamada();
 }
 
+// A mensagem pode estar na conversa da página ou na do chat da chamada:
+// procura nas conversas carregadas.
 async function apagarMensagemChat(id){
-  const pid = state.currentProjectId;
-  const c = state.chatProjeto[pid];
+  const achada = Object.entries(state.chatProjeto).find(([, conv])=>conv && conv.lista.some(x=>x.id === id));
+  const canal = achada ? {id: achada[0]} : null;
+  const c = achada ? achada[1] : null;
   const m = c && c.lista.find(x=>x.id === id);
   if(!m) return;
   const minha = m.authorId === session.user.id;
   if(!await confirmar(minha ? 'Ela vira "mensagem apagada" para todo mundo do projeto. Não tem como desfazer.' : 'Como dono do projeto, você apaga a mensagem para todo mundo. Ela vira "mensagem apagada" e não tem como desfazer.', {title: 'Apagar mensagem?', okLabel: 'Apagar mensagem'})) return;
-  const {data, error} = await sb.from('project_messages').update({body: '', apagada_em: new Date().toISOString()}).eq('id', id).select().maybeSingle();
+  const {data, error} = await sb.from('project_messages').update(m.imagem ? {body: '', imagem: null, apagada_em: new Date().toISOString()} : {body: '', apagada_em: new Date().toISOString()}).eq('id', id).select().maybeSingle();
   if(error || !data){
     if(error) console.error(error);
     showToast('Não deu para apagar a mensagem. Tente de novo em instantes.', 'erro');
     return;
   }
+  // O arquivo só sai do bucket por quem enviou (SEC-090).
+  if(m.imagem && minha) sb.storage.from('chat').remove([m.imagem]).then(({error: e})=>{ if(e) console.warn('foto apagada:', e.message); });
+  if(m.imagem) urlsFotoChat.delete(m.imagem);
   const i = c.lista.findIndex(x=>x.id === id);
   if(i >= 0) c.lista[i] = mensagemChatLinha(data);
-  atualizarListaChat(pid, true);
+  atualizarListaChat(canal.id, true);
+  atualizarChatDaChamada(canal.id, true);
+}
+
+/* --- criar, editar e apagar canais (dono e editores) --- */
+// O diálogo segue o do "Novo projeto": título, uma linha dizendo o que é, os
+// campos e o erro no próprio diálogo, sem perder o que foi digitado.
+
+const TEXTOS_CANAL = {
+  texto: {criar: 'Novo canal de texto', editar: 'Editar canal', texto: 'Todo mundo do projeto lê e escreve aqui.', rotulo: 'Nome do canal', placeholder: 'Ex: geral, drive, avisos', ok: 'Criar canal', apagar: 'Apagar canal'},
+  voz: {criar: 'Nova sala de voz', editar: 'Editar sala', texto: 'Uma chamada com voz, câmera e tela. Quem está nela aparece embaixo do nome.', rotulo: 'Nome da sala', placeholder: 'Ex: Sala 1, Em reunião', ok: 'Criar sala', apagar: 'Apagar sala'},
+  categoria: {criar: 'Nova categoria', editar: 'Editar categoria', texto: 'Agrupa canais e salas na lista, e dá para recolher.', rotulo: 'Nome da categoria', placeholder: 'Ex: Reuniões', ok: 'Criar categoria', apagar: 'Apagar categoria'}
+};
+let canalRapido = null;
+
+function fecharMenuNovoAberto(){
+  const b = document.querySelector('.novo-menu-btn[aria-expanded="true"]');
+  if(b) alternarMenuNovo(b, true);
+}
+
+function novoCanal(tipo, categoriaId){
+  fecharMenuNovoAberto();
+  abrirCanalRapido({modo: 'criar', tipo, categoriaId: categoriaId || null});
+}
+
+function editarCanal(id){
+  const canal = state.currentProjectId && canalDoProjeto(state.currentProjectId, id);
+  if(!canal) return;
+  abrirCanalRapido({modo: 'editar', tipo: canal.tipo, id: canal.id, categoriaId: canal.categoriaId});
+}
+
+function entrarNaSala(pid, salaId){
+  abrirPreviaChamada(pid, salaId);
+}
+
+// Os outros do mesmo grupo: as categorias entre si, ou os canais e salas da
+// mesma categoria (ou sem categoria).
+function irmaosNoGrupo(pid, ehCategoria, categoriaId, semId){
+  const e = estruturaCanais(pid);
+  const lista = ehCategoria ? e.categorias.map(g=>g.cat)
+    : categoriaId ? ((e.categorias.find(g=>g.cat.id === categoriaId) || {canais: []}).canais) : e.soltos;
+  return lista.filter(c=>c.id !== semId);
+}
+
+function abrirCanalRapido(o){
+  const pid = state.currentProjectId;
+  const p = pid && state.projects.find(x=>x.id === pid);
+  if(!p || !podeMexerNoCanal(pid, o.tipo)) return;
+  canalRapido = {...o, pid, enviando: false};
+  const canal = o.modo === 'editar' ? canalDoProjeto(pid, o.id) : null;
+  const caixa = document.getElementById('canal-rapido');
+  caixa.dataset.modo = o.modo;
+  document.querySelectorAll('#canal-rapido input[name="canal-tipo"]').forEach(r=>{ r.checked = r.value === o.tipo; r.disabled = !podeMexerNoCanal(pid, r.value); r.closest('label')?.classList.toggle('desligado', r.disabled); });
+  // O tipo só se escolhe ao criar canal ou sala; categoria e edição não trocam.
+  document.getElementById('canal-rapido-tipos').hidden = !(o.modo === 'criar' && o.tipo !== 'categoria');
+  document.getElementById('canal-rapido-apagar').hidden = o.modo !== 'editar';
+  const campo = document.getElementById('canal-rapido-campo');
+  campo.value = canal ? canal.nome : '';
+  campo.maxLength = CANAL_LIMITE_NOME;
+  const cats = canaisDoProjeto(pid).filter(c=>c.tipo === 'categoria');
+  const sel = document.getElementById('canal-rapido-categoria');
+  sel.innerHTML = `<option value="">Sem categoria (no topo)</option>${cats.map(c=>`<option value="${c.id}">${esc(c.nome)}</option>`).join('')}`;
+  sel.value = o.categoriaId && cats.some(c=>c.id === o.categoriaId) ? o.categoriaId : '';
+  // Microfone ao entrar (sala) e privado (canal ou sala), RFC 0005.
+  document.getElementById('canal-rapido-mic').value = canal ? canal.regraMic : 'livre';
+  document.getElementById('canal-rapido-privado').checked = !!(canal && canal.privado);
+  canalRapido.membros = new Set();
+  canalRapido.membrosAntes = new Set();
+  canalRapido.membrosCarregados = !(canal && canal.privado);
+  if(canal && canal.privado) carregarMembrosDoCanal(canal);
+  textosCanalRapido();
+  opcoesPosicaoCanal(true);
+  micCanalRapido();
+  privadoCanalRapido();
+  erroCanalRapido('');
+  atualizarOkCanalRapido();
+  caixa.classList.add('open');
+  const focar = (resta)=>{
+    if(canalRapido === null) return;
+    campo.focus();
+    if(document.activeElement !== campo && resta > 0) setTimeout(()=>focar(resta - 1), 40);
+  };
+  setTimeout(()=>focar(10), 30);
+}
+
+function textosCanalRapido(){
+  const r = canalRapido;
+  if(!r) return;
+  const t = TEXTOS_CANAL[r.tipo];
+  document.getElementById('canal-rapido-titulo').textContent = r.modo === 'editar' ? t.editar : t.criar;
+  document.getElementById('canal-rapido-texto').textContent = t.texto;
+  document.getElementById('canal-rapido-rotulo').textContent = t.rotulo;
+  document.getElementById('canal-rapido-campo').placeholder = t.placeholder;
+  document.getElementById('canal-rapido-apagar').textContent = t.apagar;
+  document.getElementById('canal-rapido-prefixo').innerHTML = r.tipo === 'texto' ? ICONE_CANAL_TEXTO : r.tipo === 'voz' ? ICONE_SALA : '';
+  document.getElementById('canal-rapido').dataset.tipo = r.tipo;
+  document.getElementById('canal-rapido-grupo-categoria').hidden = r.tipo === 'categoria';
+  document.getElementById('canal-rapido-grupo-mic').hidden = r.tipo !== 'voz';
+  document.getElementById('canal-rapido-grupo-privado').hidden = r.tipo === 'categoria';
+  document.getElementById('canal-rapido-privado-titulo').textContent = r.tipo === 'voz' ? 'Sala privada' : 'Canal privado';
+  document.getElementById('canal-rapido-ok').textContent = r.enviando ? (r.modo === 'editar' ? 'Salvando…' : 'Criando…') : (r.modo === 'editar' ? 'Salvar' : t.ok);
+}
+
+function tipoCanalRapido(tipo){
+  if(!canalRapido || canalRapido.modo !== 'criar' || !['texto', 'voz'].includes(tipo)) return;
+  if(!podeMexerNoCanal(canalRapido.pid, tipo)) return;
+  canalRapido.tipo = tipo;
+  textosCanalRapido();
+  opcoesPosicaoCanal(false);
+  micCanalRapido();
+}
+
+function micCanalRapido(){
+  const v = document.getElementById('canal-rapido-mic').value;
+  document.getElementById('canal-rapido-mic-dica').textContent = (REGRAS_MIC[v] || REGRAS_MIC.livre).desc;
+}
+
+// A lista de quem vê o canal privado: o dono e quem criou sempre veem; quem
+// salva entra marcado e travado, para não se trancar fora (a policy recusaria).
+function privadoCanalRapido(){
+  const r = canalRapido;
+  if(!r) return;
+  const ligado = document.getElementById('canal-rapido-privado').checked;
+  const caixa = document.getElementById('canal-rapido-pessoas');
+  caixa.hidden = !ligado;
+  if(!ligado) return;
+  const p = state.projects.find(x=>x.id === r.pid);
+  const canal = r.modo === 'editar' ? canalDoProjeto(r.pid, r.id) : null;
+  const eu = session.user.id;
+  const criador = canal ? canal.criadoPor : eu;
+  const lista = document.getElementById('canal-rapido-pessoas-lista');
+  if(!r.membrosCarregados){ lista.innerHTML = '<p class="cr-dica">Carregando quem vê…</p>'; return; }
+  const pessoas = projectPeople(p).sort((a, b)=>(CARGOS[cargoNoProjeto(p, b.id) || 'viewer'].nivel - CARGOS[cargoNoProjeto(p, a.id) || 'viewer'].nivel) || a.label.localeCompare(b.label, 'pt-BR'));
+  lista.innerHTML = pessoas.map(pe=>{
+    const sempre = pe.id === p.owner_id ? 'dono' : pe.id === criador ? 'criou' : pe.id === eu ? 'você' : '';
+    const marcado = !!sempre || r.membros.has(pe.id);
+    const perfil = pe.id === eu ? meuPerfilDeNome() : pe.profile;
+    return `<label class="cr-pessoa ${sempre ? 'travada' : ''}">
+      <input type="checkbox" value="${pe.id}" ${marcado ? 'checked' : ''} ${sempre ? 'disabled' : ''} onchange="marcarMembroCanal(this)">
+      ${avatarChip(perfil, (pe.label || '?')[0])}
+      <span class="cr-pessoa-nome">${nomePessoaHtml(perfil, pe.label)}</span>
+      <span class="cr-pessoa-papel">${sempre ? (sempre === 'você' ? 'você' : sempre === 'dono' ? 'dono, sempre vê' : 'criou, sempre vê') : esc(nomeDoCargo(cargoNoProjeto(p, pe.id), p))}</span>
+    </label>`;
+  }).join('');
+}
+
+function marcarMembroCanal(input){
+  const r = canalRapido;
+  if(!r || !CHAMADA_UUID.test(input.value)) return;
+  if(input.checked) r.membros.add(input.value); else r.membros.delete(input.value);
+}
+
+async function carregarMembrosDoCanal(canal){
+  const r = canalRapido;
+  const {data, error} = await sb.from('project_channel_membros').select('user_id').eq('canal_id', canal.id);
+  if(canalRapido !== r) return;
+  if(error) console.error(error);
+  for(const x of data || []) if(CHAMADA_UUID.test(x.user_id || '')){ r.membros.add(x.user_id); r.membrosAntes.add(x.user_id); }
+  r.membrosCarregados = true;
+  privadoCanalRapido();
+}
+
+// Grava a lista do canal privado: quem salva entra junto (se não for o dono
+// nem quem criou), para continuar vendo o canal.
+async function salvarMembrosDoCanal(pid, canal, membros, antes){
+  const p = state.projects.find(x=>x.id === pid);
+  const eu = session.user.id;
+  const quer = new Set([...membros].filter(uid=>uid !== p.owner_id && projectPeople(p).some(pe=>pe.id === uid)));
+  if(eu !== p.owner_id && eu !== canal.criadoPor) quer.add(eu);
+  const entrar = [...quer].filter(uid=>!antes.has(uid));
+  const sair = [...antes].filter(uid=>!quer.has(uid) && uid !== eu);
+  const res = await Promise.all([
+    entrar.length ? sb.from('project_channel_membros').insert(entrar.map(uid=>({canal_id: canal.id, project_id: pid, user_id: uid}))) : Promise.resolve({}),
+    sair.length ? sb.from('project_channel_membros').delete().eq('canal_id', canal.id).in('user_id', sair) : Promise.resolve({})
+  ]);
+  const falhou = res.find(x=>x.error);
+  if(falhou){ console.error(falhou.error); return falhou.error; }
+  membrosDosCanais[canal.id] = quer;
+  return null;
+}
+
+// Quem perde a visão de um canal não recebe o UPDATE pelo realtime (o RLS o
+// esconde): um aviso no tópico do projeto faz cada um recarregar a lista. Um
+// aviso falso só causa uma recarga.
+function avisarMudancaCanais(pid){
+  const reg = canaisChamada[pid];
+  if(reg && reg.assinado) reg.canal.send({type: 'broadcast', event: 'canais', payload: {}}).catch(()=>{});
+}
+
+// "Lugar na lista": no topo do grupo ou depois de cada um dos outros. Ao
+// abrir, o canal fica onde está; canal novo, ou que muda de categoria, vai
+// para o fim.
+function opcoesPosicaoCanal(inicial){
+  const r = canalRapido;
+  if(!r) return;
+  const sel = document.getElementById('canal-rapido-posicao');
+  const categoriaId = r.tipo === 'categoria' ? null : (document.getElementById('canal-rapido-categoria').value || null);
+  const irmaos = irmaosNoGrupo(r.pid, r.tipo === 'categoria', categoriaId, r.id);
+  const rotulo = c=>c.tipo === 'texto' ? `#${c.nome}` : c.nome;
+  sel.innerHTML = `<option value="0">No topo</option>${irmaos.map((c, i)=>`<option value="${i + 1}">Depois de ${esc(rotulo(c))}</option>`).join('')}`;
+  let lugar = irmaos.length;
+  if(inicial && r.modo === 'editar'){
+    const atual = irmaosNoGrupo(r.pid, r.tipo === 'categoria', categoriaId, null).findIndex(c=>c.id === r.id);
+    if(atual >= 0) lugar = atual;
+  }
+  sel.value = String(lugar);
+}
+
+function categoriaCanalRapido(){
+  opcoesPosicaoCanal(false);
+}
+
+function fecharCanalRapido(){
+  document.getElementById('canal-rapido').classList.remove('open');
+  canalRapido = null;
+}
+
+function erroCanalRapido(msg){
+  const el = document.getElementById('canal-rapido-erro');
+  el.textContent = msg;
+  el.hidden = !msg;
+  document.getElementById('canal-rapido-campo').setAttribute('aria-invalid', msg ? 'true' : 'false');
+}
+
+function atualizarOkCanalRapido(){
+  const ok = document.getElementById('canal-rapido-ok');
+  ok.disabled = !canalRapido || canalRapido.enviando || !document.getElementById('canal-rapido-campo').value.trim();
+}
+
+function digitarCanalRapido(){
+  erroCanalRapido('');
+  atualizarOkCanalRapido();
+}
+
+function mensagemErroCanal(error){
+  const t = `${error.message || ''} ${error.code || ''}`;
+  if(faltaColuna(error) || /project_channel_membros|42P01|PGRST205/.test(t)) return 'Privado e microfone da sala precisam do supabase/salas_projeto.sql. Rode ele no Supabase.';
+  if(/canal_membro_fora/.test(t)) return 'Alguém marcado não está mais no projeto. Confira a lista.';
+  if(/canal_limite/.test(t)) return 'O projeto já tem 100 canais e categorias. Apague algum para criar outro.';
+  if(/canal_categoria/.test(t)) return 'Essa categoria não existe mais. Escolha outra.';
+  if(/row-level security|42501/.test(t)) return 'Só o dono e quem edita o projeto mexem nos canais.';
+  if(/check/.test(t)) return 'O nome precisa ter de 1 a 60 caracteres.';
+  return 'Não deu para salvar. Confira a conexão e tente de novo.';
+}
+
+// Põe o canal no lugar escolhido e renumera o grupo (0, 1, 2…). Só grava o
+// que mudou de posição.
+async function reordenarGrupo(pid, canal, categoriaId, lugar){
+  const grupo = irmaosNoGrupo(pid, canal.tipo === 'categoria', categoriaId, canal.id);
+  grupo.splice(Math.max(0, Math.min(lugar, grupo.length)), 0, canal);
+  const mudar = grupo.map((c, i)=>({c, i})).filter(x=>x.c.posicao !== x.i);
+  if(!mudar.length) return true;
+  mudar.forEach(x=>{ x.c.posicao = x.i; });
+  const res = await Promise.all(mudar.map(x=>sb.from('project_channels').update({posicao: x.i}).eq('id', x.c.id)));
+  const falhou = res.find(x=>x.error);
+  if(falhou){ console.error(falhou.error); return false; }
+  return true;
+}
+
+/* --- arrastar na lista de canais (RFC 0005) --- */
+// Segurar ~0,4 s e arrastar, como os projetos na barra lateral. Dono e
+// editores mudam a ordem de canais, salas e categorias, inclusive levando um
+// canal para outra categoria; quem pode mover outros arrasta uma pessoa até
+// outra sala. Antes de segurar, mexer mais que alguns pixels cancela, e a
+// lista rola normalmente. Alt + seta faz o mesmo pelo teclado.
+let arrastoCanais = null;
+let ignorarCliqueCanais = false;
+
+function iniciarArrastoCanais(e){
+  if(e.button > 0 || arrastoCanais || !e.target.closest) return;
+  if(e.target.closest('.cn-acao, .novo-menu-lista, .cn-topo')) return;
+  const pessoa = e.target.closest('.cn-pessoa[data-movel]');
+  const linha = !pessoa && e.target.closest('.cn-linha[data-movel]');
+  const cab = !pessoa && !linha && e.target.closest('.cn-cat-cab[data-movel]');
+  const el = pessoa || linha || cab;
+  if(!el || !state.currentProjectId) return;
+  // Numa linha de sala, segurar em cima de uma pessoa não arrasta a sala.
+  if(linha && e.target.closest('.cn-sala-gente')) return;
+  const a = arrastoCanais = {
+    tipo: pessoa ? 'pessoa' : linha ? 'canal' : 'categoria', el, pid: state.currentProjectId,
+    pointerId: e.pointerId, x: e.clientX, y: e.clientY, ativo: false, timer: null, alvo: null
+  };
+  // No modo de organizar o arrasto começa no primeiro movimento, sem segurar.
+  a.organizando = organizandoCanais && a.tipo !== 'pessoa';
+  if(!a.organizando) a.timer = setTimeout(()=>levantarNaListaCanais(a), SEGURAR_PROJETO_MS);
+  document.addEventListener('pointermove', moverArrastoCanais);
+  document.addEventListener('pointerup', soltarArrastoCanais);
+  document.addEventListener('pointercancel', soltarArrastoCanais);
+}
+
+function levantarNaListaCanais(a){
+  if(arrastoCanais !== a) return;
+  const nav = document.getElementById('cn-lista');
+  const itens = nav && nav.querySelector('.cn-itens');
+  if(!itens || !a.el.isConnected){ cancelarArrastoCanais(); return; }
+  fecharMenuNovoAberto();
+  a.ativo = true;
+  a.itens = itens;
+  // No computador quem rola é a lista; no celular, a página.
+  a.rolador = elementoQueRola(itens);
+  a.rolagem0 = a.rolador.scrollTop;
+  a.el.classList.add('arrastando');
+  nav.classList.add('reordenando', `arrastando-${a.tipo}`);
+  a.marca = document.createElement('div');
+  a.marca.className = 'cn-solta-aqui';
+  a.marca.hidden = true;
+  itens.appendChild(a.marca);
+  try{ a.el.setPointerCapture(a.pointerId); }catch(err){}
+  if(navigator.vibrate) navigator.vibrate(12);
+  anunciarNoApp(a.tipo === 'pessoa' ? 'Arraste até a sala de destino e solte.' : 'Arraste até o lugar novo e solte.');
+}
+
+function moverArrastoCanais(e){
+  const a = arrastoCanais;
+  if(!a || e.pointerId !== a.pointerId) return;
+  const dx = e.clientX - a.x, dy = e.clientY - a.y;
+  if(!a.ativo){
+    if(a.organizando && Math.hypot(dx, dy) > 4){ levantarNaListaCanais(a); if(!a.ativo) return; }
+    else{ if(Math.hypot(dx, dy) > 6) cancelarArrastoCanais(); return; }
+  }
+  const rolou = a.rolador.scrollTop - a.rolagem0;
+  a.el.style.transform = `translate(${a.tipo === 'pessoa' ? dx : 0}px, ${dy + rolou}px)`;
+  a.alvo = alvoNaListaCanais(a, e.clientY);
+  desenharAlvoCanais(a);
+  // Perto da borda, a lista (ou a página) rola sozinha.
+  const ehPagina = a.rolador === document.scrollingElement;
+  const r = ehPagina ? {top: 0, bottom: window.innerHeight} : a.rolador.getBoundingClientRect();
+  const topo = Math.max(r.top, 0), fundo = Math.min(r.bottom, window.innerHeight);
+  // A faixa de baixo da página desconta a barra do celular; dentro da lista,
+  // que é baixa no celular, a faixa é estreita e só rola para onde o dedo vai.
+  const borda = ehPagina ? 72 : 28;
+  if(e.clientY < topo + (ehPagina ? 40 : 28) && dy < 0) a.rolador.scrollTop -= 10;
+  else if(e.clientY > fundo - borda && dy > 0) a.rolador.scrollTop += 10;
+}
+
+function elementoQueRola(el){
+  for(let x = el; x && x !== document.body; x = x.parentElement){
+    const o = getComputedStyle(x).overflowY;
+    if((o === 'auto' || o === 'scroll') && x.scrollHeight > x.clientHeight + 1) return x;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+
+// O que está debaixo do dedo: a sala (para uma pessoa) ou o lugar na lista
+// (para canal e categoria). O lugar é guardado como "antes ou depois de tal
+// canal", e o índice sai dos dados, não da tela: numa categoria recolhida a
+// tela mostra só parte dela.
+function alvoNaListaCanais(a, y){
+  const meio = (r)=>r.top + r.height / 2;
+  const maisPerto = (lista)=>{
+    let melhor = null, dist = Infinity;
+    for(const x of lista){
+      const d = y < x.r.top ? x.r.top - y : y > x.r.bottom ? y - x.r.bottom : 0;
+      if(d < dist){ dist = d; melhor = x; }
+    }
+    return melhor;
+  };
+  if(a.tipo === 'pessoa'){
+    const salaDe = a.el.dataset.sala;
+    const salas = [...a.itens.querySelectorAll('.cn-linha[data-sala]')]
+      .map(el=>({el, r: el.getBoundingClientRect()}))
+      .filter(x=>y >= x.r.top && y <= x.r.bottom);
+    const x = salas[0];
+    if(!x || x.el.dataset.sala === salaDe) return null;
+    // Sala privada em que a pessoa não pode entrar não acende como destino.
+    if(!pessoaVeCanal(a.pid, canalDoProjeto(a.pid, x.el.dataset.sala), a.el.dataset.uid)) return null;
+    return {sala: x.el.dataset.sala, el: x.el};
+  }
+  if(a.tipo === 'categoria'){
+    const meu = a.el.closest('.cn-cat');
+    const blocos = [...a.itens.querySelectorAll('.cn-cat[data-cat-id]')].filter(el=>el !== meu)
+      .map(el=>({el, r: el.getBoundingClientRect()}));
+    const x = maisPerto(blocos);
+    if(!x) return null;
+    const antes = y < meio(x.r);
+    return {vizinho: x.el.dataset.catId, antes, linhaY: antes ? x.r.top : x.r.bottom};
+  }
+  const linhas = [...a.itens.querySelectorAll('.cn-linha[data-id]:not(.cn-dm)')].filter(el=>el !== a.el)
+    .map(el=>{ const b = el.querySelector('.cn-canal'); return {el, tipo: 'linha', r: (b || el).getBoundingClientRect(), fim: el.getBoundingClientRect().bottom}; });
+  const cabs = [...a.itens.querySelectorAll('.cn-cat-cab[data-cat-id]')]
+    .map(el=>({el, tipo: 'cab', r: el.getBoundingClientRect()}));
+  const x = maisPerto([...linhas, ...cabs]);
+  if(!x) return null;
+  if(x.tipo === 'cab') return {categoriaId: x.el.dataset.catId, vizinho: null, antes: true, linhaY: x.r.bottom};
+  const bloco = x.el.closest('.cn-cat[data-cat-id]');
+  const antes = y < meio(x.r);
+  return {categoriaId: bloco ? bloco.dataset.catId : null, vizinho: x.el.dataset.id, antes, linhaY: antes ? x.r.top : x.fim};
+}
+
+function desenharAlvoCanais(a){
+  a.itens.querySelectorAll('.alvo-soltar').forEach(el=>el.classList.remove('alvo-soltar'));
+  if(a.tipo === 'pessoa'){
+    a.marca.hidden = true;
+    if(a.alvo) a.alvo.el.classList.add('alvo-soltar');
+    return;
+  }
+  if(!a.alvo){ a.marca.hidden = true; return; }
+  const base = a.itens.getBoundingClientRect();
+  a.marca.hidden = false;
+  a.marca.style.top = `${a.alvo.linhaY - base.top + a.itens.scrollTop - 1}px`;
+}
+
+function cancelarArrastoCanais(){
+  const a = arrastoCanais;
+  if(!a) return;
+  clearTimeout(a.timer);
+  document.removeEventListener('pointermove', moverArrastoCanais);
+  document.removeEventListener('pointerup', soltarArrastoCanais);
+  document.removeEventListener('pointercancel', soltarArrastoCanais);
+  arrastoCanais = null;
+  if(a.ativo){
+    const nav = document.getElementById('cn-lista');
+    if(nav) nav.classList.remove('reordenando', `arrastando-${a.tipo}`);
+    a.el.style.transform = '';
+    a.el.classList.remove('arrastando');
+    if(a.marca) a.marca.remove();
+    if(a.itens) a.itens.querySelectorAll('.alvo-soltar').forEach(el=>el.classList.remove('alvo-soltar'));
+  }
+}
+
+async function soltarArrastoCanais(e){
+  const a = arrastoCanais;
+  if(!a || (e && e.pointerId !== a.pointerId)) return;
+  const ativo = a.ativo;
+  const alvo = a.alvo;
+  cancelarArrastoCanais();
+  if(!ativo) return;
+  // O clique que sai de soltar o dedo não abre o canal nem a sala.
+  ignorarCliqueCanais = true;
+  setTimeout(()=>{ ignorarCliqueCanais = false; }, 0);
+  if(e && e.type === 'pointerup' && alvo) await aplicarArrastoCanais(a, alvo);
+  atualizarListaCanais();
+}
+
+async function aplicarArrastoCanais(a, alvo){
+  const pid = a.pid;
+  if(a.tipo === 'pessoa'){
+    const uid = a.el.dataset.uid;
+    if(alvo.sala && CHAMADA_UUID.test(uid || '')) await moderarVoz(pid, uid, 'mover', alvo.sala);
+    return;
+  }
+  if(a.tipo === 'categoria'){
+    const cat = canalDoProjeto(pid, a.el.dataset.catId);
+    if(!cat) return;
+    const irmaos = irmaosNoGrupo(pid, true, null, cat.id);
+    const i = irmaos.findIndex(c=>c.id === alvo.vizinho);
+    if(i < 0) return;
+    await moverCanalPara(pid, cat, null, alvo.antes ? i : i + 1);
+    return;
+  }
+  const canal = canalDoProjeto(pid, a.el.dataset.id);
+  if(!canal) return;
+  let lugar = 0;
+  if(alvo.vizinho){
+    const irmaos = irmaosNoGrupo(pid, false, alvo.categoriaId, canal.id);
+    const i = irmaos.findIndex(c=>c.id === alvo.vizinho);
+    lugar = i < 0 ? irmaos.length : (alvo.antes ? i : i + 1);
+  }
+  await moverCanalPara(pid, canal, alvo.categoriaId, lugar);
+}
+
+// Muda a categoria (se mudou) e o lugar no grupo, e avisa os outros.
+async function moverCanalPara(pid, canal, categoriaId, lugar){
+  const ehCategoria = canal.tipo === 'categoria';
+  const catNova = ehCategoria ? null : (categoriaId || null);
+  const antes = {categoriaId: canal.categoriaId};
+  if(!ehCategoria && catNova !== (canal.categoriaId || null)){
+    const {data, error} = await sb.from('project_channels').update({categoria_id: catNova}).eq('id', canal.id).select('id').maybeSingle();
+    if(error || !data){
+      if(error) console.error(error);
+      showToast(error ? mensagemErroCanal(error) : 'Só o dono e quem edita o projeto mexem nos canais.', 'erro');
+      return false;
+    }
+    canal.categoriaId = catNova;
+    // Recolhida, a categoria de destino abre para mostrar onde o canal ficou.
+    const fechadas = categoriasFechadas(pid);
+    if(catNova && fechadas.has(catNova)){
+      fechadas.delete(catNova);
+      try{ localStorage.setItem(`canaisFechados:${pid}`, JSON.stringify([...fechadas])); }catch(e){}
+    }
+  }
+  const ok = await reordenarGrupo(pid, canal, ehCategoria ? null : catNova, lugar);
+  if(!ok){
+    canal.categoriaId = antes.categoriaId;
+    showToast('A ordem não foi gravada toda. Confira a lista.', 'erro');
+  }
+  avisarMudancaCanais(pid);
+  aposMudarCanais();
+  const grupo = irmaosNoGrupo(pid, ehCategoria, ehCategoria ? null : catNova, null);
+  const onde = ehCategoria ? '' : ` em ${catNova ? (canalDoProjeto(pid, catNova) || {}).nome || 'categoria' : 'sem categoria'}`;
+  anunciarNoApp(`${canal.tipo === 'texto' ? '#' : ''}${canal.nome}: posição ${grupo.findIndex(c=>c.id === canal.id) + 1} de ${grupo.length}${onde}`);
+  return ok;
+}
+
+document.addEventListener('click', e=>{
+  if(ignorarCliqueCanais && e.target.closest && e.target.closest('#cn-lista')){
+    e.stopPropagation();
+    e.preventDefault();
+  }
+}, true);
+
+// No toque, depois de segurar, o dedo arrasta em vez de rolar a lista, e o
+// menu de toque longo do navegador não abre.
+document.addEventListener('touchmove', e=>{
+  if(arrastoCanais && arrastoCanais.ativo && e.cancelable) e.preventDefault();
+}, {passive: false});
+document.addEventListener('contextmenu', e=>{
+  if(arrastoCanais && e.target.closest && e.target.closest('#cn-lista')) e.preventDefault();
+});
+
+// Alt + seta: o canal (ou sala) sobe ou desce um lugar; no começo ou no fim do
+// grupo, passa para o grupo vizinho. A categoria troca de lugar com a vizinha.
+async function teclaCanais(e){
+  if(!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  const pid = state.currentProjectId;
+  const sobe = e.key === 'ArrowUp';
+  const botaoCanal = e.target.closest('.cn-linha[data-movel] > .cn-canal');
+  const botaoCat = e.target.closest('.cn-cat-cab[data-movel] .cn-cat-nome');
+  if(!pid || (!botaoCanal && !botaoCat)) return;
+  e.preventDefault();
+  if(botaoCat){
+    const cat = canalDoProjeto(pid, botaoCat.closest('.cn-cat-cab').dataset.catId);
+    if(!cat) return;
+    const todas = irmaosNoGrupo(pid, true, null, null);
+    const i = todas.findIndex(c=>c.id === cat.id);
+    const j = i + (sobe ? -1 : 1);
+    if(i < 0 || j < 0 || j >= todas.length) return;
+    await moverCanalPara(pid, cat, null, j);
+    focarNaListaCanais(`cat:${cat.id}`);
+    return;
+  }
+  const canal = canalDoProjeto(pid, botaoCanal.closest('.cn-linha').dataset.id);
+  if(!canal) return;
+  const e2 = estruturaCanais(pid);
+  const grupos = [{cat: null, canais: e2.soltos}, ...e2.categorias.map(g=>({cat: g.cat.id, canais: g.canais}))];
+  const g = grupos.findIndex(x=>x.canais.some(c=>c.id === canal.id));
+  if(g < 0) return;
+  const i = grupos[g].canais.findIndex(c=>c.id === canal.id);
+  let destino = g, lugar;
+  if(sobe && i > 0) lugar = i - 1;
+  else if(!sobe && i < grupos[g].canais.length - 1) lugar = i + 1;
+  else if(sobe && g > 0){ destino = g - 1; lugar = grupos[destino].canais.length; }
+  else if(!sobe && g < grupos.length - 1){ destino = g + 1; lugar = 0; }
+  else return;
+  await moverCanalPara(pid, canal, grupos[destino].cat, lugar);
+  focarNaListaCanais(`canal:${canal.id}`);
+}
+
+function focarNaListaCanais(foco){
+  atualizarListaCanais();
+  const el = document.querySelector(`#cn-lista [data-foco="${foco}"]`);
+  if(el) el.focus();
+}
+
+async function salvarCanalRapido(){
+  const r = canalRapido;
+  if(!r || r.enviando) return;
+  const campo = document.getElementById('canal-rapido-campo');
+  const nome = campo.value.trim().slice(0, CANAL_LIMITE_NOME);
+  if(!nome) return;
+  const categoriaId = r.tipo === 'categoria' ? null : (document.getElementById('canal-rapido-categoria').value || null);
+  const lugar = Number(document.getElementById('canal-rapido-posicao').value) || 0;
+  // Privado e microfone só vão ao banco quando saem do padrão ou mudam: sem o
+  // salas_projeto.sql, o canal comum continua salvando como antes.
+  const privado = r.tipo !== 'categoria' && document.getElementById('canal-rapido-privado').checked;
+  const regraMic = r.tipo === 'voz' && REGRAS_MIC[document.getElementById('canal-rapido-mic').value] ? document.getElementById('canal-rapido-mic').value : 'livre';
+  if(privado && !r.membrosCarregados) return;
+  r.enviando = true;
+  textosCanalRapido();
+  atualizarOkCanalRapido();
+  let ordemOk = true;
+  let listaOk = true;
+  let novo = null;
+  try{
+    if(r.modo === 'criar'){
+      const linha = {project_id: r.pid, tipo: r.tipo, nome, categoria_id: categoriaId, posicao: 0};
+      if(privado) linha.privado = true;
+      if(regraMic !== 'livre') linha.regra_mic = regraMic;
+      const {data, error} = await sb.from('project_channels').insert(linha).select().single();
+      if(error){ console.error(error); erroCanalRapido(mensagemErroCanal(error)); campo.focus(); return; }
+      novo = canalLinha(data);
+      (canaisPorProjeto[r.pid] = canaisPorProjeto[r.pid] || []).push(novo);
+      ordemOk = await reordenarGrupo(r.pid, novo, categoriaId, lugar);
+      if(privado) listaOk = !await salvarMembrosDoCanal(r.pid, novo, r.membros, new Set());
+    }else{
+      const canal = canalDoProjeto(r.pid, r.id);
+      if(!canal){ erroCanalRapido('Este canal não existe mais.'); return; }
+      const mudou = {};
+      if(nome !== canal.nome) mudou.nome = nome;
+      if(r.tipo !== 'categoria' && categoriaId !== canal.categoriaId) mudou.categoria_id = categoriaId;
+      if(r.tipo === 'voz' && regraMic !== canal.regraMic) mudou.regra_mic = regraMic;
+      if(r.tipo !== 'categoria' && privado !== canal.privado) mudou.privado = privado;
+      // A lista vai antes de o canal virar privado: a policy só deixa salvar o
+      // canal privado se quem salva continuar vendo.
+      if(privado){
+        const erroLista = await salvarMembrosDoCanal(r.pid, canal, r.membros, r.membrosAntes);
+        if(erroLista){ erroCanalRapido(mensagemErroCanal(erroLista)); return; }
+      }
+      if(Object.keys(mudou).length){
+        const {data, error} = await sb.from('project_channels').update(mudou).eq('id', canal.id).select().maybeSingle();
+        if(error || !data){
+          if(error) console.error(error);
+          erroCanalRapido(error ? mensagemErroCanal(error) : 'Só o dono e quem edita o projeto mexem nos canais.');
+          campo.focus();
+          return;
+        }
+        Object.assign(canal, canalLinha(data));
+      }
+      ordemOk = await reordenarGrupo(r.pid, canal, categoriaId, lugar);
+    }
+  }finally{
+    if(canalRapido === r){ r.enviando = false; textosCanalRapido(); atualizarOkCanalRapido(); }
+  }
+  if(canalRapido !== r) return;
+  const tipo = r.tipo;
+  fecharCanalRapido();
+  avisarMudancaCanais(r.pid);
+  if(!ordemOk) showToast('Salvo, mas a ordem não foi gravada toda. Confira a lista.', 'erro');
+  else if(!listaOk) showToast('Criado, mas a lista de quem vê não foi gravada. Edite o canal para conferir.', 'erro');
+  else showToast(r.modo === 'criar' ? (tipo === 'categoria' ? 'Categoria criada' : tipo === 'voz' ? 'Sala criada' : 'Canal criado') : 'Salvo');
+  if(novo && novo.tipo === 'texto'){ abrirCanal(novo.id); return; }
+  aposMudarCanais();
+}
+
+async function apagarCanalRapido(){
+  const r = canalRapido;
+  if(!r || r.modo !== 'editar') return;
+  const canal = canalDoProjeto(r.pid, r.id);
+  if(!canal) return;
+  fecharCanalRapido();
+  const titulo = canal.tipo === 'categoria' ? `Apagar a categoria ${canal.nome}?` : canal.tipo === 'voz' ? `Apagar a sala ${canal.nome}?` : `Apagar #${canal.nome}?`;
+  const texto = canal.tipo === 'categoria' ? 'Os canais e as salas dela continuam, sem categoria.'
+    : canal.tipo === 'voz' ? 'Quem estiver nela continua na chamada até sair. Não tem como desfazer.'
+    : 'As mensagens deste canal somem para todo mundo do projeto. Não tem como desfazer.';
+  if(!await confirmar(texto, {title: titulo, okLabel: TEXTOS_CANAL[canal.tipo].apagar})){ editarCanal(canal.id); return; }
+  const {data, error} = await sb.from('project_channels').delete().eq('id', canal.id).select('id');
+  if(error || !data || !data.length){
+    if(error) console.error(error);
+    showToast(error ? 'Não deu para apagar. Confira a conexão e tente de novo.' : 'Só o dono e quem edita o projeto apagam canais.', 'erro');
+    return;
+  }
+  const lista = canaisPorProjeto[r.pid] || [];
+  canaisPorProjeto[r.pid] = lista.filter(c=>c.id !== canal.id);
+  if(canal.tipo === 'categoria') canaisPorProjeto[r.pid].forEach(c=>{ if(c.categoriaId === canal.id) c.categoriaId = null; });
+  delete state.chatProjeto[canal.id];
+  avisarMudancaCanais(r.pid);
+  showToast(canal.tipo === 'categoria' ? 'Categoria apagada' : canal.tipo === 'voz' ? 'Sala apagada' : 'Canal apagado');
+  aposMudarCanais();
+}
+
+// A estrutura da captura do Discord que originou os canais (RFC 0004, 3.4),
+// com nomes genéricos. null é o #geral ou a sala Geral que já existem, que
+// entram no lugar com o histórico em vez de virar outro canal.
+const MODELO_EQUIPE = [
+  {nome: 'Administração', canais: [['texto', 'avisos']]},
+  {nome: 'Comunicação Geral', canais: [['texto', null], ['texto', 'drive'], ['texto', 'músicas']]},
+  {nome: 'Reuniões', canais: [['voz', null], ['voz', 'Em reunião'], ['voz', 'Sala 1'], ['voz', 'Sala 2'], ['voz', 'Sala 3'], ['voz', 'Sala 4'], ['voz', 'Sala 5'], ['voz', 'Silêncio']]},
+  {nome: 'Intervalo', canais: [['texto', 'intervalo'], ['voz', 'Intervalo']]}
+];
+
+let modeloEmAndamento = false;
+async function usarModeloEquipe(){
+  fecharMenuNovoAberto();
+  const pid = state.currentProjectId;
+  const p = pid && state.projects.find(x=>x.id === pid);
+  if(!p || !podeMexerNoCanal(pid, 'texto') || !podeMexerNoCanal(pid, 'voz') || modeloEmAndamento) return;
+  if(canaisDoProjeto(pid).some(c=>c.tipo === 'categoria')) return;
+  if(!await confirmar('Cria as categorias Administração, Comunicação Geral, Reuniões e Intervalo, com canais de texto e oito salas de voz. O #geral e a sala Geral entram nelas com o histórico. Dá para renomear e apagar tudo depois.', {title: 'Usar o modelo de equipe?', okLabel: 'Criar os canais', danger: false})) return;
+  modeloEmAndamento = true;
+  try{
+    const textoAtual = canaisDeTexto(pid)[0];
+    const salaAtual = salasDoProjeto(pid)[0];
+    const {data: cats, error} = await sb.from('project_channels')
+      .insert(MODELO_EQUIPE.map((g, i)=>({project_id: pid, tipo: 'categoria', nome: g.nome, posicao: i})))
+      .select();
+    if(error || !cats){
+      console.error(error);
+      showToast(error ? mensagemErroCanal(error) : 'Não deu para criar os canais. Tente de novo em instantes.', 'erro');
+      return;
+    }
+    const idCategoria = (nome)=>{ const c = cats.find(x=>x.nome === nome); return c ? c.id : null; };
+    const novos = [];
+    const mover = [];
+    MODELO_EQUIPE.forEach(g=>{
+      g.canais.forEach(([tipo, nome], i)=>{
+        const existente = nome === null ? (tipo === 'texto' ? textoAtual : salaAtual) : null;
+        if(existente) mover.push({id: existente.id, categoria_id: idCategoria(g.nome), posicao: i});
+        else novos.push({project_id: pid, tipo, nome: nome || (tipo === 'texto' ? 'geral' : 'Geral'), categoria_id: idCategoria(g.nome), posicao: i});
+      });
+    });
+    // A sala Silêncio já nasce como sala de silêncio (RFC 0005). Sem o
+    // salas_projeto.sql a coluna não existe, e ela nasce como as outras.
+    const comSilencio = novos.map(n=>n.tipo === 'voz' && n.nome === 'Silêncio' ? {...n, regra_mic: 'silencio'} : n);
+    let inseridos = await sb.from('project_channels').insert(comSilencio);
+    if(inseridos.error && faltaColuna(inseridos.error)) inseridos = await sb.from('project_channels').insert(novos);
+    const res = [inseridos, ...await Promise.all(
+      mover.map(m=>sb.from('project_channels').update({categoria_id: m.categoria_id, posicao: m.posicao}).eq('id', m.id))
+    )];
+    await carregarCanais();
+    const falhou = res.find(x=>x.error);
+    if(falhou){
+      console.error(falhou.error);
+      showToast('O modelo ficou pela metade. Confira a lista e crie o que faltou.', 'erro');
+    }else showToast('Canais criados');
+    aposMudarCanais();
+  }finally{
+    modeloEmAndamento = false;
+  }
 }
 
 /* ---------- chamada do projeto (RFC 0002, fase 2) ---------- */
@@ -9366,6 +12435,12 @@ async function apagarMensagemChat(id){
 // Em cada par, só quem tem o menor user id oferece, com quatro transceptores
 // fixos na ordem de CHAMADA_FAIXAS. Ligar e desligar câmera ou tela é
 // replaceTrack, sem renegociar; a Presence diz o que está ligado.
+//
+// Salas de voz (RFC 0004): cada sala é uma chamada separada, todas no mesmo
+// canal do Realtime do projeto. A Presence diz em que sala cada um está, e as
+// conexões só se fazem entre quem está na mesma sala. A separação é do
+// cliente, não controle de acesso: qualquer pessoa do projeto entra em
+// qualquer sala.
 //
 // A janela fica presa ao <body>, fora do #main que o render() reescreve, para
 // a chamada continuar enquanto a pessoa navega pelo app.
@@ -9418,6 +12493,11 @@ let dispositivosChamada = {mic: [], cam: [], saida: []};
 let chamadaDesenho = {modo: null, chaves: new Set()};
 const chamadaEntradas = new Map();
 const CHAMADA_ENTRADA_MS = 380;
+// Ladrilho que sai (a tela que parou, quem saiu da chamada) não some de uma
+// vez: uma cópia dele fica no lugar e desaparece, e os que ficam deslizam
+// para a posição nova. A cópia sobrevive aos redesenhos seguidos.
+const CHAMADA_SAIDA_MS = 280;
+let chamadaSaindo = [];
 
 const ICONES_CHAMADA = {
   mic: '<path d="M12 2a3 3 0 00-3 3v7a3 3 0 006 0V5a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
@@ -9436,7 +12516,10 @@ const ICONES_CHAMADA = {
   telaCheia: '<path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/>',
   volume: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07"/>',
   volumeOff: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>',
-  flutuar: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>'
+  flutuar: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
+  seta: '<polyline points="6 9 12 15 18 9"/>',
+  chat: '<path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/>',
+  fechar: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
 };
 
 function iconeChamada(nome, tam){
@@ -9486,7 +12569,7 @@ function membroNovoNaChamada(pid, uid){
     try{ await loadProjects(); safeRerender(); }catch(e){}
     r.timer = null;
     // Reconfere: se a pessoa ainda não estiver na lista, tenta de novo depois.
-    if(projetoDaChamada(pid) && !permitidoNaChamada(pid, uid)) presencaChamada(pid);
+    if(projetoDaChamada(pid) && !permitidoNaChamada(pid, uid)) presencaDoProjeto(pid);
   }, Math.max(0, r.ultima + 8000 - Date.now()));
 }
 
@@ -9498,7 +12581,7 @@ function nomeNaChamada(pid, uid){
 }
 
 function perfilNaChamada(pid, uid){
-  if(uid === session.user.id) return {avatar_url: state.myAvatarUrl};
+  if(uid === session.user.id) return meuPerfilDeNome();
   const p = projetoDaChamada(pid);
   const pessoa = p && projectPeople(p).find(pe=>pe.id === uid);
   return pessoa ? pessoa.profile : null;
@@ -9518,54 +12601,94 @@ function formatarDuracaoChamada(ms){
 
 /* --- canal do Realtime (sinalização e presença) --- */
 
-function canalChamada(pid){
-  if(canaisChamada[pid]) return canaisChamada[pid];
-  const reg = {pid, assinado: false, erro: false, emChamada: []};
+// Salas privadas (RFC 0005): cada uma tem o próprio tópico,
+// chamada:<projeto>:<sala>, que o banco só abre para quem a vê (SEC-088). As
+// salas abertas continuam todas no tópico do projeto. canaisChamada guarda um
+// registro por tópico, com a chave "<projeto>" ou "<projeto>:<sala>".
+function salaPrivada(pid, sala){
+  const s = canalDoProjeto(pid, sala);
+  return !!(s && s.tipo === 'voz' && s.privado && CHAMADA_UUID.test(s.id));
+}
+
+function chaveTopico(pid, sala){
+  return salaPrivada(pid, sala) ? `${pid}:${sala}` : pid;
+}
+
+function regDaChamada(c){
+  return c ? canaisChamada[c.topico || c.pid] || null : null;
+}
+
+// Todos os registros de um projeto: o tópico dele e os das salas privadas.
+function regsDoProjeto(pid){
+  return Object.values(canaisChamada).filter(r=>r.pid === pid);
+}
+
+// Quem está em alguma sala do projeto, juntando os tópicos.
+function emChamadaDoProjeto(pid){
+  return regsDoProjeto(pid).flatMap(r=>r.emChamada);
+}
+
+function canalChamada(chave){
+  if(canaisChamada[chave]) return canaisChamada[chave];
+  const [pid, salaFixa] = chave.split(':');
+  const reg = {chave, pid, salaFixa: salaFixa || null, assinado: false, erro: false, emChamada: []};
   reg.pronto = new Promise(ok=>{ reg.resolver = ok; });
-  reg.canal = sb.channel(`chamada:${pid}`, {config: {private: true, presence: {key: session.user.id}, broadcast: {self: false}}})
-    .on('presence', {event: 'sync'}, ()=>presencaChamada(pid))
-    .on('broadcast', {event: 'sinal'}, (msg)=>receberSinalChamada(pid, msg && msg.payload))
+  reg.canal = sb.channel(`chamada:${chave}`, {config: {private: true, presence: {key: session.user.id}, broadcast: {self: false}}})
+    .on('presence', {event: 'sync'}, ()=>presencaChamada(chave))
+    .on('broadcast', {event: 'sinal'}, (msg)=>receberSinalChamada(chave, msg && msg.payload))
+    .on('broadcast', {event: 'canais'}, ()=>{ if(!salaFixa) agendarCanais(); })
     .subscribe((status)=>{
       if(status === 'SUBSCRIBED'){
         reg.assinado = true;
         reg.erro = false;
         reg.resolver(true);
-        presencaChamada(pid);
+        presencaChamada(chave);
         // Voltando de uma queda de conexão: a Presence some do servidor e
         // precisa ser marcada de novo.
-        if(chamada && chamada.pid === pid && chamada.presente) atualizarPresencaChamada();
+        if(chamada && regDaChamada(chamada) === reg && chamada.presente) atualizarPresencaChamada();
       }else if(status === 'CHANNEL_ERROR' || status === 'TIMED_OUT'){
         if(!reg.assinado){ reg.erro = true; reg.resolver(false); }
       }else if(status === 'CLOSED'){
         reg.assinado = false;
       }
     });
-  canaisChamada[pid] = reg;
+  canaisChamada[chave] = reg;
   return reg;
 }
 
-// Fica assinado só o canal do projeto aberto (para a faixa "Chamada em
-// andamento"), o da prévia e o da chamada em que a pessoa está.
+// Fica assinado o canal do projeto aberto (para a faixa "Chamada em
+// andamento" e para quem está em cada sala), o da prévia e o da chamada em que
+// a pessoa está. Cada um leva junto os tópicos das salas privadas que a
+// pessoa vê no projeto.
 function sincronizarCanaisChamada(){
   if(!session || !chamadaSuportada()) return;
   const quer = new Set();
-  if(state.view === 'project' && state.currentProjectId){
-    const p = projetoDaChamada(state.currentProjectId);
-    if(p && projectPeople(p).length >= 2) quer.add(p.id);
-  }
-  if(previaChamada) quer.add(previaChamada.pid);
-  if(chamada) quer.add(chamada.pid);
-  for(const pid of quer) canalChamada(pid);
-  for(const pid of Object.keys(canaisChamada)){
-    if(quer.has(pid)) continue;
-    try{ sb.removeChannel(canaisChamada[pid].canal); }catch(e){}
-    delete canaisChamada[pid];
+  const projeto = (pid)=>{
+    if(!projetoDaChamada(pid)) return;
+    quer.add(pid);
+    for(const s of salasDoProjeto(pid)) if(salaPrivada(pid, s.id)) quer.add(`${pid}:${s.id}`);
+  };
+  if(state.view === 'project' && state.currentProjectId) projeto(state.currentProjectId);
+  if(previaChamada){ projeto(previaChamada.pid); quer.add(chaveTopico(previaChamada.pid, previaChamada.sala)); }
+  if(chamada){ projeto(chamada.pid); if(chamada.topico) quer.add(chamada.topico); }
+  for(const chave of quer) canalChamada(chave);
+  for(const chave of Object.keys(canaisChamada)){
+    if(quer.has(chave)) continue;
+    try{ sb.removeChannel(canaisChamada[chave].canal); }catch(e){}
+    delete canaisChamada[chave];
   }
 }
 
-function presencaChamada(pid){
-  const reg = canaisChamada[pid];
+// Presence de todos os tópicos de um projeto (quem entrou no projeto agora
+// pode estar em qualquer um).
+function presencaDoProjeto(pid){
+  for(const r of regsDoProjeto(pid)) presencaChamada(r.chave);
+}
+
+function presencaChamada(chave){
+  const reg = canaisChamada[chave];
   if(!reg) return;
+  const pid = reg.pid;
   const estado = reg.canal.presenceState();
   const lista = [];
   for(const [uid, metas] of Object.entries(estado || {})){
@@ -9576,6 +12699,9 @@ function presencaChamada(pid){
     const m = ativas.reduce((a, b)=>(Number(b.desde) || 0) > (Number(a.desde) || 0) ? b : a);
     lista.push({
       uid, sessao: m.sessao.slice(0, 64), desde: Number(m.desde) || Date.now(),
+      // No tópico de uma sala privada, a sala é a dele, diga a pessoa o que
+      // disser.
+      sala: reg.salaFixa || salaDaPresenca(pid, m.sala), topico: chave,
       mic: m.mic !== false, ensurdecido: !!m.ensurdecido, camera: !!m.camera, tela: !!m.tela, telaSom: !!(m.tela && m.telaSom)
     });
   }
@@ -9584,23 +12710,82 @@ function presencaChamada(pid){
   lista.sort((a, b)=>(a.desde - b.desde) || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0));
   reg.emChamada = lista;
   atualizarFaixaChamada();
+  if(state.currentProjectId === pid) atualizarListaCanais();
   if(previaChamada && previaChamada.pid === pid) desenharQuemEstaNaPrevia();
-  if(chamada && chamada.pid === pid) reconciliarChamada();
+  if(chamada && regDaChamada(chamada) === reg) reconciliarChamada();
+  // A lista de salas aberta na chamada mostra quem está em cada uma.
+  if(chamada && chamada.pid === pid && chamada.painelSalas) desenharChamada();
 }
 
+// A sala que a pessoa diz estar. Quem não diz (a versão anterior do app, ou
+// sem os canais no banco) está na primeira sala do projeto.
+function salaDaPresenca(pid, sala){
+  if(typeof sala === 'string' && CHAMADA_UUID.test(sala)) return sala;
+  const primeira = salasDoProjeto(pid)[0];
+  return primeira ? primeira.id : null;
+}
+
+function nomeDaSala(pid, sala){
+  const s = canalDoProjeto(pid, sala);
+  return s ? s.nome : 'Sala apagada';
+}
+
+// Quem está na mesma sala que eu, e os da sala de alguém.
+function naSala(reg, sala){
+  return reg ? reg.emChamada.filter(p=>p.sala === sala) : [];
+}
+
+// "Sala 1 · Truth" quando o projeto tem mais de uma sala; só "Truth" quando
+// a sala é a única, como era antes.
+function nomeDaChamada(pid, sala){
+  const p = projetoDaChamada(pid);
+  const nome = p ? p.name : 'Projeto';
+  return salasDoProjeto(pid).length > 1 ? `${nomeDaSala(pid, sala)} · ${nome}` : nome;
+}
+
+// Ligar e desligar câmera, microfone e fone várias vezes seguidas mandava uma
+// Presence por clique; o Realtime limita a taxa e derrubava o canal, e quem
+// estava na sala via a pessoa sumir e fechava a conexão. Agora sai no máximo
+// uma a cada 600 ms, sempre com o estado mais novo.
+const PRESENCA_INTERVALO = 600;
 function atualizarPresencaChamada(){
   const c = chamada;
-  const reg = c && canaisChamada[c.pid];
+  const reg = regDaChamada(c);
   if(!reg || !reg.assinado) return Promise.resolve();
+  if(c.presencaTimer) return c.presencaPromessa;
+  const espera = Math.max(0, (c.presencaUltima || 0) + PRESENCA_INTERVALO - Date.now());
+  c.presencaPromessa = new Promise(ok=>{
+    c.presencaResolver = ok;
+    c.presencaTimer = setTimeout(()=>{
+      c.presencaTimer = null;
+      c.presencaResolver = null;
+      c.presencaUltima = Date.now();
+      enviarPresencaChamada(c).then(ok, ok);
+    }, espera);
+  });
+  return c.presencaPromessa;
+}
+
+// Cancela a Presence que ia sair (ao sair da chamada ou trocar de tópico);
+// quem esperava por ela segue em frente.
+function cancelarPresencaPendente(c){
+  clearTimeout(c.presencaTimer);
+  c.presencaTimer = null;
+  if(c.presencaResolver){ c.presencaResolver(); c.presencaResolver = null; }
+}
+
+function enviarPresencaChamada(c){
+  const reg = regDaChamada(c);
+  if(chamada !== c || !reg || !reg.assinado) return Promise.resolve();
   return reg.canal.track({
-    sessao: c.sessao, em_chamada: true, desde: c.entrouEm,
+    sessao: c.sessao, em_chamada: true, desde: c.entrouEm, sala: CHAMADA_UUID.test(c.sala || '') ? c.sala : null,
     mic: c.mic && !!c.local.voz, ensurdecido: c.ensurdecido, camera: c.camera, tela: c.tela, telaSom: !!(c.tela && c.local.telaAudio)
   }).catch(e=>console.warn('chamada: presença', e));
 }
 
 function enviarSinalChamada(para, paraSessao, tipo, dados){
   const c = chamada;
-  const reg = c && canaisChamada[c.pid];
+  const reg = regDaChamada(c);
   if(!reg || !reg.assinado) return;
   reg.canal.send({type: 'broadcast', event: 'sinal', payload: {de: session.user.id, deSessao: c.sessao, para, paraSessao, tipo, dados}})
     .catch(e=>console.warn('chamada: sinal', e));
@@ -9634,12 +12819,21 @@ function candidatoIce(d){
     usernameFragment: typeof d.usernameFragment === 'string' ? d.usernameFragment : undefined};
 }
 
-function receberSinalChamada(pid, s){
+function receberSinalChamada(chave, s){
   const c = chamada;
-  if(!c || c.pid !== pid || !sinalChamadaValido(s)) return;
+  const reg = canaisChamada[chave];
+  // Só vale o sinal que chega pelo tópico da sala em que estou.
+  if(!c || !reg || regDaChamada(c) !== reg || !sinalChamadaValido(s)) return;
+  const pid = c.pid;
   if(s.para !== session.user.id || s.paraSessao !== c.sessao || s.de === session.user.id) return;
   // SEC-076: sinal de quem não é (mais) do projeto é ignorado.
   if(!permitidoNaChamada(pid, s.de)){ membroNovoNaChamada(pid, s.de); return; }
+  // Sinal de quem a Presence diz estar em outra sala também. Quem ainda não
+  // apareceu na Presence passa: a oferta às vezes chega antes dela.
+  const quem = reg.emChamada.find(x=>x.uid === s.de);
+  if(quem && quem.sala !== c.sala) return;
+  // SEC-087: a sessão que recebeu ordem de mover ou desconectar fica sozinha.
+  if(quem && sessaoBarradaNaSala(pid, quem)) return;
   let par = c.pares.get(s.de);
   if(s.tipo === 'oferta'){
     if(par && par.sessao !== s.deSessao){ fecharParChamada(par); par = null; }
@@ -9689,8 +12883,7 @@ function receberSinalChamada(pid, s){
     // Quem não oferece pediu uma oferta nova: a primeira se perdeu ou a
     // conexão caiu. Só quem tem o id menor oferece.
     if(!(session.user.id < s.de)) return;
-    const reg = canaisChamada[pid];
-    const p = reg && reg.emChamada.find(x=>x.uid === s.de && x.sessao === s.deSessao);
+    const p = reg && reg.emChamada.find(x=>x.uid === s.de && x.sessao === s.deSessao && x.sala === c.sala);
     if(!p) return;
     // Uma conexão recém-recomeçada (pela vigia ou por outro pedido) ainda
     // está negociando: recomeçar de novo agora só atrasaria.
@@ -9927,7 +13120,10 @@ function aplicarVolumePar(par){
   if(!par.reforcos) par.reforcos = {};
   for(const [tipo, el] of Object.entries(par.audio)){
     const a = ajusteDeVolume(tipo === 'telaAudio' ? `${par.uid}:tela` : par.uid);
-    const calado = !!(c && c.ensurdecido) || a.mudo;
+    // SEC-087: a voz de quem foi silenciado, ou está numa sala de silêncio
+    // sem poder falar, não toca aqui, mesmo que o app dele mande.
+    const semVoz = tipo === 'voz' && !!c && !podeFalarNaSala(c.pid, c.sala, par.uid);
+    const calado = !!(c && c.ensurdecido) || a.mudo || semVoz;
     const r = a.v > 1 && volumeAcimaDe100() ? reforcoDoAudio(par, tipo, el) : null;
     if(r){
       el.volume = 1;
@@ -10060,12 +13256,16 @@ function fecharParChamada(par){
 // Liga e desliga conexões conforme a Presence: entra quem chegou, sai quem
 // saiu ou perdeu o acesso. Sem limite de pessoas desde 2026-11-03 (antes, só
 // as 4 primeiras ficavam, Q19); a qualidade se ajusta pelo tetoDaChamada.
+const PRESENCA_TOLERANCIA = 5000;
 function reconciliarChamada(){
   const c = chamada;
-  const reg = c && canaisChamada[c.pid];
+  const reg = regDaChamada(c);
   if(!c || !reg || !c.presente) return;
   const eu = session.user.id;
-  const dentro = reg.emChamada;
+  // Só quem está na mesma sala: quem vai para outra sala sai das conexões
+  // como quem sai da chamada. Quem recebeu ordem de mover ou desconectar e
+  // ficou (app alterado) também sai, pela moderação (SEC-087).
+  const dentro = naSala(reg, c.sala).filter(p=>p.uid === eu || !sessaoBarradaNaSala(c.pid, p));
   const estouNaPresenca = dentro.some(p=>p.uid === eu && p.sessao === c.sessao);
   c.inicio = Math.min(c.entrouEm, ...dentro.map(p=>p.desde));
   // "Chamada iniciada" sai de quem não viu ninguém ao entrar, mas só depois
@@ -10074,7 +13274,7 @@ function reconciliarChamada(){
   // fazia as duas se acharem sozinhas e gravarem a linha duas vezes.
   if(c.registrarInicio && estouNaPresenca && Date.now() - c.entrouEm >= 2400){
     c.registrarInicio = false;
-    if(dentro[0] && dentro[0].uid === eu && dentro[0].sessao === c.sessao) registrarLinhaChamada(c.pid, 'chamada_inicio', null);
+    if(dentro[0] && dentro[0].uid === eu && dentro[0].sessao === c.sessao) registrarLinhaChamada(c.pid, c.sala, 'chamada_inicio', null);
   }
   const vistos = new Set();
   for(const p of dentro){
@@ -10090,6 +13290,8 @@ function reconciliarChamada(){
     c.participantes.set(p.uid, p);
     let par = c.pares.get(p.uid);
     if(par && par.sessao !== p.sessao){ fecharParChamada(par); par = null; }
+    // Entrou sozinho num projeto que agora tem mais gente: pede o TURN.
+    if(c.turnAdiado){ c.turnAdiado = false; renovarTurnChamada(c); }
     if(!antes || antes.sessao !== p.sessao){
       tocarSomChamada('entrar');
       anunciarNaChamada(`${nomeNaChamada(c.pid, p.uid)} entrou na chamada`);
@@ -10097,8 +13299,20 @@ function reconciliarChamada(){
     // Quem espera a oferta não faz nada aqui: se ela não vier, a vigia pede.
     if(!par && eu < p.uid) criarParChamada(p.uid, p.sessao, true);
   }
+  // Quem some da Presence com a conexão ainda de pé fica uns segundos: uma
+  // queda curta do canal (ou da própria Presence) não derruba a voz e o vídeo
+  // de todo mundo. Se a pessoa não voltar, sai como sempre.
+  c.sumidos = c.sumidos || new Map();
+  for(const uid of vistos) c.sumidos.delete(uid);
+  const agora = Date.now();
   for(const uid of [...c.participantes.keys()]){
     if(vistos.has(uid)) continue;
+    const parVivo = c.pares.get(uid);
+    if(parVivo && parVivo.pc.connectionState === 'connected'){
+      if(!c.sumidos.has(uid)){ c.sumidos.set(uid, agora); setTimeout(()=>{ if(chamada === c) reconciliarChamada(); }, PRESENCA_TOLERANCIA + 100); }
+      if(agora - c.sumidos.get(uid) < PRESENCA_TOLERANCIA){ vistos.add(uid); continue; }
+    }
+    c.sumidos.delete(uid);
     const par = c.pares.get(uid);
     if(par) fecharParChamada(par);
     c.participantes.delete(uid);
@@ -10249,6 +13463,28 @@ function mostrarVozNoBotao(rms){
 
 function marcarFalaChamada(uid, falando){
   for(const d of docsChamada()) d.querySelectorAll(`[data-fala="${uid}"]`).forEach(el=>el.classList.toggle('falando', falando));
+  if(falando) notarFalanteMini(uid);
+}
+
+// Minimizada (e na janela flutuante), a chamada mostra uma pessoa só: a última
+// que falou. Para não piscar entre duas pessoas falando juntas, a troca espera
+// a nova falar um instante (0,7 s) e a anterior ficar pelo menos 2 s.
+const FALANTE_ESPERA_MS = 700;
+const FALANTE_MINIMO_MS = 2000;
+function notarFalanteMini(uid){
+  const c = chamada;
+  if(!c || !CHAMADA_UUID.test(uid) || uid === session.user.id || c.falanteMini === uid) return;
+  clearTimeout(c.falanteTimer);
+  const espera = Math.max(FALANTE_ESPERA_MS, FALANTE_MINIMO_MS - (Date.now() - (c.falanteDesde || 0)));
+  c.falanteTimer = setTimeout(()=>{
+    const m = falaMedidores.get(uid);
+    if(chamada !== c || !c.participantes.has(uid) || c.falanteMini === uid) return;
+    // Parou de falar antes da hora: fica quem estava.
+    if(!m || (!m.falando && performance.now() - (m.ate || 0) > 600)) return;
+    c.falanteMini = uid;
+    c.falanteDesde = Date.now();
+    if(c.modo === 'mini') desenharChamada();
+  }, espera);
 }
 
 /* --- sons (Q31) --- */
@@ -10314,6 +13550,107 @@ function guardarRuido(ligado){
   try{ localStorage.setItem('chamadaRuido', ligado ? 'sim' : 'nao'); }catch(e){}
 }
 
+// Aperte para falar (push to talk): com ele ligado, o microfone aberto só
+// manda som enquanto a tecla (ou o botão "Segure para falar") está apertada.
+// É escolha do aparelho, como a supressão de ruído. A tecla só vale com o app
+// (ou a janela flutuante) em foco: o navegador não deixa um site ouvir o
+// teclado fora dele.
+const PTT_PADRAO = {ativo: false, tecla: 'KeyV', nome: 'V'};
+let pttApertado = false;
+let pttCapturando = null;
+function pttConfig(){
+  try{
+    const v = JSON.parse(localStorage.getItem('chamadaPtt') || 'null');
+    if(v && typeof v === 'object' && typeof v.tecla === 'string' && /^[A-Za-z0-9]{1,24}$/.test(v.tecla) && typeof v.nome === 'string')
+      return {ativo: v.ativo === true, tecla: v.tecla, nome: v.nome.slice(0, 16)};
+  }catch(e){}
+  return {...PTT_PADRAO};
+}
+function guardarPtt(cfg){
+  try{ localStorage.setItem('chamadaPtt', JSON.stringify(cfg)); }catch(e){}
+}
+
+// A voz que sai: microfone aberto, sem ensurdecer e, no aperte para falar,
+// só com a tecla apertada.
+function vozLocalLiberada(c){
+  return !!c && c.mic && !c.ensurdecido && (!pttConfig().ativo || pttApertado);
+}
+function aplicarVozLocal(c){
+  if(c && c.local && c.local.voz) c.local.voz.enabled = vozLocalLiberada(c);
+}
+
+function pttApertar(){
+  if(pttApertado || !chamada || !pttConfig().ativo) return;
+  pttApertado = true;
+  aplicarVozLocal(chamada);
+  marcarBotoesPtt();
+}
+function pttSoltar(){
+  if(!pttApertado) return;
+  pttApertado = false;
+  aplicarVozLocal(chamada);
+  marcarBotoesPtt();
+}
+function marcarBotoesPtt(){
+  const falando = pttApertado && !!chamada && chamada.mic;
+  for(const d of docsChamada()) d.querySelectorAll('.ch-ptt').forEach(b=>{
+    b.classList.toggle('apertado', falando);
+    b.setAttribute('aria-pressed', String(falando));
+  });
+}
+
+function nomeDaTecla(e){
+  if(e.code === 'Space') return 'Espaço';
+  if(e.key && e.key.length === 1) return e.key.toUpperCase();
+  return String(e.key || e.code).slice(0, 16);
+}
+
+function campoDeTexto(el){
+  return !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+}
+
+// Escolher a tecla: o próximo aperto vira a tecla (Esc cancela).
+function capturarTeclaPtt(botao){
+  pttCapturando = botao ? botao.id : null;
+  if(botao){ botao.textContent = 'Aperte uma tecla…'; botao.classList.add('capturando'); }
+}
+
+function teclaPttDesce(e){
+  if(pttCapturando){
+    if(e.key === 'Tab') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = pttCapturando;
+    pttCapturando = null;
+    if(e.key !== 'Escape' && !['Enter'].includes(e.key) && /^[A-Za-z0-9]{1,24}$/.test(e.code)){
+      guardarPtt({...pttConfig(), tecla: e.code, nome: nomeDaTecla(e)});
+      anunciarNoApp(`Aperte para falar: tecla ${nomeDaTecla(e)}`);
+    }
+    for(const d of docsChamada()){
+      const b = d.getElementById(id);
+      if(b){ b.textContent = pttConfig().nome; b.classList.remove('capturando'); b.focus(); }
+    }
+    if(previaChamada) desenharPreviaChamada();
+    return;
+  }
+  if(!chamada || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const cfg = pttConfig();
+  if(!cfg.ativo || e.code !== cfg.tecla || campoDeTexto(e.target)) return;
+  e.preventDefault();
+  pttApertar();
+}
+function teclaPttSobe(e){
+  if(e.code === pttConfig().tecla) pttSoltar();
+}
+function ligarTeclasPtt(win){
+  win.addEventListener('keydown', teclaPttDesce, true);
+  win.addEventListener('keyup', teclaPttSobe, true);
+  // Sair da janela com a tecla apertada não deixa o microfone preso aberto.
+  win.addEventListener('blur', pttSoltar);
+  win.document.addEventListener('visibilitychange', ()=>{ if(win.document.hidden) pttSoltar(); });
+}
+ligarTeclasPtt(window);
+
 function restricoesMicrofone(deviceId){
   const ruido = ruidoLigado();
   const audio = {deviceId: deviceId ? {exact: deviceId} : undefined, echoCancellation: true, noiseSuppression: ruido, autoGainControl: true};
@@ -10362,28 +13699,55 @@ function seletoresDispositivo(atual, acao){
       <span class="ch-disp-ruido-texto"><span>Supressão de ruído</span><small>Tira o barulho de fundo, como teclado e ventilador. Desligue para tocar música.</small></span>
       <input type="checkbox" role="switch" class="ch-interruptor" ${ruidoLigado() ? 'checked' : ''} onchange="${acao}('ruido', this.checked)">
     </label>`;
-  return campo('mic', 'Microfone') + campo('cam', 'Câmera') + campo('saida', 'Saída de áudio') + ruido;
+  const ptt = pttConfig();
+  const idTecla = `ch-ptt-tecla-${acao === 'previaTrocarDispositivo' ? 'previa' : 'chamada'}`;
+  const aperteParaFalar = `<div class="ch-disp-ptt">
+      <label class="ch-disp-ruido">
+        <span class="ch-disp-ruido-texto"><span>Aperte para falar</span><small>O microfone só manda som enquanto você segura a tecla, com o app na tela. No celular, segure o botão de falar.</small></span>
+        <input type="checkbox" role="switch" class="ch-interruptor" ${ptt.ativo ? 'checked' : ''} onchange="${acao}('ptt', this.checked)">
+      </label>
+      ${ptt.ativo ? `<div class="ch-disp-tecla"><span>Tecla</span><button type="button" class="ch-tecla" id="${idTecla}" onclick="capturarTeclaPtt(this)" title="Clique e aperte a tecla que quer usar">${esc(ptt.nome)}</button></div>` : ''}
+    </div>`;
+  return campo('mic', 'Microfone') + campo('cam', 'Câmera') + campo('saida', 'Saída de áudio') + ruido + aperteParaFalar;
 }
 
 /* --- prévia (Q22) --- */
 
-async function abrirPreviaChamada(pid){
+// Sem sala, entra na primeira do projeto.
+async function abrirPreviaChamada(pid, salaPedida){
   if(!session || !chamadaSuportada()){
     showToast('Este navegador não faz chamadas. Use o Chrome, o Edge, o Firefox ou o Safari atualizados.', 'erro');
     return;
   }
+  const p = projetoDaChamada(pid);
+  if(!p) return;
+  const sala = canalDoProjeto(pid, salaPedida) ? salaPedida : (salasDoProjeto(pid)[0] || {}).id;
+  if(!sala || (canalDoProjeto(pid, sala) || {}).tipo !== 'voz'){
+    showToast('Este projeto não tem sala de voz. Quem edita o projeto cria uma na aba Canais.');
+    return;
+  }
+  // Dá para entrar sozinho, mesmo num projeto só seu: a sala fica esperando
+  // quem chegar. O TURN espera alguém entrar (buscarTurnChamada).
   if(chamada){
-    if(chamada.pid === pid){ chamadaExpandir(); return; }
+    if(chamada.pid === pid){
+      // Outra sala do mesmo projeto: troca direto, como no Discord.
+      if(chamada.sala === sala) chamadaExpandir();
+      else trocarDeSalaChamada(sala);
+      return;
+    }
     if(!await confirmar('Você sai da chamada em que está para entrar nesta.', {title: 'Trocar de chamada?', okLabel: 'Trocar de chamada', danger: false})) return;
     await sairDaChamada();
   }
-  const p = projetoDaChamada(pid);
-  if(!p) return;
   fecharAvisoChamada();
   if(previaChamada) fecharPreviaChamada();
-  previaChamada = {pid, mic: true, camera: false, voz: null, cam: null, erro: '', entrando: false, dispositivos: {mic: '', cam: '', saida: ''}};
-  canalChamada(pid);
-  document.getElementById('chamada-previa-titulo').textContent = `Entrar na chamada · ${p.name}`;
+  // A regra da sala decide o microfone da prévia: "entra mudo" e "silêncio"
+  // começam fechados.
+  const micLivre = regraMicDaSala(pid, sala) === 'livre' && !micTravadoNaSala(pid, sala);
+  previaChamada = {pid, sala, mic: micLivre, camera: false, voz: null, cam: null, erro: '', entrando: false, dispositivos: {mic: '', cam: '', saida: ''}};
+  sincronizarCanaisChamada();
+  // textContent: o nome da sala e do projeto entram como texto puro.
+  const varias = salasDoProjeto(pid).length >= 2;
+  document.getElementById('chamada-previa-titulo').textContent = varias ? `Entrar em ${nomeDaSala(pid, sala)} · ${p.name}` : `Entrar na chamada · ${p.name}`;
   desenharPreviaChamada();
   document.getElementById('chamada-previa').classList.add('open');
   // O clique em "Iniciar chamada" ou "Entrar" é o gesto que libera o pedido
@@ -10416,6 +13780,10 @@ async function previaLigarMicrofone(){
 function previaAlternarMic(){
   const pr = previaChamada;
   if(!pr) return;
+  if(!pr.mic && micTravadoNaSala(pr.pid, pr.sala)){
+    showToast(silenciadoPeloModerador(pr.pid, session.user.id) ? 'Um moderador silenciou você neste projeto.' : 'Sala de silêncio: aqui ninguém abre o microfone.');
+    return;
+  }
   if(!pr.voz){ pr.mic = true; previaLigarMicrofone().then(desenharPreviaChamada); return; }
   pr.mic = !pr.mic;
   pr.voz.enabled = pr.mic;
@@ -10447,7 +13815,8 @@ async function previaAlternarCamera(){
 
 async function previaTrocarDispositivo(tipo, id){
   const pr = previaChamada;
-  if(!pr || !['mic', 'cam', 'saida', 'ruido'].includes(tipo)) return;
+  if(!pr || !['mic', 'cam', 'saida', 'ruido', 'ptt'].includes(tipo)) return;
+  if(tipo === 'ptt'){ guardarPtt({...pttConfig(), ativo: !!id}); desenharPreviaChamada(); return; }
   if(tipo === 'ruido'){
     guardarRuido(!!id);
     // Fecha antes de abrir de novo: com o microfone ainda aberto, o navegador
@@ -10513,12 +13882,23 @@ function desenharQuemEstaNaPrevia(){
   const pr = previaChamada;
   const el = document.getElementById('ch-previa-quem');
   if(!pr || !el) return;
-  const reg = canaisChamada[pr.pid];
-  const na = reg ? reg.emChamada : [];
-  if(reg && reg.erro){ el.textContent = 'O canal da chamada não abriu. Se é a primeira chamada do app, falta rodar o supabase/chamadas.sql no Supabase.'; return; }
-  if(!na.length){ el.textContent = 'Ninguém na chamada ainda. Quem estiver com o app aberto recebe um aviso quando você entrar.'; return; }
+  const reg = canaisChamada[chaveTopico(pr.pid, pr.sala)];
+  const na = naSala(reg, pr.sala);
+  const varias = salasDoProjeto(pr.pid).length > 1;
+  const onde = varias ? `em ${nomeDaSala(pr.pid, pr.sala)}` : 'na chamada';
+  if(reg && reg.erro){
+    el.textContent = reg.salaFixa ? 'A sala privada não abriu. Se é a primeira sala privada do app, falta rodar o supabase/salas_projeto.sql no Supabase.'
+      : 'O canal da chamada não abriu. Se é a primeira chamada do app, falta rodar o supabase/chamadas.sql no Supabase.';
+    return;
+  }
+  // A regra do microfone da sala vem junto, para ninguém estranhar entrar mudo.
+  const regra = regraMicDaSala(pr.pid, pr.sala);
+  const nota = silenciadoPeloModerador(pr.pid, session.user.id) ? ' Um moderador silenciou você: você entra só ouvindo.'
+    : regra === 'silencio' ? (micTravadoNaSala(pr.pid, pr.sala) ? ' Sala de silêncio: você entra só ouvindo.' : ' Sala de silêncio: só quem modera abre o microfone.')
+    : regra === 'fechado' ? ' Nesta sala todo mundo entra com o microfone fechado.' : '';
+  if(!na.length){ el.textContent = `Ninguém ${onde} ainda. Quem estiver com o app aberto recebe um aviso quando você entrar.${nota}`; return; }
   const nomes = na.map(p=>nomeNaChamada(pr.pid, p.uid));
-  el.textContent = `${listaDeNomes(nomes)} ${na.length === 1 ? 'está' : 'estão'} na chamada.`;
+  el.textContent = `${listaDeNomes(nomes)} ${na.length === 1 ? 'está' : 'estão'} ${onde}.${nota}`;
 }
 
 function fecharPreviaChamada(){
@@ -10538,7 +13918,12 @@ function fecharPreviaChamada(){
 
 /* --- entrar e sair --- */
 
-async function buscarTurnChamada(pid){
+// Sozinho no projeto não há com quem conectar, e a rota recusa o TURN para
+// projeto de uma pessoa só (SEC-077). A chamada nasce só com STUN e marcada
+// com turnAdiado; o TURN vem quando alguém entra (renovarTurnChamada).
+async function buscarTurnChamada(pid, forcar){
+  const p = projetoDaChamada(pid);
+  if(!forcar && p && projectPeople(p).length < 2) return {servidores: CHAMADA_STUN, semTurn: true, adiado: true};
   try{
     const res = await fetch('/api/chamada/turn', {method: 'POST', headers: apiHeaders(), body: JSON.stringify({project_id: pid})});
     if(res.ok){
@@ -10555,17 +13940,21 @@ function agendarRenovacaoTurn(){
   clearTimeout(c.turnTimer);
   c.turnTimer = setTimeout(async ()=>{
     if(chamada !== c) return;
-    const r = await buscarTurnChamada(c.pid);
+    await renovarTurnChamada(c);
     if(chamada !== c) return;
-    if(!r.semTurn){
-      c.iceServers = r.servidores;
-      c.semTurn = false;
-      for(const par of c.pares.values()){
-        try{ par.pc.setConfiguration(Object.assign(par.pc.getConfiguration(), {iceServers: r.servidores})); }catch(e){}
-      }
-    }
     agendarRenovacaoTurn();
   }, CHAMADA_RENOVA_TURN_MS);
+}
+
+async function renovarTurnChamada(c){
+  const r = await buscarTurnChamada(c.pid, true);
+  if(chamada !== c || r.semTurn) return;
+  c.iceServers = r.servidores;
+  c.semTurn = false;
+  c.turnAdiado = false;
+  for(const par of c.pares.values()){
+    try{ par.pc.setConfiguration(Object.assign(par.pc.getConfiguration(), {iceServers: r.servidores})); }catch(e){}
+  }
 }
 
 // Entrar abre a chamada na página inteira; a janela flutuante fica para o
@@ -10575,33 +13964,42 @@ async function entrarNaChamada(){
   if(!pr || pr.entrando) return;
   pr.entrando = true;
   desenharPreviaChamada();
-  const reg = canalChamada(pr.pid);
+  const topico = chaveTopico(pr.pid, pr.sala);
+  const reg = canalChamada(topico);
   const pronto = await Promise.race([reg.pronto, new Promise(ok=>setTimeout(()=>ok(false), 10000))]);
   if(previaChamada !== pr) return;
   const falhar = (msg)=>{ pr.entrando = false; pr.erro = msg; desenharPreviaChamada(); };
-  if(!pronto) return falhar('O canal da chamada não abriu. Confira a conexão. Se é a primeira chamada do app, falta rodar o supabase/chamadas.sql no Supabase.');
+  if(!pronto) return falhar(topico !== pr.pid
+    ? 'A sala privada não abriu. Confira a conexão. Se é a primeira sala privada do app, falta rodar o supabase/salas_projeto.sql no Supabase.'
+    : 'O canal da chamada não abriu. Confira a conexão. Se é a primeira chamada do app, falta rodar o supabase/chamadas.sql no Supabase.');
   const eu = session.user.id;
-  if(reg.emChamada.some(p=>p.uid === eu)) return falhar('Você já está nesta chamada em outra aba ou aparelho.');
+  // Uma conta fica em uma sala por vez no projeto: a Presence tem uma chave
+  // por pessoa.
+  if(emChamadaDoProjeto(pr.pid).some(p=>p.uid === eu)) return falhar('Você já está numa chamada deste projeto em outra aba ou aparelho.');
   const ice = await buscarTurnChamada(pr.pid);
   if(previaChamada !== pr) return;
 
   const agora = Date.now();
+  // Silenciado por um moderador ou sala de silêncio sem poder falar: entra
+  // com o microfone fechado e travado. Na sala "entra mudo" a prévia já
+  // começou fechada; quem abriu ali entra falando.
+  const micPermitido = !micTravadoNaSala(pr.pid, pr.sala);
   chamada = {
-    pid: pr.pid, sessao: novaSessaoChamada(), entrouEm: agora, inicio: agora, presente: false,
+    pid: pr.pid, sala: pr.sala, topico, sessao: novaSessaoChamada(), entrouEm: agora, inicio: agora, presente: false,
     local: {voz: pr.voz, cam: pr.camera ? pr.cam : null, tela: null, telaAudio: null},
-    mic: !!(pr.mic && pr.voz), ensurdecido: false, micAntes: true, camera: !!(pr.camera && pr.cam), tela: false,
+    mic: !!(pr.mic && pr.voz && micPermitido), ensurdecido: false, micAntes: true, camera: !!(pr.camera && pr.cam), tela: false,
     dispositivos: Object.assign({}, pr.dispositivos),
     pares: new Map(), participantes: new Map(), iceAdiantado: {}, esperas: {}, vigias: {},
-    iceServers: ice.servidores, semTurn: ice.semTurn, turnTimer: null,
+    iceServers: ice.servidores, semTurn: ice.semTurn, turnAdiado: !!ice.adiado, turnTimer: null,
     destaque: null, modo: 'expandida', painelDisp: false, volumeAberto: null,
-    registrarInicio: reg.emChamada.length === 0
+    registrarInicio: naSala(reg, pr.sala).length === 0
   };
   // As faixas passam da prévia para a chamada; a prévia não para elas.
   pr.voz = null; pr.cam = null;
   if(!chamada.camera && chamada.local.cam) chamada.local.cam = null;
   fecharPreviaChamada();
   if(chamada.local.voz){
-    chamada.local.voz.enabled = chamada.mic;
+    aplicarVozLocal(chamada);
     medirFala(eu, chamada.local.voz);
   }
   agendarRenovacaoTurn();
@@ -10617,15 +14015,19 @@ async function entrarNaChamada(){
     const c = chamada;
     c.timerInicio = setTimeout(()=>{ if(chamada === c) reconciliarChamada(); }, 2500);
   }
-  presencaChamada(chamada.pid);
+  presencaDoProjeto(chamada.pid);
+  aplicarModeracaoNaChamada();
   safeRerender();
 }
 
-// O primeiro a entrar grava "Chamada iniciada" no chat, que chega como aviso
-// a quem está com o app aberto; o último a sair grava a duração.
-function registrarLinhaChamada(pid, kind, duracao){
+// O primeiro a entrar numa sala grava "Chamada iniciada" no canal dela, que
+// chega como aviso a quem está com o app aberto; o último a sair grava a
+// duração. Sem os canais no banco, vai sem canal e cai no chat, como antes.
+function registrarLinhaChamada(pid, sala, kind, duracao){
   if(chatSemTabela) return;
-  sb.from('project_messages').insert({project_id: pid, kind, body: '', duracao_seg: duracao})
+  const linha = {project_id: pid, kind, body: '', duracao_seg: duracao};
+  if(!canaisSemTabela && CHAMADA_UUID.test(sala || '')) linha.canal_id = sala;
+  sb.from('project_messages').insert(linha)
     .then(({error})=>{ if(error) console.warn('chamada: linha no chat', error); });
 }
 
@@ -10640,6 +14042,9 @@ async function sairDaChamada(opts){
   trocarRelogioFala();
   desligarFlutuanteAutomatico();
   chamada = null;
+  // Saindo da chamada aberta, o app atrás dela volta a responder. Antes ele
+  // ficava inerte (sem clique) até a próxima chamada.
+  travarAppAtrasDaChamada();
   // A próxima chamada começa sem animar a troca dos botões a partir desta.
   for(const id of Object.keys(estadosDosBotoes)) delete estadosDosBotoes[id];
   vozNoBotao = 0;
@@ -10679,15 +14084,85 @@ async function sairDaChamada(opts){
   }
   const audios = document.getElementById('chamada-audios');
   if(audios) audios.remove();
-  const reg = canaisChamada[c.pid];
-  const restantes = reg ? reg.emChamada.filter(p=>!(p.uid === session.user.id && p.sessao === c.sessao)) : [];
+  const reg = regDaChamada(c);
+  const restantes = naSala(reg, c.sala).filter(p=>!(p.uid === session.user.id && p.sessao === c.sessao));
+  // A Presence que estava para sair não sai mais depois do untrack.
+  cancelarPresencaPendente(c);
   if(reg && reg.assinado){ try{ await reg.canal.untrack(); }catch(e){} }
-  if(c.presente && !restantes.length) registrarLinhaChamada(c.pid, 'chamada_fim', Math.round((Date.now() - c.inicio) / 1000));
+  if(c.presente && !restantes.length) registrarLinhaChamada(c.pid, c.sala, 'chamada_fim', Math.round((Date.now() - c.inicio) / 1000));
   if(!o.silencioso) tocarSomChamada('sair');
   if(o.aviso) showToast(o.aviso, 'erro');
   sincronizarCanaisChamada();
   atualizarFaixaChamada();
   if(session) safeRerender();
+}
+
+// Troca de sala sem sair da chamada (Q11 da RFC 0004): fecha as conexões da
+// sala antiga, grava "Chamada encerrada" nela se a pessoa era a última e
+// entra na nova com uma sessão nova, para um sinal atrasado da sala antiga
+// não se misturar. Microfone, câmera e tela seguem como estavam.
+// Entre sala aberta e sala privada o tópico muda (RFC 0005): sai da Presence
+// do tópico antigo e entra na do novo. o.forcar refaz a entrada na mesma sala,
+// quando ela vira privada ou aberta com a pessoa dentro; o.aviso diz por quê
+// (movido por alguém).
+async function trocarDeSalaChamada(sala, opts){
+  const o = opts || {};
+  const c = chamada;
+  if(!c || (c.sala === sala && !o.forcar) || c.trocando) return;
+  if((canalDoProjeto(c.pid, sala) || {}).tipo !== 'voz') return;
+  c.trocando = true;
+  const reg = regDaChamada(c);
+  const eu = session.user.id;
+  const topicoNovo = chaveTopico(c.pid, sala);
+  if(topicoNovo !== c.topico){
+    const regNovo = canalChamada(topicoNovo);
+    const pronto = await Promise.race([regNovo.pronto, new Promise(ok=>setTimeout(()=>ok(false), 10000))]);
+    if(chamada !== c){ return; }
+    if(!pronto){
+      c.trocando = false;
+      showToast(salaPrivada(c.pid, sala) ? 'A sala privada não abriu. Confira a conexão ou se o supabase/salas_projeto.sql já rodou.' : 'Não deu para trocar de sala. Confira a conexão.', 'erro');
+      sincronizarCanaisChamada();
+      return;
+    }
+  }
+  const restantes = naSala(reg, c.sala).filter(p=>!(p.uid === eu && p.sessao === c.sessao));
+  if(c.presente && !restantes.length && c.sala !== sala) registrarLinhaChamada(c.pid, c.sala, 'chamada_fim', Math.round((Date.now() - c.inicio) / 1000));
+  if(topicoNovo !== c.topico) cancelarPresencaPendente(c);
+  if(topicoNovo !== c.topico && reg && reg.assinado){ try{ await reg.canal.untrack(); }catch(e){} }
+  c.topico = topicoNovo;
+  clearTimeout(c.timerInicio);
+  Object.values(c.esperas).forEach(clearTimeout);
+  c.esperas = {};
+  for(const par of [...c.pares.values()]) fecharParChamada(par);
+  c.participantes.clear();
+  c.vigias = {};
+  c.iceAdiantado = {};
+  c.destaque = null;
+  for(const k of Object.keys(chamadaVideos)) if(!k.startsWith(`${eu}:`)) delete chamadaVideos[k];
+  const agora = Date.now();
+  c.sala = sala;
+  c.sessao = novaSessaoChamada();
+  c.entrouEm = agora;
+  c.inicio = agora;
+  c.registrarInicio = naSala(regDaChamada(c), sala).length === 0;
+  // A regra de microfone da sala nova vale ao chegar: sala de silêncio (ou
+  // silenciado pelo moderador) fecha; sala "fechado" também começa fechada.
+  if(c.mic && (micTravadoNaSala(c.pid, sala) || regraMicDaSala(c.pid, sala) !== 'livre')){
+    c.mic = false;
+    if(c.local.voz) c.local.voz.enabled = false;
+  }
+  tocarSomChamada('entrar');
+  anunciarNaChamada(o.aviso || `Você entrou em ${nomeDaSala(c.pid, sala)}`);
+  if(o.aviso) showToast(o.aviso);
+  sincronizarCanaisChamada();
+  await atualizarPresencaChamada();
+  c.trocando = false;
+  if(chamada !== c) return;
+  if(c.registrarInicio) c.timerInicio = setTimeout(()=>{ if(chamada === c) reconciliarChamada(); }, 2500);
+  presencaDoProjeto(c.pid);
+  aplicarModeracaoNaChamada();
+  desenharChamada();
+  safeRerender();
 }
 
 function chamadaSair(){ sairDaChamada(); }
@@ -10703,7 +14178,205 @@ function conferirAcessoChamada(){
   for(const par of [...chamada.pares.values()]){
     if(!permitidoNaChamada(chamada.pid, par.uid)) fecharParChamada(par);
   }
-  presencaChamada(chamada.pid);
+  presencaDoProjeto(chamada.pid);
+}
+
+// Depois de recarregar os canais: a sala da chamada sumiu (apagada, ou
+// privada e a pessoa saiu da lista) e a chamada acaba; virou privada ou aberta
+// e a chamada passa para o tópico certo.
+function conferirSalaDaChamada(){
+  const c = chamada;
+  if(!c || c.trocando || canaisSemTabela || !canaisCarregados) return;
+  if(!canalDoProjeto(c.pid, c.sala)){
+    sairDaChamada({aviso: 'A sala em que você estava não existe mais para você.'});
+    return;
+  }
+  if(chaveTopico(c.pid, c.sala) !== c.topico) trocarDeSalaChamada(c.sala, {forcar: true});
+  else sincronizarCanaisChamada();
+}
+
+/* --- microfone das salas e moderação de voz (RFC 0005) --- */
+// Cada sala tem uma regra de microfone (project_channels.regra_mic). Silenciar,
+// mover e desconectar outra pessoa é uma linha em project_voz_moderacao, que
+// só aceita quem tem a permissão do cargo (SEC-087), e chega a todos pelo
+// Postgres Changes. Quem é alvo obedece; os outros aplicam por conta própria:
+// não tocam a voz de quem não pode falar e não conectam com a sessão que
+// recebeu ordem de mover ou desconectar.
+
+const REGRAS_MIC = {
+  livre: {nome: 'Livre', desc: 'Cada um entra com o microfone como escolheu na prévia.'},
+  fechado: {nome: 'Entra mudo', desc: 'Todo mundo chega com o microfone fechado e abre quando quiser.'},
+  silencio: {nome: 'Silêncio', desc: 'Ninguém abre o microfone, só quem pode silenciar outros.'}
+};
+
+function regraMicDaSala(pid, sala){
+  const s = canalDoProjeto(pid, sala);
+  return s && Object.prototype.hasOwnProperty.call(REGRAS_MIC, s.regraMic) ? s.regraMic : 'livre';
+}
+
+// moderacao[projeto][pessoa] = a linha de project_voz_moderacao dela.
+let moderacao = {};
+let moderacaoSemTabela = false;
+let canalModeracao = null;
+const comandosAtendidos = new Set();
+
+function moderacaoDe(pid, uid){
+  return (moderacao[pid] || {})[uid] || null;
+}
+
+function silenciadoPeloModerador(pid, uid){
+  const m = moderacaoDe(pid, uid);
+  return !!(m && m.silenciado);
+}
+
+// Pode falar na sala: ninguém silenciou a pessoa e, na sala de silêncio, ela
+// tem a permissão de silenciar outros.
+function podeFalarNaSala(pid, sala, uid){
+  if(silenciadoPeloModerador(pid, uid)) return false;
+  if(regraMicDaSala(pid, sala) === 'silencio') return temPermissaoVoz(pid, 'silenciar', uid);
+  return true;
+}
+
+function micTravadoNaSala(pid, sala){
+  return !podeFalarNaSala(pid, sala, session.user.id);
+}
+
+// A sessão de alguém que recebeu ordem de ir para outra sala, ou de sair, e
+// continua aqui.
+function sessaoBarradaNaSala(pid, p){
+  const m = moderacaoDe(pid, p.uid);
+  if(!m || !m.comando || !m.comandoSessao || m.comandoSessao !== p.sessao) return false;
+  return m.comando === 'desconectar' || m.comandoSala !== p.sala;
+}
+
+function moderacaoLinha(r){
+  return {
+    projectId: r.project_id, uid: r.user_id, silenciado: !!r.silenciado,
+    comando: r.comando === 'mover' || r.comando === 'desconectar' ? r.comando : null,
+    comandoSala: CHAMADA_UUID.test(r.comando_sala || '') ? r.comando_sala : null,
+    comandoSessao: typeof r.comando_sessao === 'string' ? r.comando_sessao.slice(0, 64) : null,
+    comandoEm: typeof r.comando_em === 'string' ? r.comando_em : null,
+    por: CHAMADA_UUID.test(r.atualizado_por || '') ? r.atualizado_por : null
+  };
+}
+
+async function carregarModeracao(){
+  if(!session || moderacaoSemTabela) return;
+  const ids = state.projects.map(p=>p.id);
+  if(!ids.length){ moderacao = {}; return; }
+  const {data, error} = await sb.from('project_voz_moderacao').select('*').in('project_id', ids);
+  if(error){
+    if(chatErroSemTabela(error)){
+      moderacaoSemTabela = true;
+      console.warn('Moderação de voz: rode supabase/salas_projeto.sql para ativar.');
+    }else console.error(error);
+    return;
+  }
+  const novo = {};
+  for(const r of data || []){
+    const m = moderacaoLinha(r);
+    if(CHAMADA_UUID.test(m.projectId || '') && CHAMADA_UUID.test(m.uid || '')) (novo[m.projectId] = novo[m.projectId] || {})[m.uid] = m;
+  }
+  moderacao = novo;
+  ligarRealtimeModeracao();
+  aposMudarModeracao();
+}
+
+function ligarRealtimeModeracao(){
+  if(canalModeracao || moderacaoSemTabela) return;
+  canalModeracao = sb.channel('moderacao-voz')
+    .on('postgres_changes', {event: '*', schema: 'public', table: 'project_voz_moderacao'}, (payload)=>{
+      if(payload.eventType === 'DELETE'){
+        const o = payload.old || {};
+        if(moderacao[o.project_id]) delete moderacao[o.project_id][o.user_id];
+      }else if(payload.new){
+        const m = moderacaoLinha(payload.new);
+        if(!CHAMADA_UUID.test(m.projectId || '') || !CHAMADA_UUID.test(m.uid || '')) return;
+        const antes = moderacaoDe(m.projectId, m.uid);
+        (moderacao[m.projectId] = moderacao[m.projectId] || {})[m.uid] = m;
+        avisarModeracao(antes, m);
+      }
+      aposMudarModeracao();
+    })
+    .subscribe();
+}
+
+// Quem foi silenciado ou liberado fica sabendo, com o nome de quem fez.
+function avisarModeracao(antes, m){
+  if(m.uid !== session.user.id || !!(antes && antes.silenciado) === m.silenciado) return;
+  const p = projetoDaChamada(m.projectId);
+  if(!p) return;
+  const quem = m.por && m.por !== session.user.id ? nomeNaChamada(p.id, m.por) : null;
+  if(m.silenciado) showToast(`${quem || 'Um moderador'} silenciou você nas salas de ${p.name}.`);
+  else showToast(`${quem || 'Um moderador'} liberou o seu microfone em ${p.name}.`);
+}
+
+function aposMudarModeracao(){
+  aplicarModeracaoNaChamada();
+  atualizarListaCanais();
+  if(previaChamada) desenharPreviaChamada();
+}
+
+// O que a moderação muda na chamada em que estou: ordem para esta sessão
+// (mover ou sair), microfone travado e a voz de quem não pode falar.
+function aplicarModeracaoNaChamada(){
+  const c = chamada;
+  if(!c || c.trocando) return;
+  const eu = session.user.id;
+  const m = moderacaoDe(c.pid, eu);
+  if(m && m.comando && m.comandoSessao === c.sessao && m.comandoEm){
+    const chave = `${c.sessao}:${m.comandoEm}`;
+    if(!comandosAtendidos.has(chave)){
+      comandosAtendidos.add(chave);
+      const quem = m.por && m.por !== eu ? nomeNaChamada(c.pid, m.por) : 'Um moderador';
+      if(m.comando === 'desconectar'){
+        sairDaChamada({aviso: `${quem} tirou você da chamada.`});
+        return;
+      }
+      if(m.comandoSala && m.comandoSala !== c.sala && canalDoProjeto(c.pid, m.comandoSala)){
+        trocarDeSalaChamada(m.comandoSala, {aviso: `${quem} levou você para ${nomeDaSala(c.pid, m.comandoSala)}.`});
+        return;
+      }
+    }
+  }
+  const travado = micTravadoNaSala(c.pid, c.sala);
+  if(travado && c.mic){
+    c.mic = false;
+    if(c.local.voz) c.local.voz.enabled = false;
+    tocarSomChamada('mutar');
+    anunciarNaChamada(silenciadoPeloModerador(c.pid, eu) ? 'Seu microfone foi fechado por um moderador' : 'Sala de silêncio: seu microfone foi fechado');
+    atualizarPresencaChamada();
+  }
+  c.micTravado = travado;
+  for(const par of c.pares.values()) aplicarVolumePar(par);
+  reconciliarChamada();
+}
+
+// Pede ao banco; o resultado volta pelo realtime para todos, inclusive aqui.
+async function moderarVoz(pid, alvo, acao, sala){
+  if(!CHAMADA_UUID.test(pid || '') || !CHAMADA_UUID.test(alvo || '')) return false;
+  const perm = acao === 'silenciar' || acao === 'liberar' ? 'silenciar' : 'mover';
+  if(!podeModerar(pid, alvo, perm)){ showToast('Seu cargo não pode fazer isso com essa pessoa.', 'erro'); return false; }
+  const p = emChamadaDoProjeto(pid).find(x=>x.uid === alvo);
+  const sessao = p && /^[0-9a-f]{1,64}$/.test(p.sessao) ? p.sessao : null;
+  const {error} = await sb.rpc('moderar_voz', {
+    p_projeto: pid, p_alvo: alvo, p_acao: acao,
+    p_sala: acao === 'mover' && CHAMADA_UUID.test(sala || '') ? sala : null,
+    p_sessao: acao === 'mover' || acao === 'desconectar' ? sessao : null
+  });
+  if(error){
+    console.error(error);
+    const t = `${error.message || ''} ${error.code || ''}`;
+    showToast(/PGRST202|42883|42P01/.test(t) ? 'A moderação precisa do supabase/salas_projeto.sql. Rode ele no Supabase.'
+      : /moderar_sala/.test(t) ? 'Essa pessoa não pode entrar nessa sala.'
+      : /moderar_sem_permissao|row-level security|42501/.test(t) ? 'Seu cargo não pode fazer isso com essa pessoa.'
+      : 'Não deu para fazer isso agora. Confira a conexão e tente de novo.', 'erro');
+    return false;
+  }
+  const nome = nomeNaChamada(pid, alvo);
+  const textos = {silenciar: `Microfone de ${nome} fechado nas salas`, liberar: `${nome} pode falar de novo`, desconectar: `${nome} saiu da chamada`, mover: `${nome} foi para ${nomeDaSala(pid, sala)}`};
+  showToast(textos[acao] || 'Feito');
+  return true;
 }
 
 window.addEventListener('pagehide', ()=>{
@@ -10711,7 +14384,7 @@ window.addEventListener('pagehide', ()=>{
   if(!c) return;
   for(const t of Object.values(c.local)) if(t) t.stop();
   for(const par of c.pares.values()){ try{ par.pc.close(); }catch(e){} }
-  const reg = canaisChamada[c.pid];
+  const reg = regDaChamada(c);
   if(reg && reg.assinado){ try{ reg.canal.untrack(); }catch(e){} }
 });
 
@@ -10728,7 +14401,7 @@ async function trocarFaixaLocal(tipo, track){
   }
   if(antiga && antiga !== track) antiga.stop();
   if(tipo === 'voz'){
-    if(track){ track.enabled = c.mic && !c.ensurdecido; medirFala(session.user.id, track); }
+    if(track){ aplicarVozLocal(c); medirFala(session.user.id, track); }
     else pararMedicaoFala(session.user.id);
   }
   // Só câmera e tela têm vídeo próprio. Antes, trocar o microfone (ao mudar a
@@ -10740,7 +14413,13 @@ async function trocarFaixaLocal(tipo, track){
 async function chamadaAlternarMic(){
   const c = chamada;
   if(!c) return;
+  if(!c.mic && micTravadoNaSala(c.pid, c.sala)){
+    showToast(silenciadoPeloModerador(c.pid, session.user.id) ? 'Um moderador silenciou você. Peça para liberar.' : 'Sala de silêncio: aqui ninguém abre o microfone.');
+    return;
+  }
   if(!c.local.voz){
+    if(c.micOcupado) return;
+    c.micOcupado = true;
     try{
       const s = await navigator.mediaDevices.getUserMedia(restricoesMicrofone(c.dispositivos.mic));
       if(chamada !== c){ s.getTracks().forEach(t=>t.stop()); return; }
@@ -10748,11 +14427,12 @@ async function chamadaAlternarMic(){
       c.ensurdecido = false;
       await trocarFaixaLocal('voz', s.getAudioTracks()[0]);
     }catch(e){ showToast(mensagemErroMidia(e, 'o microfone'), 'erro'); return; }
+    finally{ c.micOcupado = false; }
   }else{
     c.mic = !c.mic;
     // Abrir o microfone tira o ensurdecer, como no Discord.
     if(c.mic && c.ensurdecido){ c.ensurdecido = false; for(const par of c.pares.values()) aplicarVolumePar(par); }
-    c.local.voz.enabled = c.mic;
+    aplicarVozLocal(c);
   }
   tocarSomChamada(c.mic ? 'desmutar' : 'mutar');
   atualizarPresencaChamada();
@@ -10764,8 +14444,8 @@ function chamadaAlternarEnsurdecer(){
   if(!c) return;
   c.ensurdecido = !c.ensurdecido;
   if(c.ensurdecido){ c.micAntes = c.mic; c.mic = false; }
-  else c.mic = c.micAntes !== false;
-  if(c.local.voz) c.local.voz.enabled = c.mic;
+  else c.mic = c.micAntes !== false && !micTravadoNaSala(c.pid, c.sala);
+  aplicarVozLocal(c);
   for(const par of c.pares.values()) aplicarVolumePar(par);
   tocarSomChamada(c.ensurdecido ? 'ensurdecer' : 'ouvir');
   atualizarPresencaChamada();
@@ -10774,7 +14454,17 @@ function chamadaAlternarEnsurdecer(){
 
 async function chamadaAlternarCamera(){
   const c = chamada;
-  if(!c) return;
+  if(!c || c.cameraOcupada) return;
+  // Um pedido por vez: dois cliques rápidos pediam a câmera duas vezes e uma
+  // das faixas ficava ligada sem ninguém ver.
+  c.cameraOcupada = true;
+  try{ await alternarCameraAgora(c); }finally{ c.cameraOcupada = false; }
+  if(chamada !== c) return;
+  atualizarPresencaChamada();
+  desenharChamada();
+}
+
+async function alternarCameraAgora(c){
   if(c.camera){
     c.camera = false;
     await trocarFaixaLocal('cam', null);
@@ -10786,10 +14476,8 @@ async function chamadaAlternarCamera(){
       c.dispositivos.cam = t.getSettings().deviceId || c.dispositivos.cam;
       c.camera = true;
       await trocarFaixaLocal('cam', t);
-    }catch(e){ showToast(mensagemErroMidia(e, 'a câmera'), 'erro'); return; }
+    }catch(e){ showToast(mensagemErroMidia(e, 'a câmera'), 'erro'); }
   }
-  atualizarPresencaChamada();
-  desenharChamada();
 }
 
 // Transmitir a tela começa por uma escolha do app, como no Discord: o que
@@ -10819,7 +14507,11 @@ function escolhaTelaSalva(){
     fonte: FONTES_TELA[e.fonte] ? e.fonte : 'monitor',
     qualidade: QUALIDADES_TELA[e.qualidade] ? e.qualidade : '1080',
     som: e.som !== false,
-    flutuante: e.flutuante !== false
+    // Levar a chamada para a janela flutuante junto com a transmissão: vem
+    // desligado. Dentro do samyest a chamada fica na página; a flutuante abre
+    // sozinha quando a pessoa sai da aba. Chave nova, para a escolha antiga
+    // (que vinha ligada) não valer mais.
+    flutuanteJunto: e.flutuanteJunto === true
   };
 }
 
@@ -10848,7 +14540,7 @@ function escolherTela(campo, valor){
   if(campo === 'fonte' && FONTES_TELA[valor]) c.escolhaTela.fonte = valor;
   else if(campo === 'qualidade' && QUALIDADES_TELA[valor]) c.escolhaTela.qualidade = valor;
   else if(campo === 'som') c.escolhaTela.som = !!valor;
-  else if(campo === 'flutuante') c.escolhaTela.flutuante = !!valor;
+  else if(campo === 'flutuante') c.escolhaTela.flutuanteJunto = !!valor;
   else return;
   try{ localStorage.setItem('chamadaTela', JSON.stringify(c.escolhaTela)); }catch(e){}
   desenharChamada();
@@ -10903,7 +14595,7 @@ function escolhaTelaHtml(){
         </label>
         ${janelaFlutuanteSuportada() ? `<label class="ch-som">
           <span class="ch-som-texto"><span>Janela flutuante</span><span class="ch-dialogo-dica">A chamada fica por cima dos outros programas enquanto você transmite.</span></span>
-          <input type="checkbox" role="switch" class="ch-interruptor" id="ch-tela-flutuante" ${e.flutuante ? 'checked' : ''} onchange="escolherTela('flutuante', this.checked)">
+          <input type="checkbox" role="switch" class="ch-interruptor" id="ch-tela-flutuante" ${e.flutuanteJunto ? 'checked' : ''} onchange="escolherTela('flutuante', this.checked)">
         </label>` : ''}
         <div class="ch-dialogo-acoes">
           <button type="button" class="ch-dialogo-cancelar" id="ch-tela-cancelar" onclick="fecharEscolhaTela()">Cancelar</button>
@@ -10929,7 +14621,7 @@ function transmitirTelaEscolhida(){
   // Como no Meet: quem transmite costuma ir para outro programa, e a chamada
   // vai junto, por cima. Usa o mesmo clique, que é o gesto que o navegador
   // exige para abrir a janela; o pedido da tela já saiu antes.
-  if(e.flutuante && !janelaFlutuante && janelaFlutuanteSuportada()) abrirJanelaFlutuante('tela');
+  if(e.flutuanteJunto && !janelaFlutuante && janelaFlutuanteSuportada()) abrirJanelaFlutuante('tela');
   c.pedindoTela = true;
   const soltar = ()=>{ c.pedindoTela = false; c.telaPedidaAte = Date.now() + 800; };
   pedirTela.then(soltar, soltar);
@@ -10987,7 +14679,15 @@ async function pararTelaChamada(){
 
 async function chamadaTrocarDispositivo(tipo, id){
   const c = chamada;
-  if(!c || !['mic', 'cam', 'saida', 'ruido'].includes(tipo)) return;
+  if(!c || !['mic', 'cam', 'saida', 'ruido', 'ptt'].includes(tipo)) return;
+  if(tipo === 'ptt'){
+    guardarPtt({...pttConfig(), ativo: !!id});
+    pttApertado = false;
+    aplicarVozLocal(c);
+    anunciarNaChamada(id ? `Aperte para falar ligado: segure ${pttConfig().nome} para falar` : 'Aperte para falar desligado');
+    desenharChamada();
+    return;
+  }
   if(tipo === 'ruido') guardarRuido(!!id);
   else c.dispositivos[tipo] = id;
   try{
@@ -11110,23 +14810,350 @@ function chamadaAbrirVolume(chave, e){
   }
 }
 
-// Clique fora fecha o painel de volume (depois da ação do próprio clique).
+// Clique fora fecha o painel de volume e a lista de salas (depois da ação do
+// próprio clique).
 document.addEventListener('click', (e)=>{
   const c = chamada;
-  if(!c || !c.volumeAberto) return;
-  if(e.target.closest && e.target.closest('.ch-volume, [data-volume-botao]')) return;
-  c.volumeAberto = null;
-  desenharChamada();
+  if(!c || !(c.volumeAberto || c.painelSalas)) return;
+  const dentro = (sel)=>e.target.closest && e.target.closest(sel);
+  let mudou = false;
+  if(c.volumeAberto && !dentro('.ch-volume, [data-volume-botao]')){ c.volumeAberto = null; mudou = true; }
+  if(c.painelSalas && !dentro('.ch-salas, #ch-btn-salas')){ c.painelSalas = false; mudou = true; }
+  if(mudou) desenharChamada();
 });
+
+/* --- salas dentro da chamada (RFC 0004, Q16) --- */
+
+// A lista de salas do projeto abre pelo botão "Salas" no alto da chamada:
+// quem está em cada uma e um toque para trocar, sem fechar microfone nem
+// câmera (trocarDeSalaChamada).
+function chamadaAlternarSalas(){
+  const c = chamada;
+  if(!c) return;
+  c.painelSalas = !c.painelSalas;
+  c.painelDisp = false;
+  c.volumeAberto = null;
+  if(c.painelSalas) c.animarPainel = true;
+  desenharChamada();
+  if(c.painelSalas){
+    const d = docChamada();
+    const alvo = d.querySelector('.ch-sala[aria-current="true"]') || d.querySelector('.ch-sala');
+    if(alvo) alvo.focus();
+  }
+}
+
+function chamadaIrParaSala(sala){
+  const c = chamada;
+  if(!c) return;
+  c.painelSalas = false;
+  if(sala === c.sala){
+    desenharChamada();
+    const b = docChamada().getElementById('ch-btn-salas');
+    if(b) b.focus();
+    return;
+  }
+  trocarDeSalaChamada(sala);
+}
+
+function painelSalasHtml(c){
+  const porSala = pessoasNasSalas(c.pid);
+  const itens = salasDoProjeto(c.pid).map(s=>{
+    const atual = s.id === c.sala;
+    const gente = porSala[s.id] || [];
+    const rostos = gente.slice(0, 3).map(x=>`<span class="ch-sala-rosto">${avatarChip(perfilNaChamada(c.pid, x.uid), nomeNaChamada(c.pid, x.uid)[0])}</span>`).join('');
+    const mais = gente.length > 3 ? `<span class="ch-sala-mais">+${gente.length - 3}</span>` : '';
+    const quem = gente.length ? `${gente.length} ${gente.length === 1 ? 'pessoa' : 'pessoas'}` : 'Vazia';
+    return `
+      <li>
+        <button type="button" class="ch-sala ${atual ? 'atual' : ''}" data-sala="${esc(s.id)}" onclick="chamadaIrParaSala(this.dataset.sala)"${atual ? ' aria-current="true"' : ''} aria-label="${esc(`${s.nome}: ${atual ? 'você está aqui' : quem}`)}">
+          <span class="ch-sala-icone" aria-hidden="true">${iconeChamada('volume', 16)}</span>
+          <span class="ch-sala-texto">
+            <span class="ch-sala-nome">${esc(s.nome)}</span>
+            <span class="ch-sala-quem">${atual ? 'Você está aqui' : quem}</span>
+          </span>
+          ${gente.length ? `<span class="ch-sala-gente" aria-hidden="true">${rostos}${mais}</span>` : ''}
+        </button>
+      </li>`;
+  }).join('');
+  return `
+    <div class="ch-salas" role="group" aria-labelledby="ch-salas-titulo">
+      <p class="ch-salas-titulo" id="ch-salas-titulo">Salas de voz</p>
+      <ul class="ch-salas-lista">${itens}</ul>
+    </div>`;
+}
+
+/* --- chat dentro da chamada --- */
+
+// O botão Chat, no alto da chamada aberta, abre à direita um canal de texto
+// do projeto da chamada, como o chat de uma reunião: o último canal aberto
+// no projeto, e um seletor para trocar. Usa as mesmas conversas, o mesmo
+// tempo real e o mesmo envio da aba Canais, com ids próprios (ch-chat-*),
+// porque a página do projeto pode estar atrás com a mesma conversa. O
+// painel é um elemento só, que sobrevive aos redesenhos da chamada: o texto,
+// o cursor e a rolagem ficam onde estavam.
+let painelChatEl = null;
+
+function canalDoChatDaChamada(c){
+  if(!c) return null;
+  const lista = canaisDeTexto(c.pid);
+  return lista.find(x=>x.id === c.chatCanal) || canalAberto(c.pid) || lista[0] || null;
+}
+
+function chatDaChamadaVisivel(){
+  const c = chamada;
+  return !!c && !!c.chatAberto && c.modo === 'expandida' && !janelaFlutuante;
+}
+
+function chatDaChamadaMostra(canalId){
+  if(!chatDaChamadaVisivel()) return false;
+  const canal = canalDoChatDaChamada(chamada);
+  return !!canal && canal.id === canalId;
+}
+
+function chamadaAlternarChat(){
+  const c = chamada;
+  if(!c) return;
+  c.chatAberto = !c.chatAberto;
+  c.painelSalas = false;
+  c.painelDisp = false;
+  if(c.chatAberto && !canaisCarregados && !canaisCarregando){
+    carregarCanais().then(()=>{ if(chamada === c && c.chatAberto) montarPainelChat(); });
+  }
+  if(!c.chatAberto) painelChatEl = null;
+  // O campo pode ainda não existir (mensagens carregando): o foco vai para
+  // ele quando a conversa chegar (montarPainelChat).
+  c.focarChat = c.chatAberto;
+  desenharChamada();
+  if(c.chatAberto){
+    const campo = document.getElementById('ch-chat-input');
+    if(campo){ campo.focus({preventScroll: true}); c.focarChat = false; }
+    marcarLidoNaChamada();
+  }else{
+    const b = document.getElementById('ch-btn-chat');
+    if(b) b.focus();
+  }
+}
+
+function chamadaTrocarCanalChat(id){
+  const c = chamada;
+  if(!c || !CANAL_ID.test(id || '')) return;
+  const canal = canaisDeTexto(c.pid).find(x=>x.id === id);
+  if(!canal) return;
+  c.chatCanal = canal.id;
+  montarPainelChat();
+  marcarLidoNaChamada();
+  const campo = document.getElementById('ch-chat-input');
+  if(campo) campo.focus({preventScroll: true});
+}
+
+// Monta (ou remonta) o conteúdo do painel: o topo com o canal, a lista e o
+// campo. Mensagem nova não passa por aqui: troca só a lista
+// (atualizarChatDaChamada).
+function montarPainelChat(){
+  const c = chamada;
+  if(!c || !c.chatAberto) return null;
+  if(!painelChatEl){
+    painelChatEl = document.createElement('section');
+    // A entrada anima uma vez, ao abrir; depois a classe sai, para o painel
+    // não piscar quando a chamada se redesenha e ele volta para o lugar.
+    painelChatEl.className = 'ch-chat abrindo';
+    painelChatEl.setAttribute('aria-label', 'Chat do projeto');
+    const el = painelChatEl;
+    const tirar = ()=>el.classList.remove('abrindo');
+    el.addEventListener('animationend', tirar, {once: true});
+    setTimeout(tirar, 400);
+  }
+  const p = projetoDaChamada(c.pid);
+  const canal = canalDoChatDaChamada(c);
+  const textos = canaisDeTexto(c.pid);
+  const fechar = `<button type="button" class="ch-botao ch-botao-leve ch-chat-fechar" onclick="chamadaAlternarChat()" aria-label="Fechar o chat" title="Fechar o chat">${iconeChamada('fechar', 16)}</button>`;
+  let topo;
+  if(canal && textos.length > 1){
+    const opcoes = textos.map(t=>`<option value="${esc(t.id)}"${t.id === canal.id ? ' selected' : ''}>#${esc(t.nome)}${chatNaoLidasCanal[t.id] ? ` (${chatNaoLidasCanal[t.id]})` : ''}</option>`).join('');
+    topo = `<label class="ch-chat-canal">${ICONE_CANAL_TEXTO}<span class="sr-only">Canal</span><select class="ch-chat-select" onchange="chamadaTrocarCanalChat(this.value)">${opcoes}</select></label>`;
+  }else{
+    topo = `<h3 class="ch-chat-canal">${ICONE_CANAL_TEXTO}<span>${canal ? esc(canal.nome) : 'Chat'}</span></h3>`;
+  }
+  let corpo;
+  const conv = canal && state.chatProjeto[canal.id];
+  if(!p || !canal){
+    corpo = `<div class="chat-lista"><div class="chat-vazio">${canaisCarregados ? '<strong>Nenhum canal de texto.</strong>Quem edita o projeto cria os canais na aba Canais.' : 'Carregando os canais…'}</div></div>`;
+  }else if(!conv){
+    if(!chatCarregando.has(canal.id)) carregarChatCanal(canal);
+    corpo = `<div class="chat-lista" role="status"><div class="chat-vazio">Carregando as mensagens…</div></div>`;
+  }else if(conv.erro){
+    corpo = `<div class="chat-lista"><div class="chat-vazio"><strong>Não deu para carregar as mensagens.</strong>${esc(conv.erro)}</div></div>`;
+  }else{
+    corpo = `
+      <div class="chat-lista" id="ch-chat-lista" role="log" aria-live="polite" aria-label="${esc(`Mensagens de #${canal.nome}`)}" onscroll="rolagemChatDaChamada(this)">${renderListaChat(p, conv, canal)}</div>
+      <form class="chat-escrever" onsubmit="event.preventDefault();enviarChatDaChamada()">
+        ${canal.virtual ? '' : botaoFotoChat('ch-chat-input')}
+        <textarea id="ch-chat-input" class="input chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(`Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para #${canal.nome}`)}" oninput="rascunhoChatDaChamada(this)" onkeydown="teclaChatDaChamada(event)" onpaste="colarImagemChat(event,'ch-chat-input')">${esc(conv.rascunho)}</textarea>
+        <button type="submit" class="btn-primary chat-enviar" id="ch-chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${conv.rascunho.trim() ? '' : 'disabled'}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        </button>
+      </form>`;
+  }
+  painelChatEl.innerHTML = `<div class="ch-chat-topo">${topo}${fechar}</div>${corpo}`;
+  const lista = painelChatEl.querySelector('#ch-chat-lista');
+  if(lista && conv) requestAnimationFrame(()=>{ lista.scrollTop = lista.scrollHeight - lista.clientHeight - (conv.doFimChamada || 0); });
+  const campo = painelChatEl.querySelector('#ch-chat-input');
+  if(campo) requestAnimationFrame(()=>ajustarAlturaChat(campo));
+  // Fora da chamada (ainda não desenhada) o painel entra no próximo desenho.
+  const raiz = document.getElementById('chamada');
+  if(raiz && chatDaChamadaVisivel() && painelChatEl.parentNode !== raiz) raiz.appendChild(painelChatEl);
+  if(campo && c.focarChat && painelChatEl.isConnected){
+    c.focarChat = false;
+    requestAnimationFrame(()=>campo.focus({preventScroll: true}));
+  }
+  return painelChatEl;
+}
+
+// Mensagem nova ou apagada: troca só a lista. Quem estava no fim continua no
+// fim; "mostrar anteriores" mantém a mensagem que estava em cima.
+function atualizarChatDaChamada(canalId, manterTopo){
+  if(!chatDaChamadaMostra(canalId)) return;
+  const lista = document.getElementById('ch-chat-lista');
+  const conv = state.chatProjeto[canalId];
+  const p = projetoDaChamada(chamada.pid);
+  const canal = canalDoChatDaChamada(chamada);
+  if(!lista || !conv || !p || !canal){ montarPainelChat(); return; }
+  const alturaAntes = lista.scrollHeight;
+  const topoAntes = lista.scrollTop;
+  lista.innerHTML = renderListaChat(p, conv, canal);
+  if(manterTopo) lista.scrollTop = topoAntes + (lista.scrollHeight - alturaAntes);
+  else lista.scrollTop = lista.scrollHeight - lista.clientHeight - (conv.doFimChamada || 0);
+}
+
+function rolagemChatDaChamada(lista){
+  const canal = canalDoChatDaChamada(chamada);
+  const conv = canal && state.chatProjeto[canal.id];
+  if(!conv) return;
+  const doFim = lista.scrollHeight - lista.clientHeight - lista.scrollTop;
+  conv.doFimChamada = doFim < 40 ? 0 : doFim;
+}
+
+function rascunhoChatDaChamada(campo){
+  const canal = canalDoChatDaChamada(chamada);
+  const conv = canal && state.chatProjeto[canal.id];
+  if(conv) conv.rascunho = campo.value;
+  ajustarAlturaChat(campo);
+  const b = document.getElementById('ch-chat-enviar');
+  if(b) b.disabled = !campo.value.trim();
+}
+
+function teclaChatDaChamada(e){
+  if(e.key === 'Enter' && !e.shiftKey && !e.isComposing){
+    e.preventDefault();
+    enviarChatDaChamada();
+  }
+}
+
+function enviarChatDaChamada(){
+  const c = chamada;
+  if(!c) return;
+  const canal = canalDoChatDaChamada(c);
+  const conv = canal && state.chatProjeto[canal.id];
+  if(conv) conv.doFimChamada = 0;
+  return enviarNoCanal(c.pid, canal, conv, 'ch-chat-input', 'ch-chat-enviar');
+}
+
+function marcarLidoNaChamada(){
+  if(!chatDaChamadaVisivel()) return;
+  const canal = canalDoChatDaChamada(chamada);
+  if(canal) marcarCanalLido(chamada.pid, canal);
+}
+
+// O número de não lidas do projeto no botão Chat (com o chat fechado), sem
+// redesenhar a chamada.
+function seloChatHtml(c){
+  const n = !c.chatAberto ? (chatNaoLidas[c.pid] || 0) : 0;
+  return n ? `<span class="ch-chat-selo" aria-hidden="true">${rotuloNaoLidas(n)}</span>` : '';
+}
+
+function atualizarSeloChatDaChamada(){
+  const c = chamada;
+  const b = c && document.getElementById('ch-btn-chat');
+  if(!b) return;
+  const n = !c.chatAberto ? (chatNaoLidas[c.pid] || 0) : 0;
+  const antigo = b.querySelector('.ch-chat-selo');
+  if(antigo) antigo.remove();
+  if(n) b.insertAdjacentHTML('beforeend', seloChatHtml(c));
+  b.setAttribute('aria-label', n ? `Chat do projeto, ${n} não lida${n > 1 ? 's' : ''}` : 'Chat do projeto');
+}
 
 function chamadaDestacar(chave, e){
   if(e) e.stopPropagation();
   const c = chamada;
   if(!c || !chaveDaChamadaExiste(chave)) return;
-  c.destaque = c.destaque === chave ? null : chave;
+  // Sozinho na chamada, não há o que destacar (ver desenharChamada).
+  const ladrilhos = ladrilhosChamada();
+  if(ladrilhos.length < 2){ c.destaque = null; return; }
+  // Clicar no que está em destaque (escolhido ou a tela que entrou sozinha)
+  // tira do destaque; a tela tirada não volta sozinha.
+  const atual = destaqueDaChamada(c, ladrilhos);
+  if(atual && atual.chave === chave){
+    c.destaque = null;
+    c.semDestaqueAuto = chave;
+  }else c.destaque = chave;
   c.volumeAberto = null;
   desenharChamada();
 }
+
+// O que vai para o destaque: o que a pessoa escolheu ou, sem escolha, a
+// tela que alguém está transmitindo, como no Meet. Com um quadro só, nada.
+function destaqueDaChamada(c, ladrilhos){
+  if(!c || ladrilhos.length < 2) return null;
+  const escolhido = c.destaque && ladrilhos.find(l=>l.chave === c.destaque);
+  if(escolhido) return escolhido;
+  // A tela que a pessoa tirou do destaque parou de ser transmitida: na
+  // próxima transmissão ela volta a entrar sozinha.
+  if(c.semDestaqueAuto && !ladrilhos.some(l=>l.chave === c.semDestaqueAuto)) c.semDestaqueAuto = null;
+  return ladrilhos.find(l=>l.tipo === 'tela' && l.chave !== c.semDestaqueAuto) || null;
+}
+
+// Colunas da grade pelo tamanho do palco, não só pela quantidade: com o chat
+// aberto (palco estreito e alto), 2 quadros um embaixo do outro ficam bem
+// maiores que lado a lado. Escolhe as colunas que dão o maior quadro (16:9,
+// ou 4:3 no celular em pé) e fixa a largura da grade nessa conta.
+function ajustarGradeChamada(raiz){
+  const grade = raiz && raiz.querySelector('.ch-grade');
+  const palco = grade && grade.parentElement;
+  if(!grade || !palco) return;
+  const n = grade.children.length;
+  if(!n) return;
+  const r = palco.getBoundingClientRect();
+  const cs = getComputedStyle(palco);
+  const larg = r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const alt = r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  if(larg <= 0 || alt <= 0) return;
+  const vao = parseFloat(getComputedStyle(grade).columnGap) || 12;
+  const emPe = window.matchMedia && window.matchMedia('(max-width:900px) and (orientation:portrait)').matches;
+  const proporcao = emPe ? 4 / 3 : 16 / 9;
+  const larguras = [];
+  for(let cols = 1; cols <= n; cols++){
+    const linhas = Math.ceil(n / cols);
+    larguras[cols] = Math.min((larg - (cols - 1) * vao) / cols, ((alt - (linhas - 1) * vao) / linhas) * proporcao);
+  }
+  // Menos colunas só quando o quadro cresce mais de 10%: com quadros quase do
+  // mesmo tamanho, lado a lado aproveita melhor a largura do palco.
+  const teto = Math.max(...larguras.slice(1));
+  let melhor = 1;
+  for(let cols = n; cols >= 1; cols--){ if(larguras[cols] >= teto * 0.9){ melhor = cols; break; } }
+  const maior = larguras[melhor];
+  grade.style.setProperty('--cols', melhor);
+  grade.style.setProperty('--linhas', Math.ceil(n / melhor));
+  grade.style.width = `${Math.floor(Math.min(larg, maior * melhor + (melhor - 1) * vao))}px`;
+}
+
+let ajusteGradePendente = null;
+window.addEventListener('resize', ()=>{
+  if(ajusteGradePendente) cancelAnimationFrame(ajusteGradePendente);
+  ajusteGradePendente = requestAnimationFrame(()=>{
+    ajusteGradePendente = null;
+    if(chamada && chamada.modo === 'expandida') ajustarGradeChamada(docChamada().getElementById('chamada'));
+  });
+});
 
 function chamadaTelaCheia(chave, e){
   if(e) e.stopPropagation();
@@ -11139,13 +15166,10 @@ function chamadaTelaCheia(chave, e){
 function chamadaMinimizar(){
   const c = chamada;
   if(!c || c.modo === 'mini') return;
-  // Minimizar leva a chamada para a janela flutuante fixa, por cima das outras
-  // abas e programas. Sem ela (navegador sem suporte ou pedido recusado), fica
-  // minimizada no canto da página.
-  if(janelaFlutuanteSuportada() && !janelaFlutuante){
-    abrirJanelaFlutuante('minimizar').then(abriu=>{ if(!abriu && chamada === c && c.modo !== 'mini') minimizarNaPagina(c); });
-    return;
-  }
+  // Dentro do samyest, minimizar é o cartão no canto da página. A janela
+  // flutuante, por cima das outras abas e programas, é para quando a pessoa
+  // sai: abre sozinha na troca de aba (ligarFlutuanteAutomatico) ou pelo
+  // botão do cartão, e fecha quando ela volta para a aba.
   minimizarNaPagina(c);
 }
 
@@ -11153,6 +15177,7 @@ function minimizarNaPagina(c){
   comTransicaoChamada(()=>{
     c.modo = 'mini';
     c.painelDisp = false;
+    c.painelSalas = false;
     c.painelTela = false;
     c.volumeAberto = null;
     desenharChamada();
@@ -11162,6 +15187,114 @@ function minimizarNaPagina(c){
   });
 }
 
+/* --- arrastar a chamada minimizada --- */
+// O cartão da chamada minimizada se arrasta pela tela, pelo vídeo ou pela
+// barra de baixo (os botões continuam botões), e fica onde foi solto. O
+// lugar é guardado no aparelho como a distância até a borda direita e a de
+// baixo, e volta para dentro da tela quando a janela muda de tamanho. Um
+// arrasto não conta como clique: soltar não abre a chamada.
+const MINI_MARGEM = 8;
+let lugarDoMini = null;
+let arrastoMini = null;
+let ignorarCliqueMini = false;
+
+try{
+  const salvo = JSON.parse(localStorage.getItem('chamadaMiniLugar') || 'null');
+  if(salvo && Number.isFinite(salvo.direita) && Number.isFinite(salvo.baixo)) lugarDoMini = {direita: salvo.direita, baixo: salvo.baixo};
+}catch(e){}
+
+// No celular, a barra de baixo do app fica livre.
+function margemDeBaixoDoMini(){
+  return telaDeCelular && telaDeCelular.matches ? 76 : MINI_MARGEM;
+}
+
+function lugarDentroDaTela(lugar, largura, altura){
+  const maxDireita = Math.max(MINI_MARGEM, window.innerWidth - largura - MINI_MARGEM);
+  const maxBaixo = Math.max(margemDeBaixoDoMini(), window.innerHeight - altura - MINI_MARGEM);
+  return {
+    direita: Math.round(Math.min(Math.max(lugar.direita, MINI_MARGEM), maxDireita)),
+    baixo: Math.round(Math.min(Math.max(lugar.baixo, margemDeBaixoDoMini()), maxBaixo))
+  };
+}
+
+function aplicarLugarDoMini(raiz, doc){
+  const usar = !!lugarDoMini && doc === document && chamada && chamada.modo === 'mini';
+  if(!usar){
+    raiz.style.removeProperty('--mini-direita');
+    raiz.style.removeProperty('--mini-baixo');
+    return;
+  }
+  const r = raiz.getBoundingClientRect();
+  const l = lugarDentroDaTela(lugarDoMini, r.width || 340, r.height || 240);
+  raiz.style.setProperty('--mini-direita', `${l.direita}px`);
+  raiz.style.setProperty('--mini-baixo', `${l.baixo}px`);
+}
+
+function iniciarArrastoMini(e){
+  const raiz = e.target.closest && e.target.closest('#chamada');
+  if(!raiz || raiz.dataset.modo !== 'mini' || raiz.classList.contains('na-janela') || janelaFlutuante) return;
+  if(e.button > 0 || arrastoMini) return;
+  // Os botões e campos continuam respondendo ao clique; o alvo transparente do
+  // vídeo (que abre a chamada) é por onde mais se arrasta.
+  if(e.target.closest('button:not(.ch-alvo), select, input, a')) return;
+  const r = raiz.getBoundingClientRect();
+  arrastoMini = {raiz, pointerId: e.pointerId, x: e.clientX, y: e.clientY, r, ativo: false};
+  document.addEventListener('pointermove', moverArrastoMini);
+  document.addEventListener('pointerup', soltarArrastoMini);
+  document.addEventListener('pointercancel', soltarArrastoMini);
+}
+
+function moverArrastoMini(e){
+  const a = arrastoMini;
+  if(!a || e.pointerId !== a.pointerId) return;
+  let dx = e.clientX - a.x, dy = e.clientY - a.y;
+  if(!a.ativo){
+    if(Math.hypot(dx, dy) < 5) return;
+    a.ativo = true;
+    a.raiz.classList.remove('assentando');
+    a.raiz.classList.add('arrastando');
+    try{ a.raiz.setPointerCapture(a.pointerId); }catch(err){}
+  }
+  // O cartão não sai da tela no meio do arrasto.
+  dx = Math.min(Math.max(dx, MINI_MARGEM - a.r.left), window.innerWidth - MINI_MARGEM - a.r.right);
+  dy = Math.min(Math.max(dy, MINI_MARGEM - a.r.top), window.innerHeight - margemDeBaixoDoMini() - a.r.bottom);
+  a.dx = dx;
+  a.dy = dy;
+  a.raiz.style.transform = `translate(${dx}px, ${dy}px)`;
+}
+
+function soltarArrastoMini(e){
+  const a = arrastoMini;
+  if(!a || (e && e.pointerId !== a.pointerId)) return;
+  document.removeEventListener('pointermove', moverArrastoMini);
+  document.removeEventListener('pointerup', soltarArrastoMini);
+  document.removeEventListener('pointercancel', soltarArrastoMini);
+  arrastoMini = null;
+  if(!a.ativo) return;
+  ignorarCliqueMini = true;
+  setTimeout(()=>{ ignorarCliqueMini = false; }, 0);
+  const r = a.raiz.getBoundingClientRect();
+  lugarDoMini = lugarDentroDaTela({direita: window.innerWidth - r.right, baixo: window.innerHeight - r.bottom}, r.width, r.height);
+  try{ localStorage.setItem('chamadaMiniLugar', JSON.stringify(lugarDoMini)); }catch(err){}
+  // Troca o deslocamento do arrasto pelo lugar novo sem pular.
+  a.raiz.classList.remove('arrastando');
+  a.raiz.style.setProperty('--mini-direita', `${lugarDoMini.direita}px`);
+  a.raiz.style.setProperty('--mini-baixo', `${lugarDoMini.baixo}px`);
+  a.raiz.style.transform = '';
+}
+
+document.addEventListener('pointerdown', iniciarArrastoMini);
+document.addEventListener('click', (e)=>{
+  if(ignorarCliqueMini && e.target.closest && e.target.closest('#chamada')){
+    e.stopPropagation();
+    e.preventDefault();
+  }
+}, true);
+window.addEventListener('resize', ()=>{
+  const raiz = document.getElementById('chamada');
+  if(raiz && raiz.dataset.modo === 'mini') aplicarLugarDoMini(raiz, document);
+});
+
 function chamadaExpandir(){
   if(janelaFlutuante){ chamadaVoltarParaAba(); return; }
   const c = chamada;
@@ -11170,7 +15303,7 @@ function chamadaExpandir(){
     c.modo = 'expandida';
     desenharChamada();
   }).then(()=>{
-    const b = document.getElementById('ch-btn-minimizar');
+    const b = document.getElementById('ch-btn-minimizar') || document.getElementById('ch-btn-flutuar');
     if(b) b.focus();
   });
 }
@@ -11182,14 +15315,20 @@ document.addEventListener('keydown', (e)=>{
   // é para minimizar a chamada.
   if(chamada.pedindoTela || Date.now() < (chamada.telaPedidaAte || 0)) return;
   if(chamada.painelTela){ fecharEscolhaTela(); return; }
-  if(chamada.painelDisp || chamada.volumeAberto){
+  if(chamada.painelSalas){
+    chamada.painelSalas = false;
+    desenharChamada();
+    const b = docChamada().getElementById('ch-btn-salas');
+    if(b) b.focus();
+  }else if(chamada.painelDisp || chamada.volumeAberto){
     const voltar = chamada.volumeAberto ? document.getElementById(`ch-vol-btn-${idVolume(chamada.volumeAberto)}`) : null;
     chamada.painelDisp = false;
     chamada.volumeAberto = null;
     desenharChamada();
     const b = voltar && document.getElementById(voltar.id);
     if(b) b.focus();
-  }else if(chamada.modo === 'expandida') chamadaMinimizar();
+  }else if(chamada.chatAberto && chatDaChamadaVisivel()) chamadaAlternarChat();
+  else if(chamada.modo === 'expandida') chamadaMinimizar();
 });
 
 // Com a escolha da tela aberta, o Tab fica dentro dela, como nos modais.
@@ -11233,7 +15372,11 @@ async function abrirJanelaFlutuante(origem){
   if(!c || janelaFlutuante || !janelaFlutuanteSuportada()) return false;
   let win;
   try{
-    win = await window.documentPictureInPicture.requestWindow({width: 380, height: 270});
+    // A largura do cartão na página (340px). O Chrome desenha a barra dele
+    // por cima disto, então a altura pedida já desconta essa barra, para a
+    // janela inteira ficar do tamanho do cartão. Se a pessoa redimensionar, o
+    // Chrome guarda o tamanho dela para a próxima vez.
+    win = await window.documentPictureInPicture.requestWindow({width: 340, height: 216});
   }catch(e){
     if(!origem) showToast('O navegador não abriu a janela flutuante.', 'erro');
     return false;
@@ -11254,6 +15397,7 @@ function adotarJanelaFlutuante(win, origem){
   janelaFlutuante = {win, origem: origem || 'botao', auto: origem === 'auto', modoAntes: origem === 'minimizar' ? 'mini' : c.modo, voltarExpandida: false};
   c.modo = 'mini';
   c.painelDisp = false;
+  c.painelSalas = false;
   c.painelTela = false;
   c.volumeAberto = null;
   janelaFlutuante.raiz = raiz;
@@ -11275,9 +15419,14 @@ function adotarJanelaFlutuante(win, origem){
 // A janela flutuante nasce em branco: leva os estilos e o tema do app.
 function prepararJanelaFlutuante(win){
   const d = win.document;
-  // Fundo escuro já no primeiro quadro: a janela abre branca.
-  d.documentElement.style.background = '#10151b';
-  d.body.style.cssText = 'margin:0;overflow:hidden;background:#10151b';
+  // Fundo do tema já no primeiro quadro: a janela abre branca e, sem isto,
+  // piscava até as folhas de estilo chegarem.
+  let fundo = '';
+  try{ fundo = getComputedStyle(document.documentElement).getPropertyValue('--bg-base').trim(); }catch(e){}
+  fundo = fundo || '#10151b';
+  d.documentElement.style.background = fundo;
+  d.body.style.cssText = `margin:0;overflow:hidden;background:${fundo}`;
+  ligarTeclasPtt(win);
   ouvirModalidadeChamada(d);
   for(const folha of document.querySelectorAll('link[rel="stylesheet"], style')){
     let copia;
@@ -11301,13 +15450,19 @@ function prepararJanelaFlutuante(win){
     }
     d.head.appendChild(copia);
   }
+  copiarTemaParaJanela(d);
+  d.documentElement.lang = document.documentElement.lang || 'pt-BR';
+  d.title = `Chamada · ${nomeDaChamada(chamada.pid, chamada.sala)}`;
+}
+
+// As cores do tema ficam no style do <html> (applyTheme) e o Vidro e o
+// Grafite são classes do <body>: tudo isso vai junto para a flutuante.
+function copiarTemaParaJanela(d){
   d.documentElement.className = document.documentElement.className;
+  d.documentElement.style.cssText = document.documentElement.style.cssText;
   const tema = document.documentElement.getAttribute('data-theme');
   if(tema !== null) d.documentElement.setAttribute('data-theme', tema);
-  d.documentElement.lang = document.documentElement.lang || 'pt-BR';
   d.body.className = `${document.body.className} corpo-flutuante`;
-  const p = projetoDaChamada(chamada.pid);
-  d.title = `Chamada · ${p ? p.name : 'Projeto'}`;
 }
 
 // Os onclick do HTML da chamada rodam no escopo global da janela onde o
@@ -11373,15 +15528,19 @@ function chamadaTrazerParaPagina(){
 }
 
 // Enquanto a chamada está na flutuante, a página mostra no canto, no lugar da
-// janela minimizada, que ela está lá, com o relógio e o caminho de volta.
+// janela minimizada, só o caminho de volta. Nome e relógio já estão na
+// própria flutuante, que fica por cima de tudo; aqui eles vão só para o
+// leitor de tela.
 function desenharAvisoFlutuante(){
   let el = document.getElementById('chamada-na-flutuante');
   if(!janelaFlutuante || !chamada){ if(el) el.remove(); return; }
   const p = projetoDaChamada(chamada.pid);
+  const nome = p ? nomeDaChamada(chamada.pid, chamada.sala) : 'Chamada';
+  const texto = `${nome}, na janela flutuante`;
   const html = `
     <span class="ch-ponto" aria-hidden="true"></span>
-    <span class="ch-na-flutuante-texto"><strong>${esc(p ? p.name : 'Chamada')}</strong><span>Na janela flutuante · <span class="ch-tempo"></span></span></span>
-    <button type="button" class="ch-na-flutuante-btn" id="ch-btn-trazer" onclick="chamadaTrazerParaPagina()">Trazer para cá</button>`;
+    <span class="sr-only ch-na-flutuante-texto">${esc(texto)}</span>
+    <button type="button" class="ch-na-flutuante-btn" id="ch-btn-trazer" onclick="chamadaTrazerParaPagina()" aria-label="Trazer a chamada para cá">Trazer para cá</button>`;
   if(!el){
     el = document.createElement('div');
     el.id = 'chamada-na-flutuante';
@@ -11390,6 +15549,12 @@ function desenharAvisoFlutuante(){
     document.body.appendChild(el);
     el.innerHTML = html;
   }else if(!el.querySelector('#ch-btn-trazer')) el.innerHTML = html;
+  else{
+    // Trocar de sala muda o nome; o botão fica, para não perder o foco.
+    const leitor = el.querySelector('.ch-na-flutuante-texto');
+    if(leitor && leitor.textContent !== texto) leitor.textContent = texto;
+  }
+  try{ janelaFlutuante.win.document.title = `Chamada · ${nome}`; }catch(e){}
 }
 
 function chamadaVoltarParaAba(){
@@ -11402,7 +15567,9 @@ function chamadaVoltarParaAba(){
 
 // Troca de aba com a chamada aberta: o navegador oferece abrir a flutuante
 // sozinho (Chrome 134+, e a pessoa pode desligar). Ao voltar para a aba, a
-// que abriu sozinha fecha.
+// flutuante fecha, a que abriu sozinha e a que a pessoa abriu pelo botão:
+// dentro do samyest a chamada fica na página (o cartão no canto, ou aberta
+// se estava aberta), e fora dele fica na flutuante.
 function ligarFlutuanteAutomatico(){
   if(!janelaFlutuanteSuportada() || !('mediaSession' in navigator)) return;
   try{ navigator.mediaSession.setActionHandler('enterpictureinpicture', ()=>abrirJanelaFlutuante('auto')); }catch(e){}
@@ -11415,7 +15582,7 @@ function desligarFlutuanteAutomatico(){
 
 document.addEventListener('visibilitychange', ()=>{
   if(document.visibilityState !== 'visible' || !janelaFlutuante) return;
-  if(janelaFlutuante.auto){ try{ janelaFlutuante.win.close(); }catch(e){} }
+  try{ janelaFlutuante.win.close(); }catch(e){}
   conferirJanelaFlutuante();
 });
 window.addEventListener('focus', ()=>conferirJanelaFlutuante());
@@ -11564,13 +15731,17 @@ function ladrilhoChamadaHtml(l, opts){
   const tela = l.tipo === 'tela';
   const rotulo = tela ? (eu ? 'Sua tela' : `Tela de ${nome}`) : (eu ? `${nome} (você)` : nome);
   const estado = tela ? '' : estadoDoLadrilho(l.uid);
-  const destacado = c.destaque === l.chave;
+  const destacado = (c.destaqueAtual || null) === l.chave;
   // Volume de cada um, só para mim: a voz no ladrilho da pessoa e o som da
   // transmissão no ladrilho da tela, quando ela vem com som.
   const chaveVol = eu || o.mini ? null : tela ? (l.p.telaSom ? `${l.uid}:tela` : null) : l.uid;
   const aVol = chaveVol ? ajusteDeVolume(chaveVol) : null;
   const silenciado = chaveVol && aVol.mudo ? `<span class="ch-rotulo-icone" title="Silenciado para você">${iconeChamada('volumeOff', 14)}</span>` : '';
-  const icones = (!tela ? `${l.p.ensurdecido ? `<span class="ch-rotulo-icone" title="Ensurdecido">${iconeChamada('foneOff', 14)}</span>` : (!l.p.mic ? `<span class="ch-rotulo-icone" title="Microfone fechado">${iconeChamada('micOff', 14)}</span>` : '')}` : '') + silenciado;
+  // Silenciado por um moderador (ou sem poder falar na sala de silêncio):
+  // aparece assim mesmo que o app da pessoa diga que o microfone está aberto.
+  const semVoz = !tela && !podeFalarNaSala(c.pid, c.sala, l.uid);
+  const icones = (!tela ? `${semVoz ? `<span class="ch-rotulo-icone moderado" title="${silenciadoPeloModerador(c.pid, l.uid) ? 'Silenciado por um moderador' : 'Sala de silêncio'}">${iconeChamada('micOff', 14)}</span>`
+    : l.p.ensurdecido ? `<span class="ch-rotulo-icone" title="Ensurdecido">${iconeChamada('foneOff', 14)}</span>` : (!l.p.mic ? `<span class="ch-rotulo-icone" title="Microfone fechado">${iconeChamada('micOff', 14)}</span>` : '')}` : '') + silenciado;
   const volAberto = !!chaveVol && c.volumeAberto === chaveVol;
   const rotuloVol = tela ? 'Som da tela' : 'Volume';
   const volume = chaveVol ? `
@@ -11598,16 +15769,21 @@ function ladrilhoChamadaHtml(l, opts){
           <span>Só para você</span>
           <button type="button" class="ch-volume-redefinir" id="ch-vol-redefinir-${id}" onclick="chamadaRedefinirVolume('${chaveVol}')"${pct === 100 ? ' hidden' : ''}>Voltar a 100%</button>
         </div>
+        ${tela ? '' : moderacaoNaChamadaHtml(c, l.uid, nome)}
       </div>`;
   }
   // O ladrilho inteiro é um botão (transparente, por baixo do nome e das
   // ações) que põe ou tira do destaque.
+  // o.voz: a sala só de voz em fotos grandes (layoutSoVoz), sem vídeo e sem
+  // destaque; a pessoa é a foto com o nome embaixo, e microfone fechado,
+  // ensurdecido e silenciado viram um selo no canto da foto, para o nome
+  // ficar centrado.
   return `
-    <div class="ch-ladrilho ${tela ? 'tela' : ''} ${comVideo ? 'com-video' : ''} ${destacado ? 'destacado' : ''}" data-chave="${l.chave}" ${tela ? '' : `data-fala="${l.uid}"`}>
-      <div class="ch-ladrilho-avatar">${tela ? iconeChamada('tela', 40) : avatarChip(perfilNaChamada(c.pid, l.uid), nome[0])}</div>
+    <div class="ch-ladrilho ${o.voz ? 'voz' : ''} ${tela ? 'tela' : ''} ${comVideo ? 'com-video' : ''} ${destacado ? 'destacado' : ''} ${eu ? 'eu' : ''}" data-chave="${l.chave}" ${tela ? '' : `data-fala="${l.uid}"`}>
+      <div class="ch-ladrilho-avatar">${tela ? iconeChamada('tela', 40) : avatarChip(perfilNaChamada(c.pid, l.uid), nome[0])}${o.voz && icones ? `<span class="ch-voz-selos">${icones}</span>` : ''}</div>
       <div class="ch-ladrilho-video" data-slot="${l.chave}"></div>
-      ${o.mini ? '' : `<button type="button" class="ch-alvo" id="ch-destacar-${l.chave.replace(':', '-')}" onclick="chamadaDestacar('${l.chave}')" aria-pressed="${destacado}" aria-label="${destacado ? 'Tirar do destaque' : 'Pôr em destaque'}: ${esc(rotulo)}"></button>`}
-      ${o.semRotulo ? '' : `<div class="ch-rotulo">${icones}<span class="ch-rotulo-nome">${esc(rotulo)}</span></div>`}
+      ${o.mini || o.voz || o.semDestaque ? '' : `<button type="button" class="ch-alvo" id="ch-destacar-${l.chave.replace(':', '-')}" onclick="chamadaDestacar('${l.chave}')" aria-pressed="${destacado}" aria-label="${destacado ? 'Tirar do destaque' : 'Pôr em destaque'}: ${esc(rotulo)}"></button>`}
+      ${o.semRotulo ? '' : `<div class="ch-rotulo">${o.voz ? '' : icones}<span class="ch-rotulo-nome">${tela ? esc(rotulo) : `${nomePessoaHtml(perfilNaChamada(c.pid, l.uid), nome)}${eu ? ' (você)' : ''}`}</span></div>`}
       ${estado ? `<div class="ch-estado">${esc(estado)}</div>` : ''}
       ${o.mini ? '' : `<div class="ch-ladrilho-acoes">
         ${volume}
@@ -11615,6 +15791,24 @@ function ladrilhoChamadaHtml(l, opts){
       </div>`}
       ${painelVolume}
     </div>`;
+}
+
+// Moderação no quadro da pessoa, junto do volume: vale para todos, e só
+// aparece com a permissão do cargo (SEC-087).
+function moderacaoNaChamadaHtml(c, uid, nome){
+  if(uid === session.user.id || !podeModerar(c.pid, uid)) return '';
+  const partes = [];
+  const sufixo = uid.slice(0, 8);
+  if(podeModerar(c.pid, uid, 'silenciar')){
+    const sil = silenciadoPeloModerador(c.pid, uid);
+    partes.push(`<button type="button" class="ch-moderar-btn ${sil ? 'ativo' : ''}" id="ch-mod-sil-${sufixo}" onclick="moderarVoz('${c.pid}','${uid}','${sil ? 'liberar' : 'silenciar'}')">${iconeChamada(sil ? 'mic' : 'micOff', 15)}<span>${sil ? 'Liberar o microfone' : 'Silenciar nas salas'}</span></button>`);
+  }
+  if(podeModerar(c.pid, uid, 'mover')){
+    const outras = salasDoProjeto(c.pid).filter(s=>s.id !== c.sala && CHAMADA_UUID.test(s.id) && pessoaVeCanal(c.pid, s, uid));
+    if(outras.length) partes.push(`<select class="ch-moderar-mover" id="ch-mod-mover-${sufixo}" aria-label="${esc(`Mover ${nome} para outra sala`)}" onchange="if(this.value)moderarVoz('${c.pid}','${uid}','mover',this.value)"><option value="">Mover para…</option>${outras.map(s=>`<option value="${s.id}">${esc(s.nome)}</option>`).join('')}</select>`);
+    partes.push(`<button type="button" class="ch-moderar-btn perigo" id="ch-mod-sair-${sufixo}" onclick="moderarVoz('${c.pid}','${uid}','desconectar')">${iconeChamada('sair', 15)}<span>Desconectar</span></button>`);
+  }
+  return `<div class="ch-moderar" role="group" aria-label="${esc(`Moderar ${nome}, para todos`)}"><span class="ch-moderar-titulo">Para todos</span>${partes.join('')}</div>`;
 }
 
 // Troca de estado dos botões (microfone, fone, câmera, tela, dispositivos). A
@@ -11625,7 +15819,7 @@ function ladrilhoChamadaHtml(l, opts){
 // girando e um anel se espalha uma vez. Um redesenho no meio continua a
 // animação de onde ela estava (--ch-atraso negativo), em vez de recomeçar.
 const CHAMADA_TROCA_MS = 520;
-const COR_DO_ESTADO = {'': 'var(--ch-botao)', desligado: 'var(--ch-desligado)', ativo: 'var(--ch-texto)'};
+const COR_DO_ESTADO = {'': 'var(--ch-botao)', desligado: 'var(--ch-desligado)', ativo: 'var(--ch-ativo)'};
 const estadosDosBotoes = {};
 
 function botaoChamada(id, acao, icone, rotulo, classe, pressionado){
@@ -11641,41 +15835,85 @@ function botaoChamada(id, acao, icone, rotulo, classe, pressionado){
   return `<button type="button" id="${id}" class="ch-botao ${cl}${trocando ? ' trocou' : ''}"${estilo} onclick="${acao}" aria-label="${rotulo}" title="${rotulo}"${pressionado === undefined ? '' : ` aria-pressed="${pressionado}"`}>${iconeChamada(icone)}</button>`;
 }
 
+// Segurar o botão: soltar o dedo (ou o mouse) em qualquer lugar solta a voz.
+// O fim é ouvido no documento, porque a chamada pode ser redesenhada (e o
+// botão trocado) enquanto a pessoa segura.
+function pttBotaoDesce(e){
+  e.preventDefault();
+  const doc = e.currentTarget.ownerDocument;
+  const fim = (ev)=>{
+    if(ev.pointerId !== e.pointerId) return;
+    doc.removeEventListener('pointerup', fim, true);
+    doc.removeEventListener('pointercancel', fim, true);
+    pttSoltar();
+  };
+  doc.addEventListener('pointerup', fim, true);
+  doc.addEventListener('pointercancel', fim, true);
+  pttApertar();
+}
+
 function controlesChamadaHtml(mini){
   const c = chamada;
   const micAberto = c.mic && !!c.local.voz;
+  // Silenciado por um moderador ou na sala de silêncio: o botão fica fechado
+  // e diz por quê (RFC 0005).
+  const travado = !micAberto && micTravadoNaSala(c.pid, c.sala);
+  const rotuloMic = travado ? (silenciadoPeloModerador(c.pid, session.user.id) ? 'Silenciado por um moderador' : 'Sala de silêncio: microfone fechado')
+    : micAberto ? 'Fechar o microfone' : 'Abrir o microfone';
+  const ptt = pttConfig();
+  // Aperte para falar: um botão de segurar, para o celular e para quem prefere
+  // o mouse. Solto, a voz para.
+  const segurar = ptt.ativo && micAberto
+    ? `<button type="button" id="${mini ? 'ch-btn-ptt-mini' : 'ch-btn-ptt'}" class="ch-botao ch-ptt${pttApertado ? ' apertado' : ''}" aria-pressed="${pttApertado}" aria-label="Segure para falar (ou a tecla ${esc(ptt.nome)})" title="Segure para falar (ou a tecla ${esc(ptt.nome)})" onpointerdown="pttBotaoDesce(event)" onkeydown="if((event.key===' '||event.key==='Enter')&&!event.repeat){event.preventDefault();pttApertar();}" onkeyup="if(event.key===' '||event.key==='Enter')pttSoltar()" oncontextmenu="return false">${iconeChamada('mic')}<span class="ch-ptt-texto">Falar</span></button>`
+    : '';
   const partes = [
-    botaoChamada(mini ? 'ch-btn-mic-mini' : 'ch-btn-mic', 'chamadaAlternarMic()', micAberto ? 'mic' : 'micOff', micAberto ? 'Fechar o microfone' : 'Abrir o microfone', micAberto ? '' : 'desligado', !micAberto),
+    botaoChamada(mini ? 'ch-btn-mic-mini' : 'ch-btn-mic', 'chamadaAlternarMic()', micAberto ? 'mic' : 'micOff', rotuloMic, micAberto ? '' : (travado ? 'desligado travado' : 'desligado'), !micAberto),
     botaoChamada(mini ? 'ch-btn-fone-mini' : 'ch-btn-fone', 'chamadaAlternarEnsurdecer()', c.ensurdecido ? 'foneOff' : 'fone', c.ensurdecido ? 'Voltar a ouvir' : 'Ensurdecer', c.ensurdecido ? 'desligado' : '', c.ensurdecido)
   ];
+  if(segurar) partes.unshift(segurar);
+  // Na chamada aberta, três grupos separados por um fio: o que eu falo e
+  // ouço, o que eu mostro, e sair.
+  const divisor = '<span class="ch-divisor" aria-hidden="true"></span>';
   if(!mini){
+    partes.push(divisor);
     partes.push(botaoChamada('ch-btn-cam', 'chamadaAlternarCamera()', c.camera ? 'cam' : 'camOff', c.camera ? 'Desligar a câmera' : 'Ligar a câmera', c.camera ? '' : 'desligado', !c.camera));
     if(telaSuportada()) partes.push(botaoChamada('ch-btn-tela', 'chamadaAlternarTela()', 'tela', c.tela ? 'Parar de transmitir a tela' : 'Transmitir a tela', c.tela ? 'ativo' : '', c.tela));
     partes.push(botaoChamada('ch-btn-disp', 'chamadaAlternarDispositivos()', 'ajustes', 'Microfone, câmera e alto-falante', c.painelDisp ? 'ativo' : '', c.painelDisp));
-  }else if(janelaFlutuante){
-    // Na janela flutuante, a câmera também, e a volta para a aba no lugar de
-    // abrir a chamada.
-    partes.push(botaoChamada('ch-btn-cam-mini', 'chamadaAlternarCamera()', c.camera ? 'cam' : 'camOff', c.camera ? 'Desligar a câmera' : 'Ligar a câmera', c.camera ? '' : 'desligado', !c.camera));
-    partes.push(botaoChamada('ch-btn-voltar-aba', 'chamadaVoltarParaAba()', 'expandir', 'Voltar para a aba da chamada', ''));
+    partes.push(divisor);
   }else{
-    if(janelaFlutuanteSuportada()) partes.push(botaoChamada('ch-btn-flutuar-mini', 'abrirJanelaFlutuante()', 'flutuar', 'Janela flutuante, por cima dos outros programas', ''));
-    partes.push(botaoChamada('ch-btn-expandir', 'chamadaExpandir()', 'expandir', 'Abrir a chamada', ''));
+    // Minimizada, a câmera fica à mão, no lugar do botão da janela flutuante
+    // (que foi para o topo da chamada aberta). Na flutuante não há "abrir": a
+    // volta para a aba já está no ⇱ que o Chrome põe na barra da janela, e o
+    // clique no vídeo faz o mesmo.
+    partes.push(botaoChamada('ch-btn-cam-mini', 'chamadaAlternarCamera()', c.camera ? 'cam' : 'camOff', c.camera ? 'Desligar a câmera' : 'Ligar a câmera', c.camera ? '' : 'desligado', !c.camera));
+    if(!janelaFlutuante) partes.push(botaoChamada('ch-btn-expandir', 'chamadaExpandir()', 'expandir', 'Abrir a chamada', ''));
   }
   partes.push(`<button type="button" id="${mini ? 'ch-btn-sair-mini' : 'ch-btn-sair'}" class="ch-sair" onclick="chamadaSair()" aria-label="Sair da chamada" title="Sair da chamada">${iconeChamada('sair')}${mini ? '' : '<span>Sair</span>'}</button>`);
   return partes.join('');
 }
 
 // Celular em pé: uma coluna até 2 ladrilhos e no máximo 2 colunas depois.
+// Uma pessoa só no mini: o destaque escolhido, senão uma tela transmitida,
+// senão quem falou por último (a câmera dela, ou a foto se estiver sem), e
+// antes de alguém falar, a primeira câmera ligada.
 function videosDoMini(){
   const c = chamada;
   const eu = session.user.id;
   const ladrilhos = ladrilhosChamada();
-  const outros = [];
-  const pegar = (k)=>{ if(k && !outros.includes(k) && !k.startsWith(`${eu}:`) && faixaDeVideoChamada(k)) outros.push(k); };
-  pegar(c.destaque);
-  ladrilhos.filter(l=>l.tipo === 'tela').forEach(l=>pegar(l.chave));
-  ladrilhos.filter(l=>l.tipo === 'cam').forEach(l=>pegar(l.chave));
-  return {outros: outros.slice(0, 4), minha: faixaDeVideoChamada(`${eu}:cam`) ? `${eu}:cam` : null};
+  const minha = faixaDeVideoChamada(`${eu}:cam`) ? `${eu}:cam` : null;
+  const existe = (k)=>!!k && !k.startsWith(`${eu}:`) && ladrilhos.some(l=>l.chave === k);
+  let principal = null;
+  if(existe(c.destaque) && faixaDeVideoChamada(c.destaque)) principal = c.destaque;
+  if(!principal){
+    const tela = ladrilhos.find(l=>l.tipo === 'tela' && existe(l.chave) && faixaDeVideoChamada(l.chave));
+    if(tela) principal = tela.chave;
+  }
+  if(!principal && c.falanteMini && existe(`${c.falanteMini}:cam`)) principal = `${c.falanteMini}:cam`;
+  if(!principal){
+    const cam = ladrilhos.find(l=>l.tipo === 'cam' && existe(l.chave) && faixaDeVideoChamada(l.chave));
+    if(cam) principal = cam.chave;
+  }
+  return {outros: principal ? [principal] : [], minha};
 }
 
 function colunasDaGrade(n){
@@ -11687,15 +15925,63 @@ function colunasDaGrade(n){
   return 5;
 }
 
+// Sala só de voz (ninguém com câmera nem tela): 'fotos' mostra cada pessoa
+// como a foto grande com o nome embaixo, como numa sala de voz; 'quadros'
+// mantém a grade de quadros 16:9 da chamada com vídeo.
+let layoutSoVoz = 'fotos';
+
+// O que fica atrás da chamada aberta fica inerte, para o Tab e o leitor de
+// tela não andarem pelo que não se vê. No computador a barra lateral continua
+// à mostra e usável, e só o conteúdo (#main) fica inerte; no celular a
+// chamada cobre tudo, e o #app inteiro fica. Os modais ficam fora do #app e
+// continuam usáveis por cima da chamada.
+const telaDeCelular = window.matchMedia ? window.matchMedia('(max-width:900px)') : null;
+
+function travarAppAtrasDaChamada(){
+  const app = document.getElementById('app');
+  const main = document.getElementById('main');
+  if(!app || !main) return;
+  const aberta = !!chamada && chamada.modo === 'expandida' && !janelaFlutuante;
+  const celular = !!(telaDeCelular && telaDeCelular.matches);
+  const appInerte = aberta && celular;
+  const mainInerte = aberta && !celular;
+  if(app.inert !== appInerte) app.inert = appInerte;
+  if(main.inert !== mainInerte) main.inert = mainInerte;
+}
+if(telaDeCelular && telaDeCelular.addEventListener) telaDeCelular.addEventListener('change', ()=>travarAppAtrasDaChamada());
+
+// Com a chamada aberta e a barra lateral à mostra, ir para outra tela pela
+// barra (outra visão, projeto ou meta) minimiza a chamada no canto, para a
+// pessoa ver o que abriu, como no Discord. O que não muda de tela (Nova meta,
+// Configurações, a frase do dia) abre por cima e deixa a chamada como está.
+function lugarNoApp(){
+  return [state.view, state.currentProjectId || '', state.metas && state.metas.atual || ''].join('|');
+}
+
+// Clicar no lugar em que já se está (o projeto da chamada, por exemplo) também
+// minimiza: a pessoa quer ver a tela que ficou atrás da chamada, na aba e no
+// canal em que ela estava. Antes esse clique não fazia nada (RFC 0005, Q16).
+document.addEventListener('click', (e)=>{
+  const c = chamada;
+  if(!c || c.modo !== 'expandida' || janelaFlutuante) return;
+  if(!e.target.closest || !e.target.closest('#app aside')) return;
+  const antes = lugarNoApp();
+  const navegou = !!e.target.closest('.sidebar-project-item, .nav-item');
+  setTimeout(()=>{
+    if(chamada === c && c.modo === 'expandida' && (navegou || lugarNoApp() !== antes)) minimizarNaPagina(c);
+  }, 0);
+}, true);
+
 function desenharChamada(){
   const c = chamada;
   // No meio da troca de janela (página ↔ flutuante), a raiz ainda não chegou
   // ao documento de destino; desenhar agora criaria uma segunda chamada lá.
   if(c && chamadaMudandoDeJanela) return;
   desenharAvisoFlutuante();
+  travarAppAtrasDaChamada();
   const doc = docChamada();
   let raiz = doc.getElementById('chamada');
-  if(!c){ if(raiz) raiz.remove(); return; }
+  if(!c){ painelChatEl = null; if(raiz) raiz.remove(); return; }
   if(!raiz){
     raiz = doc.createElement('section');
     raiz.id = 'chamada';
@@ -11706,8 +15992,13 @@ function desenharChamada(){
   raiz.classList.toggle('via-ponteiro', chamadaViaPonteiro);
   if(janelaFlutuante && doc !== document) janelaFlutuante.raiz = raiz;
   const p = projetoDaChamada(c.pid);
-  const nomeProjeto = p ? p.name : 'Projeto';
+  // Com várias salas, o nome da sala vem na frente do projeto.
+  const nomeProjeto = p ? nomeDaChamada(c.pid, c.sala) : 'Projeto';
+  // No cartão pequeno não cabe "Sala 1 · Projeto": com várias salas vai só a
+  // sala (o nome inteiro fica no title), com uma só vai o projeto.
+  const nomeCurto = p && salasDoProjeto(c.pid).length > 1 ? nomeDaSala(c.pid, c.sala) : (p ? p.name : 'Projeto');
   raiz.dataset.modo = c.modo;
+  aplicarLugarDoMini(raiz, doc);
   raiz.setAttribute('aria-label', `Chamada em ${nomeProjeto}`);
   const foco = doc.activeElement && raiz.contains(doc.activeElement) ? doc.activeElement.id : null;
   const ladrilhos = ladrilhosChamada();
@@ -11715,16 +16006,14 @@ function desenharChamada(){
   let html;
 
   if(c.modo === 'mini'){
-    // Minimizada, a câmera de quem estiver com ela ligada continua aparecendo:
-    // os vídeos dos outros em grade (até 4, o destaque e as telas primeiro) e
-    // a própria câmera num quadro no canto, ou ocupando tudo se for o único
-    // vídeo. Sem vídeo nenhum, as fotos de todos.
+    // Minimizada, uma pessoa só ocupa o quadro (videosDoMini): quem fala, a
+    // tela ou o destaque. A própria câmera só aparece quando não há mais
+    // ninguém para mostrar. Sem ninguém nem vídeo, as fotos de todos.
     const {outros, minha} = videosDoMini();
     const porChave = (k)=>ladrilhos.find(l=>l.chave === k);
     let palco;
     if(outros.length){
-      palco = `<div class="ch-mini-grade n-${outros.length}">${outros.map(k=>ladrilhoChamadaHtml(porChave(k), {mini: true})).join('')}</div>`
-        + (minha ? `<div class="ch-mini-eu">${ladrilhoChamadaHtml(porChave(minha), {mini: true, semRotulo: true})}</div>` : '');
+      palco = `<div class="ch-mini-grade n-${outros.length}">${outros.map(k=>ladrilhoChamadaHtml(porChave(k), {mini: true})).join('')}</div>`;
     }else if(minha){
       palco = ladrilhoChamadaHtml(porChave(minha), {mini: true});
     }else{
@@ -11735,14 +16024,31 @@ function desenharChamada(){
     html = `
       <div class="ch-mini-palco">${palco}<button type="button" class="ch-alvo" tabindex="-1" aria-hidden="true" onclick="chamadaExpandir()"></button></div>
       <div class="ch-mini-barra">
-        <div class="ch-mini-info"><span class="ch-ponto" aria-hidden="true"></span><span class="ch-mini-nome">${esc(nomeProjeto)}</span><span class="ch-tempo"></span></div>
+        <div class="ch-mini-info"><span class="ch-ponto" aria-hidden="true"></span><span class="ch-mini-nome" title="${esc(nomeProjeto)}">${esc(nomeCurto)}</span><span class="ch-tempo"></span></div>
         <div class="ch-mini-controles">${controlesChamadaHtml(true)}</div>
       </div>
       <div class="sr-only" aria-live="polite" id="ch-anuncio"></div>`;
   }else{
-    const destaque = c.destaque && ladrilhos.find(l=>l.chave === c.destaque);
+    // Ninguém com câmera nem tela: a sala é só de voz, e as pessoas aparecem
+    // como fotos grandes (ou nos quadros de sempre, conforme layoutSoVoz).
+    const soVoz = !ladrilhos.some(l=>l.tipo === 'tela' || l.p.camera);
+    const emFotos = soVoz && layoutSoVoz === 'fotos';
+    // Com um quadro só não há o que destacar: o clique esticava a câmera para
+    // a largura do palco e parecia zoom.
+    const podeDestacar = ladrilhos.length > 1;
+    const destaque = !emFotos ? destaqueDaChamada(c, ladrilhos) : null;
+    c.destaqueAtual = destaque ? destaque.chave : null;
     let palco;
-    if(destaque){
+    if(emFotos){
+      const n = ladrilhos.length;
+      const tam = n <= 2 ? 'g' : n <= 4 ? 'm' : n <= 6 ? 'p' : n <= 8 ? 'pp' : 'ppp';
+      // Fileiras equilibradas: 6 viram 3 + 3, e não 5 + 1.
+      const cols = n <= 4 ? n : n <= 6 ? 3 : n <= 8 ? 4 : 5;
+      palco = `
+        <div class="ch-palco so-voz">
+          <div class="ch-roda tam-${tam}" style="--cols:${cols};">${ladrilhos.map(l=>ladrilhoChamadaHtml(l, {voz: true})).join('')}</div>
+        </div>`;
+    }else if(destaque){
       const outros = ladrilhos.filter(l=>l.chave !== destaque.chave);
       palco = `
         <div class="ch-palco com-destaque">
@@ -11755,24 +16061,40 @@ function desenharChamada(){
       const linhas = Math.ceil(n / cols);
       palco = `
         <div class="ch-palco">
-          <div class="ch-grade" style="--cols:${cols};--linhas:${linhas};">${ladrilhos.map(l=>ladrilhoChamadaHtml(l)).join('')}</div>
+          <div class="ch-grade" style="--cols:${cols};--linhas:${linhas};">${ladrilhos.map(l=>ladrilhoChamadaHtml(l, {semDestaque: !podeDestacar})).join('')}</div>
         </div>`;
     }
+    // No alto, a sala em que estou; embaixo dela, o projeto, o tempo e quantos
+    // estão aqui. Com mais de uma sala, o botão Salas abre a lista para trocar.
+    const sala = canalDoProjeto(c.pid, c.sala);
+    const nomeSala = sala ? sala.nome : (p ? p.name : 'Chamada');
+    const salas = salasDoProjeto(c.pid);
+    const minimizar = 'Minimizar a chamada (Esc)';
     html = `
       <header class="ch-topo">
         <div class="ch-titulo">
-          <span class="ch-ponto" aria-hidden="true"></span>
-          <h2>${esc(nomeProjeto)}</h2>
-          <span class="ch-topo-meta"><span class="ch-tempo"></span> · ${pessoas} ${pessoas === 1 ? 'pessoa' : 'pessoas'}</span>
+          <span class="ch-titulo-icone" aria-hidden="true">${iconeChamada('volume', 18)}</span>
+          <div class="ch-titulo-texto">
+            <h2>${esc(nomeSala)}</h2>
+            <span class="ch-topo-meta">${sala && p ? `<span class="ch-topo-projeto">${esc(p.name)}</span><span aria-hidden="true"> · </span>` : ''}<span class="ch-tempo"></span><span aria-hidden="true"> · </span>${pessoas} ${pessoas === 1 ? 'pessoa' : 'pessoas'}</span>
+          </div>
         </div>
         <div class="ch-topo-acoes">
-          <button type="button" id="ch-btn-minimizar" class="ch-botao ch-botao-leve" onclick="chamadaMinimizar()" aria-label="${janelaFlutuanteSuportada() ? 'Minimizar para a janela flutuante (Esc)' : 'Minimizar a chamada (Esc)'}" title="${janelaFlutuanteSuportada() ? 'Minimizar para a janela flutuante (Esc)' : 'Minimizar (Esc)'}">${iconeChamada('minimizar', 18)}</button>
+          ${salas.length > 1 ? `<button type="button" id="ch-btn-salas" class="ch-salas-btn" onclick="chamadaAlternarSalas()" aria-expanded="${!!c.painelSalas}" aria-label="Salas de voz: trocar de sala">${iconeChamada('volume', 16)}<span>Salas</span><span class="ch-salas-seta">${iconeChamada('seta', 14)}</span></button>` : ''}
+          ${doc === document ? `<button type="button" id="ch-btn-chat" class="ch-salas-btn ch-chat-btn ${c.chatAberto ? 'ativo' : ''}" onclick="chamadaAlternarChat()" aria-expanded="${!!c.chatAberto}" aria-label="${!c.chatAberto && chatNaoLidas[c.pid] ? `Chat do projeto, ${chatNaoLidas[c.pid]} não lida${chatNaoLidas[c.pid] > 1 ? 's' : ''}` : 'Chat do projeto'}" title="Chat do projeto">${iconeChamada('chat', 16)}<span>Chat</span>${seloChatHtml(c)}</button>` : ''}
+          ${doc === document && janelaFlutuanteSuportada()
+            // Um botão só no topo: com janela flutuante, ela; o cartão no
+            // canto continua no Esc e no clique na barra lateral. Sem ela
+            // (celular, Firefox, Safari), o minimizar, que é a única saída.
+            ? `<button type="button" id="ch-btn-flutuar" class="ch-botao ch-botao-leve" onclick="abrirJanelaFlutuante()" aria-label="Janela flutuante, por cima dos outros programas (Esc minimiza no canto)" title="Janela flutuante, por cima dos outros programas (Esc minimiza no canto)">${iconeChamada('flutuar', 18)}</button>`
+            : `<button type="button" id="ch-btn-minimizar" class="ch-botao ch-botao-leve" onclick="chamadaMinimizar()" aria-label="${minimizar}" title="${minimizar}">${iconeChamada('minimizar', 18)}</button>`}
         </div>
+        ${c.painelSalas && salas.length > 1 ? painelSalasHtml(c) : ''}
       </header>
       ${palco}
       <div class="ch-rodape">
         ${c.painelDisp ? `<div class="ch-painel-disp" role="group" aria-label="Dispositivos">${seletoresDispositivo(c.dispositivos, 'chamadaTrocarDispositivo') || '<p>Nenhum dispositivo encontrado.</p>'}</div>` : ''}
-        <div class="ch-controles">${controlesChamadaHtml(false)}</div>
+        <div class="ch-controles" role="toolbar" aria-label="Controles da chamada">${controlesChamadaHtml(false)}</div>
       </div>
       ${c.painelTela && c.escolhaTela ? escolhaTelaHtml() : ''}
       <div class="sr-only" aria-live="polite" id="ch-anuncio"></div>`;
@@ -11780,7 +16102,26 @@ function desenharChamada(){
   const anuncio = doc.getElementById('ch-anuncio');
   const textoAnuncio = anuncio ? anuncio.textContent : '';
   if(doc !== document) exporFuncoesNaJanela(doc.defaultView, html);
+  // O chat da chamada é um elemento só, que sai junto com o innerHTML e volta
+  // logo depois: o texto e o cursor ficam; a rolagem é devolvida à mão.
+  const comChat = c.modo === 'expandida' && chatDaChamadaVisivel();
+  raiz.classList.toggle('com-chat', comChat);
+  // Onde cada ladrilho estava, para a saída e o deslize (só sem mudar de modo).
+  const semMovimento = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const animarLayout = !semMovimento && chamadaDesenho.modo === c.modo;
+  const antes = new Map();
+  if(animarLayout) raiz.querySelectorAll('.ch-ladrilho[data-chave]:not(.saindo)').forEach(el=>antes.set(el.dataset.chave, {el, r: el.getBoundingClientRect()}));
+  const raizAntes = raiz.getBoundingClientRect();
+  const listaChatAntes = painelChatEl && painelChatEl.querySelector('#ch-chat-lista');
+  const rolagemChatAntes = listaChatAntes && listaChatAntes.isConnected ? listaChatAntes.scrollTop : null;
   raiz.innerHTML = html;
+  if(comChat){
+    if(painelChatEl && painelChatEl.firstChild) raiz.appendChild(painelChatEl);
+    else montarPainelChat();
+    const listaChat = painelChatEl && painelChatEl.querySelector('#ch-chat-lista');
+    if(listaChat && rolagemChatAntes !== null) listaChat.scrollTop = rolagemChatAntes;
+  }
+  if(c.modo === 'expandida') ajustarGradeChamada(raiz);
   raiz.querySelectorAll('[data-slot]').forEach(slot=>{
     const v = videoDaChamada(slot.dataset.slot);
     if(v) slot.appendChild(v);
@@ -11806,8 +16147,10 @@ function desenharChamada(){
     }else chamadaEntradas.delete(k);
   });
   chamadaDesenho = {modo: c.modo, chaves};
+  if(animarLayout) animarLayoutChamada(raiz, raizAntes, antes, chaves, agora);
+  else chamadaSaindo = [];
   if(c.animarPainel){
-    raiz.querySelectorAll('.ch-painel-disp, .ch-volume, .ch-dialogo-fundo').forEach(el=>el.classList.add('abrindo'));
+    raiz.querySelectorAll('.ch-painel-disp, .ch-volume, .ch-dialogo-fundo, .ch-salas').forEach(el=>el.classList.add('abrindo'));
     c.animarPainel = false;
   }
   const novoAnuncio = doc.getElementById('ch-anuncio');
@@ -11818,6 +16161,42 @@ function desenharChamada(){
     const el = doc.getElementById(foco);
     if(el) el.focus();
   }
+}
+
+function animarLayoutChamada(raiz, raizAntes, antes, chaves, agora){
+  // Quem saiu neste desenho vira uma cópia que desaparece no lugar dele.
+  for(const [k, {el, r}] of antes){
+    if(chaves.has(k)) continue;
+    el.classList.remove('entrando');
+    el.classList.add('saindo');
+    el.removeAttribute('id');
+    el.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
+    el.setAttribute('aria-hidden', 'true');
+    el.inert = true;
+    Object.assign(el.style, {position: 'absolute', left: `${r.left - raizAntes.left}px`, top: `${r.top - raizAntes.top}px`,
+      width: `${r.width}px`, height: `${r.height}px`, margin: '0', zIndex: '-1', pointerEvents: 'none'});
+    chamadaSaindo.push({el, desde: agora});
+  }
+  // As cópias de antes voltam depois do innerHTML, continuando de onde estavam.
+  chamadaSaindo = chamadaSaindo.filter(s=>agora - s.desde < CHAMADA_SAIDA_MS);
+  for(const s of chamadaSaindo){
+    s.el.style.animationDelay = `-${Math.round(agora - s.desde)}ms`;
+    if(s.el.parentNode !== raiz) raiz.appendChild(s.el);
+    setTimeout(()=>{ s.el.remove(); }, Math.max(0, CHAMADA_SAIDA_MS - (agora - s.desde)) + 20);
+  }
+  // Os que ficaram deslizam da posição antiga para a nova.
+  raiz.querySelectorAll('.ch-ladrilho[data-chave]:not(.saindo)').forEach(el=>{
+    const a = antes.get(el.dataset.chave);
+    if(!a) return;
+    const r1 = el.getBoundingClientRect();
+    if(!r1.width || !r1.height) return;
+    // Só o centro anda: esticar o ladrilho deformaria a foto redonda e o
+    // texto no meio do caminho.
+    const dx = (a.r.left + a.r.width / 2) - (r1.left + r1.width / 2);
+    const dy = (a.r.top + a.r.height / 2) - (r1.top + r1.height / 2);
+    if(Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    el.animate([{transform: `translate(${dx}px, ${dy}px)`}, {transform: 'none'}], {duration: 360, easing: 'cubic-bezier(.2, .8, .2, 1)'});
+  });
 }
 
 function atualizarTempoChamada(){
@@ -11837,19 +16216,30 @@ function pararRelogioChamada(){
 
 /* --- no projeto: botão, faixa e aviso --- */
 
-function botaoIniciarChamadaHtml(p){
-  if(!chamadaSuportada() || projectPeople(p).length < 2) return '';
-  const reg = canaisChamada[p.id];
-  const ativa = (reg && reg.emChamada.length) || (chamada && chamada.pid === p.id);
-  return `<span id="chamada-botao-projeto">${ativa ? '' : `<button class="btn-secondary btn-com-icone" onclick="abrirPreviaChamada('${p.id}')">${iconeChamada('ligar', 14)}Iniciar chamada</button>`}</span>`;
-}
-
+// O "Iniciar chamada" do topo saiu (RFC 0006): entra-se pela sala, na aba
+// Canais, ou pela faixa quando alguém já está numa.
 function faixaChamadaHtml(p){
-  const reg = canaisChamada[p.id];
-  const na = reg ? reg.emChamada : [];
+  const na = emChamadaDoProjeto(p.id);
   const euDentro = chamada && chamada.pid === p.id;
   if(!na.length && !euDentro) return '<div id="chamada-faixa"></div>';
-  const pessoas = euDentro ? [{uid: session.user.id}, ...[...chamada.participantes.values()]] : na;
+  // O nome da sala só aparece quando o projeto tem mais de uma.
+  const varias = salasDoProjeto(p.id).length > 1;
+  const ocupadas = [...new Set(na.map(x=>x.sala).filter(s=>s && CANAL_ID.test(s)))];
+  let pessoas, titulo, acao;
+  if(euDentro){
+    pessoas = [{uid: session.user.id}, ...[...chamada.participantes.values()]];
+    titulo = varias ? `Você está em ${nomeDaSala(p.id, chamada.sala)}` : 'Você está na chamada';
+    acao = `<button class="btn-secondary" onclick="chamadaExpandir()">Abrir a chamada</button>`;
+  }else if(ocupadas.length > 1){
+    pessoas = na;
+    titulo = `Chamadas em ${listaDeNomes(ocupadas.map(s=>nomeDaSala(p.id, s)))}`;
+    acao = state.projectTasksView === 'chat' ? '' : `<button class="btn-primary" onclick="setProjectTasksView('chat')">Ver as salas</button>`;
+  }else{
+    const sala = ocupadas[0] || '';
+    pessoas = na;
+    titulo = varias && sala ? `Chamada em ${nomeDaSala(p.id, sala)}` : 'Chamada em andamento';
+    acao = `<button class="btn-primary btn-com-icone" onclick="abrirPreviaChamada('${p.id}','${sala}')">${iconeChamada('ligar', 14)}Entrar</button>`;
+  }
   const nomes = pessoas.map(x=>x.uid === session.user.id ? 'você' : nomeNaChamada(p.id, x.uid));
   const avatares = pessoas.slice(0, 4).map(x=>`<span data-fala="${x.uid}">${avatarChip(perfilNaChamada(p.id, x.uid), nomeNaChamada(p.id, x.uid)[0])}</span>`).join('')
     + (pessoas.length > 4 ? `<span class="ch-faixa-mais" aria-hidden="true">+${pessoas.length - 4}</span>` : '');
@@ -11857,10 +16247,8 @@ function faixaChamadaHtml(p){
     <div id="chamada-faixa" class="ch-faixa" role="status">
       <span class="ch-ponto" aria-hidden="true"></span>
       <span class="ch-faixa-avatares">${avatares}</span>
-      <span class="ch-faixa-texto"><strong>${euDentro ? 'Você está na chamada' : 'Chamada em andamento'}</strong><span>${esc(listaDeNomes(nomes))}</span></span>
-      ${euDentro
-        ? `<button class="btn-secondary" onclick="chamadaExpandir()">Abrir a chamada</button>`
-        : `<button class="btn-primary btn-com-icone" onclick="abrirPreviaChamada('${p.id}')">${iconeChamada('ligar', 14)}Entrar</button>`}
+      <span class="ch-faixa-texto"><strong>${esc(titulo)}</strong><span>${esc(listaDeNomes(nomes))}</span></span>
+      ${acao}
     </div>`;
 }
 
@@ -11870,8 +16258,6 @@ function atualizarFaixaChamada(){
   if(!p) return;
   const faixa = document.getElementById('chamada-faixa');
   if(faixa) faixa.outerHTML = faixaChamadaHtml(p);
-  const botao = document.getElementById('chamada-botao-projeto');
-  if(botao) botao.outerHTML = botaoIniciarChamadaHtml(p) || '<span id="chamada-botao-projeto"></span>';
 }
 
 // A linha "Chamada iniciada" chega pelo canal do chat a quem é do projeto.
@@ -11881,13 +16267,22 @@ function avisarChamadaIniciada(m){
   if(Date.now() - new Date(m.created).getTime() > 2 * 60 * 1000) return;
   const p = projetoDaChamada(m.projectId);
   if(!p || !chamadaSuportada()) return;
-  const quem = nomeAutorChat(p, m.authorId);
+  const quem = nomeAutorChat(p, m.authorId, m.autorNome);
+  // Com várias salas, o aviso diz qual; o Entrar vai para ela.
+  const sala = m.canalId && CHAMADA_UUID.test(m.canalId) && canalDoProjeto(p.id, m.canalId) ? m.canalId : '';
+  const ondeSala = sala && salasDoProjeto(p.id).length > 1 ? ` em ${nomeDaSala(p.id, sala)}` : '';
   const silenciado = !!(chatLeitura[p.id] && chatLeitura[p.id].silenciado);
-  if(!silenciado){
+  // O toque e a notificação são para uma chamada nova. Não tocam se já estou
+  // numa chamada (de qualquer projeto, nem que seja em outra aba) nem se o
+  // projeto já tem gente em outra sala: alguém entrar noutra sala aparece na
+  // lista de salas, sem barulho.
+  const reg = canaisChamada[p.id];
+  const jaTemChamada = !!chamada || !!(reg && reg.emChamada.some(x=>x.uid !== m.authorId));
+  if(!silenciado && !jaTemChamada){
     tocarSomChamada('chamando');
     if(document.hidden && window.Notification && Notification.permission === 'granted'){
       try{
-        const n = new Notification(`${quem} iniciou uma chamada`, {body: p.name, tag: `chamada-${p.id}`});
+        const n = new Notification(`${quem} iniciou uma chamada${ondeSala}`, {body: p.name, tag: `chamada-${p.id}`});
         n.onclick = ()=>{ window.focus(); n.close(); openProjectView(p.id); };
       }catch(e){}
     }
@@ -11901,10 +16296,10 @@ function avisarChamadaIniciada(m){
     <div class="alarm-banner-icon ch-aviso-icone">${iconeChamada('ligar', 22)}</div>
     <div class="alarm-banner-body">
       <div class="alarm-banner-label">${esc(p.name)}</div>
-      <div class="alarm-banner-title">${esc(quem)} iniciou uma chamada</div>
+      <div class="alarm-banner-title">${esc(`${quem} iniciou uma chamada${ondeSala}`)}</div>
     </div>
     <div class="alarm-banner-actions">
-      <button class="btn-primary" onclick="abrirPreviaChamada('${p.id}')">Entrar</button>
+      <button class="btn-primary" onclick="abrirPreviaChamada('${p.id}','${sala}')">Entrar</button>
       <button class="alarm-banner-dismiss" onclick="fecharAvisoChamada()" title="Agora não" aria-label="Agora não">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>

@@ -81,7 +81,8 @@
     apenas como hash pelo provedor de autenticação; o aplicativo nunca tem acesso
     à senha em texto.</li>
     <li><strong>Nome e foto de perfil</strong> — exibidos na sua conta e para
-    membros de projetos compartilhados com você.</li>
+    membros de projetos compartilhados com você, com a fonte e a cor que você
+    escolher para o nome.</li>
     <li><strong>Preferências</strong> — tema de cores, alarme sonoro e as colunas
     do seu Kanban.</li>
   </ul>
@@ -90,12 +91,28 @@
   <ul>
     <li><strong>Tarefas</strong> — título, cliente, status, prioridade, data,
     horário, cor, anotações e data de conclusão.</li>
-    <li><strong>Projetos compartilhados</strong> — nome, anotações e os emails das
-    pessoas convidadas, para enviar o convite e controlar o acesso.</li>
+    <li><strong>Projetos compartilhados</strong> — nome, anotações, a ordem das abas,
+    os emails das pessoas convidadas e o cargo de cada uma (editor, participante ou
+    visualizador), para enviar o convite e controlar o acesso, e o que cada cargo pode
+    fazer nas salas de voz.</li>
+    <li><strong>Ícone do projeto</strong> — o ícone e a cor escolhidos, ou a imagem
+    enviada, guardada recortada em quadrado no mesmo armazenamento das fotos de
+    perfil. Aparece para todos do projeto.</li>
     <li><strong>Comentários</strong> em tarefas.</li>
-    <li><strong>Mensagens do chat do projeto</strong> — o texto, quem escreveu e
-    quando. Também guardamos até onde você leu o chat de cada projeto e se você o
-    silenciou, para contar as mensagens não lidas.</li>
+    <li><strong>Canais e mensagens do projeto</strong> — o nome e a ordem dos canais
+    e das categorias; de cada mensagem, o texto, o canal, quem escreveu (e o nome dessa
+    pessoa naquele momento, para a mensagem continuar assinada se ela sair do projeto)
+    e quando.
+    Também guardamos até onde você leu cada canal e se você silenciou o projeto, para
+    contar as mensagens não lidas. Apagar um canal apaga as mensagens dele. Num canal
+    ou sala privada, guardamos quem criou e quem está na lista de quem vê; só essas
+    pessoas e o dono do projeto veem o canal, as mensagens e quem está na sala.</li>
+    <li><strong>Fotos no chat</strong> — a foto que você envia num canal fica num
+    espaço privado, que só quem vê aquele canal consegue abrir (por um link que vale
+    uma hora). Antes de enviar, o app reduz a foto e tira os dados escondidos nela,
+    como a localização; o GIF vai como está.</li>
+    <li><strong>Mensagens diretas</strong> — a conversa entre duas pessoas do projeto.
+    Só vocês duas veem as mensagens; nem o dono do projeto.</li>
   </ul>
 
   <h3>Chamadas de projeto (opcional)</h3>
@@ -107,8 +124,12 @@
     servidor.</li>
     <li><strong>Endereço IP</strong> — para a conexão direta funcionar, o IP público
     de cada participante fica visível para os outros participantes da chamada.</li>
-    <li><strong>No chat do projeto</strong> — ficam registrados o início da chamada e
-    quanto tempo ela durou.</li>
+    <li><strong>Na sala de voz</strong> — ficam registrados o início da chamada e
+    quanto tempo ela durou. Quem está com o projeto aberto vê em que sala cada pessoa
+    está (numa sala privada, só quem a vê).</li>
+    <li><strong>Moderação</strong> — quando alguém com permissão silencia, move ou
+    tira uma pessoa da chamada, guardamos quem foi, quem fez e quando. Todos do projeto
+    veem quem está silenciado. Sair do projeto apaga esse registro.</li>
     <li><strong>Volume de cada pessoa, quem você silenciou para você, a supressão de
     ruído e a última escolha de transmissão</strong> (tela, janela ou aba, qualidade, som
     e janela flutuante) — ficam só neste navegador. Ninguém fica sabendo.</li>
@@ -164,7 +185,7 @@
   tarefas, projetos, comentários e a credencial do Google são apagados.</p>
   <p>As mensagens do chat ficam guardadas enquanto o projeto existir e são apagadas
   junto com ele. Apagar uma mensagem zera o texto dela no banco; fica só o aviso
-  "mensagem apagada".</p>
+  "mensagem apagada". Ao apagar uma mensagem sua com foto, a foto também é apagada.</p>
 
   <h2>6. Seus direitos</h2>
   <p>Pela LGPD (Lei nº 13.709/2018), você pode solicitar acesso, correção,

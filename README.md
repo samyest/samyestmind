@@ -65,6 +65,63 @@ Para o chat e as chamadas dos projetos (RFC 0002), rode `supabase/chat_projeto.s
 e depois `supabase/chamadas.sql`. A chamada já funciona assim: o canal dela é privado,
 e as policies do `chamadas.sql` só deixam entrar quem é do projeto.
 
+Para os canais (RFC 0004: categorias, canais de texto e salas de voz em cada projeto),
+rode `supabase/canais_projeto.sql` depois dos dois. Ele transforma o chat de cada
+projeto em `#geral` e a chamada em sala Geral, sem perder histórico. Pode rodar antes
+ou depois de publicar o código: sem ele, a aba Canais mostra só o `#geral` e a sala
+Geral, como era antes. A última linha do arquivo confere tudo e deve vir toda `true`.
+
+`supabase/autor_das_mensagens.sql` (depois do `chat_projeto.sql`) guarda em cada
+mensagem o nome de quem escreveu, preenchido pelo banco. Assim quem sai do projeto
+continua assinando as próprias mensagens, em vez de virar "Ex-membro". Ele também
+preenche as mensagens que já existem. Sem ele, o app segue mostrando "Ex-membro".
+
+`supabase/ordem_projetos.sql` guarda a ordem dos projetos que cada pessoa escolhe na
+barra lateral (segurar o projeto e arrastar, ou Alt + seta). Sem ele, a ordem vale só
+no navegador em que a pessoa mexeu; com ele, vale em todos os aparelhos da conta.
+
+`supabase/icone_projeto.sql` dá a cada projeto um ícone: a inicial do nome, um dos
+ícones prontos ou uma imagem quadrada, numa cor escolhida. Dono e editores mudam
+clicando no ícone do topo do projeto. A imagem vai para o bucket `avatars`, na pasta
+de quem enviou (SEC-083). Sem o arquivo, o app mostra a inicial e avisa, ao salvar,
+que falta rodar o SQL.
+
+Para os cargos, as salas privadas e as configurações do projeto (RFC 0005), rode na
+ordem, depois dos arquivos de cima:
+
+1. `supabase/configuracoes_projeto.sql` — o cargo **Participante** (mexe nas tarefas,
+   não na estrutura), a função com que o dono muda o cargo de alguém, as **regras de
+   cargo** (quem silencia e quem move outros nas salas) e a **ordem das abas** do
+   projeto. Sem ele, o app mostra os cargos e a ordem de antes e avisa ao salvar.
+2. `supabase/salas_projeto.sql` — **canais e salas privadas** (com tópico próprio no
+   Realtime), o **microfone ao entrar** de cada sala (livre, entra mudo ou silêncio) e
+   a **moderação de voz** (silenciar, mover e desconectar), autorizada pelo banco. Na
+   primeira vez, as salas chamadas "Silêncio" viram sala de silêncio.
+3. `supabase/fonte_do_nome.sql` — a **fonte e a cor do nome** de cada pessoa. Sem
+   ele, todo nome aparece na fonte do app.
+
+Os três podem rodar antes ou depois de publicar o código, e mais de uma vez. A última
+linha de cada um confere tudo e deve vir toda `true`.
+
+O `configuracoes_projeto.sql` ganhou depois a regra **Convidar pessoas** (editor e
+participante convidam, para cargo igual ou abaixo do seu). Quem já tinha rodado o
+arquivo roda de novo: as regras de cargo já salvas ganham o convidar no editor e no
+participante só nessa primeira vez.
+
+Para as fotos no chat, as mensagens diretas e as regras de cargo por área (RFC 0006),
+rode de novo e na ordem:
+
+1. `supabase/configuracoes_projeto.sql` — as regras **Mudar cargos**, **Mudar o nome**,
+   **Mudar a foto**, **Canais de texto** e **Salas de voz**, e o **nome de cada cargo**
+   (o dono renomeia). Na primeira vez, o editor que já tinha regras salvas ganha nome,
+   foto, texto e voz (o que ele já fazia).
+2. `supabase/salas_projeto.sql` — canais por tipo de regra e as **mensagens diretas**
+   (só as duas pessoas veem, nem o dono).
+3. `supabase/imagens_no_chat.sql` (novo) — a coluna da foto na mensagem e o bucket
+   privado `chat`. Precisa vir depois do `salas_projeto.sql`.
+
+Os três conferem tudo na última linha, que deve vir toda `true`.
+
 Falta o reforço do SEC-075, que depende do passo 6 da RFC: conferir se uma conta de
 fora do projeto, assinando um canal **público** chamado `chamada:<id do projeto>`,
 recebe os sinais do privado. Se receber, a saída é desligar **Allow public access**
