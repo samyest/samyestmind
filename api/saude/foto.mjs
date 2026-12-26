@@ -64,6 +64,14 @@ export function lerResposta(dados){
   try{ return JSON.parse(texto.slice(ini, fim + 1)); }catch(e){ return null; }
 }
 
+// O texto do Google fica só no log; para a tela vai o que dá para resolver.
+export function motivoDaFalha(status, detalhe){
+  if(status === 401 || status === 403 || /API_KEY_INVALID|API key/i.test(detalhe)) return 'O Google recusou a GEMINI_API_KEY. Confere a chave na Vercel.';
+  if(status === 404) return 'O modelo da IA não existe mais. Troca o GEMINI_MODELO na Vercel.';
+  if(status >= 500) return 'A IA do Google está fora do ar ou cheia. Tenta de novo em instantes.';
+  return `A IA recusou o pedido (erro ${status}). O motivo está no log da Vercel.`;
+}
+
 export default async function handler(req, res){
   if(!allowMethods(req, res, ['POST'])) return;
   try{
@@ -93,11 +101,15 @@ export default async function handler(req, res){
           {inlineData: {mimeType: 'image/jpeg', data: imagem}},
           {text: obs ? `Observação da pessoa: ${obs}` : 'Estime esta refeição.'}
         ]}],
-        generationConfig: {responseFormat: {text: {mimeType: 'application/json', schema: ESQUEMA}}}
+        generationConfig: {responseFormat: {text: {mimeType: 'APPLICATION_JSON', schema: ESQUEMA}}}
       })
     }, PRAZO_IA_MS);
     if(r.status === 429) return json(res, 429, {error: 'A cota grátis da IA acabou por agora. Tenta mais tarde ou lança por texto.'});
-    if(!r.ok) throw new Error(`Gemini (${modelo}) respondeu ${r.status}: ${(await r.text()).slice(0, 500)}`);
+    if(!r.ok){
+      const detalhe = (await r.text()).slice(0, 500);
+      console.error(`[saude/foto] Gemini (${modelo}) respondeu ${r.status}: ${detalhe}`);
+      return json(res, 502, {error: motivoDaFalha(r.status, detalhe)});
+    }
 
     const lido = lerResposta(await r.json());
     if(!lido) throw new Error('Gemini devolveu resposta sem JSON');
