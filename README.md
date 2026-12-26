@@ -171,11 +171,29 @@ Confira o uso no painel uma vez por mês.
 | `APP_ORIGIN` | Opcional, mas recomendado. Origem fixa do app (`https://SEU-APP.vercel.app`). Sem ela, o redirect do callback é montado a partir do header `x-forwarded-host`, que vem do cliente |
 | `TURN_KEY_ID` | Cloudflare (passo 3). Sem ela, as chamadas seguem só com conexão direta |
 | `TURN_KEY_API_TOKEN` | Cloudflare (passo 3) (**secreta**) |
+| `GEMINI_API_KEY` | Google AI Studio, em <https://aistudio.google.com/apikey> (**secreta**). Sem ela, só a foto da refeição não funciona |
+| `GEMINI_MODELO` | Opcional. Modelo da foto; o padrão é `gemini-3.8-flash` |
 
 > A service role key ignora todo o RLS do Supabase, o client secret dá acesso ao
 > Google em nome do app e o token TURN gera credenciais à vontade na conta da
 > Cloudflare. Nenhum deles pode ir para o repositório nem para o navegador — só nas
 > variáveis de ambiente da Vercel.
+
+### 5. Saúde: Apple Watch, Hevy e foto da refeição (RFC 0007)
+
+Rode `supabase/saude.sql` (depois do `desafio_v2.sql`). A última linha deve vir toda
+`true`. A área aparece só para a conta dona, na barra lateral e no topo do celular.
+
+- **Foto:** crie a `GEMINI_API_KEY`, coloque na Vercel e publique de novo.
+- **Hevy:** em **Saúde → Conexões**, cole a chave de
+  <https://hevy.com/settings?developer>. Precisa do Hevy Pro.
+- **iPhone:** em **Saúde → Conexões**, gere a chave. Quem envia pode ser:
+  - o app **Health Auto Export** (plano pago): automação **REST API**, formato JSON,
+    dados agrupados por dia, com a URL e o cabeçalho `Authorization` da tela;
+  - o **Atalhos**, de graça: buscar as amostras de hoje no app Saúde, somar, e
+    **Obter Conteúdo de URL** com método POST, o mesmo cabeçalho e um JSON com
+    `passos`, `kcal_ativas`, `kcal_repouso`, `exercicio_min`, `sono_horas` e
+    `fc_repouso` (todos opcionais). Sem `dia`, vale hoje.
 
 ### Como funciona
 

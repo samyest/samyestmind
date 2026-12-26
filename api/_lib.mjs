@@ -194,6 +194,76 @@ export async function selectComoUsuario(token, caminho){
   return res.json();
 }
 
+/* ---------- Saúde (RFC 0007) ---------- */
+
+// A área de Saúde é só da conta dona. Quem decide é a mesma função que as
+// policies do banco usam, chamada com o token da pessoa (SEC-093).
+export async function saudeLiberada(token){
+  const res = await buscar(`${env('SUPABASE_URL')}/rest/v1/rpc/saude_liberada`, {
+    method: 'POST',
+    headers: {apikey: env('SUPABASE_ANON_KEY'), Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'},
+    body: '{}'
+  });
+  if(!res.ok) throw new Error(`Falha em saude_liberada: ${res.status} ${await res.text()}`);
+  return await res.json() === true;
+}
+
+async function adminRest(caminho, opcoes){
+  const o = opcoes || {};
+  const res = await buscar(`${env('SUPABASE_URL')}/rest/v1/${caminho}`, {
+    method: o.method || 'GET',
+    headers: Object.assign(adminHeaders(), o.prefer ? {Prefer: o.prefer} : {}),
+    body: o.corpo ? JSON.stringify(o.corpo) : undefined
+  });
+  if(!res.ok) throw new Error(`Falha em ${caminho.split('?')[0]}: ${res.status} ${await res.text()}`);
+  return o.method && o.method !== 'GET' ? null : res.json();
+}
+
+export async function lerConexaoSaude(userId){
+  const linhas = await adminRest(`saude_conexoes?user_id=eq.${encodeURIComponent(userId)}&select=*`);
+  return linhas[0] || null;
+}
+
+export function salvarConexaoSaude(userId, patch){
+  return adminRest('saude_conexoes?on_conflict=user_id', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates,return=minimal',
+    corpo: [Object.assign({user_id: userId, updated_at: new Date().toISOString()}, patch)]
+  });
+}
+
+export function gravarTreinosSaude(linhas){
+  return adminRest('saude_treinos?on_conflict=user_id,fonte,externo_id', {
+    method: 'POST',
+    prefer: 'resolution=merge-duplicates,return=minimal',
+    corpo: linhas
+  });
+}
+
+export function apagarTreinoSaude(userId, fonte, externoId){
+  return adminRest(`saude_treinos?user_id=eq.${encodeURIComponent(userId)}&fonte=eq.${encodeURIComponent(fonte)}&externo_id=eq.${encodeURIComponent(externoId)}`, {method: 'DELETE'});
+}
+
+// Chave do iPhone: no banco fica só o hash, então nem quem lê a tabela
+// consegue mandar dados no lugar da pessoa.
+export function novaChaveSaude(){
+  const chave = `sm_${crypto.randomBytes(32).toString('base64url')}`;
+  return {chave, hash: hashChaveSaude(chave)};
+}
+
+function hashChaveSaude(chave){
+  return crypto.createHash('sha256').update(chave).digest('hex');
+}
+
+// Única entrada sem sessão do Supabase: o iPhone manda os dados sozinho e só
+// tem a chave gerada no app. Devolve o dono da chave ou null (SEC-094).
+export async function usuarioPorChaveSaude(req){
+  const chave = bearerToken(req);
+  if(!chave || !/^sm_[A-Za-z0-9_-]{43}$/.test(chave)) return null;
+  const linhas = await adminRest(`saude_conexoes?apple_token_hash=eq.${hashChaveSaude(chave)}&select=user_id`);
+  return linhas[0] ? linhas[0].user_id : null;
+}
+
 export function bearerToken(req){
   const auth = req.headers.authorization || '';
   return auth.startsWith('Bearer ') ? auth.slice(7) : null;
