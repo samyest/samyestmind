@@ -5599,6 +5599,13 @@ let lastRenderedView = null;
 let trocaDeAba = null;
 
 function render(){
+  moverPratos(()=>{
+    desenharTela();
+    renderFotoFlutuante();
+  });
+}
+
+function desenharTela(){
   updateNav();
   const m = document.getElementById('main');
 
@@ -7393,7 +7400,7 @@ state.desafio = {days: {}, entries: [], loaded: false, comidaTexto: '', comidaPr
 
 // Quantos dias de comida, relógio e treino ficam carregados.
 const SAUDE_DIAS = 120;
-state.saude = {carregado: false, carregando: false, sincronizando: false, precisaSql: false, erroConexoes: '', metas: null, dias: {}, treinos: [], conexoes: null, foto: null, chaveNova: null, aba: 'hoje'};
+state.saude = {carregado: false, carregando: false, sincronizando: false, precisaSql: false, erroConexoes: '', metas: null, dias: {}, treinos: [], conexoes: null, fotos: [], chaveNova: null, aba: 'hoje'};
 
 function setDesafioAba(aba){
   state.desafio.aba = aba;
@@ -8472,57 +8479,132 @@ async function reduzirFoto(file){
     const img = new Image();
     img.src = url;
     await img.decode();
-    const escala = Math.min(1, FOTO_LADO_MAX / Math.max(img.naturalWidth, img.naturalHeight));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * escala));
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * escala));
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.82);
+    const encolher = (lado, qualidade)=>{
+      const escala = Math.min(1, lado / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * escala));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * escala));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/jpeg', qualidade);
+    };
+    // A mini é a que aparece no prato: vai no HTML a cada render().
+    return {url: encolher(FOTO_LADO_MAX, 0.82), mini: encolher(400, 0.8)};
   }finally{
     URL.revokeObjectURL(url);
   }
 }
 
-async function escolherFotoRefeicao(input){
+function escolherFotoRefeicao(input){
   const file = input.files[0];
   input.value = '';
+  receberFoto(file);
+}
+
+function soltarFotoRefeicao(ev, el){
+  ev.preventDefault();
+  el.classList.remove('sobre');
+  receberFoto([...ev.dataTransfer.files].find(f=>f.type.startsWith('image/')));
+}
+
+async function receberFoto(file){
   if(!file) return;
+  const foto = {id: ++fotoSeq, url: '', mini: '', obs: '', dia: todayIso(), itens: null, estado: 'abrindo', erro: '', inicio: 0, vista: false, revelar: false};
+  // Foto de celular leva um instante para abrir. Se for rápido, nem pisca.
+  const mostrar = setTimeout(()=>{ state.saude.fotos.unshift(foto); atualizarFotos(); }, 120);
   try{
-    state.saude.foto = {url: await reduzirFoto(file), obs: '', itens: null, analisando: false};
+    Object.assign(foto, await reduzirFoto(file), {estado: 'nova'});
   }catch(e){
+    clearTimeout(mostrar);
+    descartarFotoRefeicao(foto.id);
     showToast('Não consegui abrir essa foto. Tenta em JPG ou PNG.', 'erro');
     return;
   }
-  desafioRerender();
+  clearTimeout(mostrar);
+  if(!fotoRefeicao(foto.id)) state.saude.fotos.unshift(foto);
+  atualizarFotos();
 }
 
-function descartarFotoRefeicao(){
-  state.saude.foto = null;
-  desafioRerender();
+// Cada foto vive em state.saude.fotos até ser adicionada ou descartada, e passa
+// por abrindo -> nova -> calculando -> pronta (ou erro, que volta a poder
+// calcular). Nada disso depende da tela aberta: dá para navegar e mandar outra
+// foto no meio.
+let fotoSeq = 0;
+// O que a IA faz, na ordem. A última fase começa quando o servidor desiste do
+// primeiro modelo (17s, em api/saude/foto.mjs).
+const FOTO_FASES = [
+  {de: 0, texto: 'Olhando o prato'},
+  {de: 3500, texto: 'Pesando as porções'},
+  {de: 8000, texto: 'Somando calorias e proteína'},
+  {de: 17000, texto: 'Demorando mais que o normal'}
+];
+
+function fotoRefeicao(id){
+  return state.saude.fotos.find(f=>f.id === id) || null;
 }
 
-async function analisarFotoRefeicao(){
-  const foto = state.saude.foto;
-  if(!foto || foto.analisando) return;
-  foto.analisando = true;
-  desafioRerender();
+// Fora da área de comida só o aviso flutuante muda: um render() ali
+// redesenharia à toa a tela em que a pessoa está trabalhando.
+function atualizarFotos(){
+  if(document.querySelector('#main .saude-fotos')) desafioRerender();
+  else moverPratos(renderFotoFlutuante);
+}
+
+function descartarFotoRefeicao(id){
+  state.saude.fotos = state.saude.fotos.filter(f=>f.id !== id);
+  atualizarFotos();
+}
+
+async function analisarFotoRefeicao(id){
+  const foto = fotoRefeicao(id);
+  if(!foto || foto.estado === 'calculando' || foto.estado === 'abrindo') return;
+  Object.assign(foto, {estado: 'calculando', itens: null, erro: '', inicio: Date.now(), vista: false});
+  const vez = foto.inicio;
+  atualizarFotos();
+  FOTO_FASES.slice(1).forEach(fase=>setTimeout(()=>{
+    if(foto.estado !== 'calculando' || foto.inicio !== vez) return;
+    document.querySelectorAll(`[data-foto-fase="${id}"]`).forEach(el=>{
+      el.textContent = fase.texto;
+      if(!semMovimento()) el.animate([{opacity: 0, transform: 'translateY(5px)'}, {opacity: 1, transform: 'none'}], {duration: 320, easing: FOTO_CURVA});
+    });
+  }, fase.de));
   const {dados, erro} = await apiSaude('foto', {imagem: foto.url.split(',')[1], observacao: foto.obs});
-  foto.analisando = false;
-  // Descartou ou trocou a foto enquanto a IA pensava: a resposta não vale mais.
-  if(state.saude.foto !== foto) return;
-  if(erro) showToast(erro, 'erro');
-  else foto.itens = dados.itens.map(i=>({...i, base: {gramas: i.gramas, kcal: i.kcal, proteina: i.proteina}}));
-  desafioRerender();
+  // Descartou enquanto a IA pensava: a resposta não vale mais.
+  if(fotoRefeicao(id) !== foto) return;
+  if(erro) Object.assign(foto, {estado: 'erro', erro});
+  else Object.assign(foto, {estado: 'pronta', revelar: true, itens: dados.itens.map(i=>({...i, base: {gramas: i.gramas, kcal: i.kcal, proteina: i.proteina}}))});
+  atualizarFotos();
+}
+
+function faseDaFoto(f){
+  return FOTO_FASES.filter(x=>Date.now() - f.inicio >= x.de).pop().texto;
+}
+
+// Quanto da meta do dia a refeição ocupa: é o que o anel da balança mostra.
+function parteDaMeta(f){
+  return somaDaFoto(f).kcal / metasComida().kcal;
+}
+
+function textoDaParte(f){
+  return `${desafioNum(parteDaMeta(f) * 100)}% da sua meta do dia`;
+}
+
+function anguloDaParte(f){
+  return `${Math.min(360, Math.round(parteDaMeta(f) * 360))}deg`;
+}
+
+function somaDaFoto(f){
+  const itens = f.itens || [];
+  return {kcal: itens.reduce((s, i)=>s + i.kcal, 0), prot: itens.reduce((s, i)=>s + i.proteina, 0)};
 }
 
 // Troca só os textos, sem render(): redesenhar quando o campo perde o foco
 // destruía o "Adicionar ao dia" no meio do clique, e o clique se perdia.
-function mudarGramasDaFoto(i, valor){
-  const itens = state.saude.foto && state.saude.foto.itens;
-  const item = itens && itens[i];
+function mudarGramasDaFoto(id, i, valor){
+  const foto = fotoRefeicao(id);
+  const item = foto && foto.itens && foto.itens[i];
   if(!item) return;
   const g = parseFloat(String(valor).replace(',', '.'));
   if(!(g > 0 && g <= 3000)) return;
@@ -8530,69 +8612,271 @@ function mudarGramasDaFoto(i, valor){
   item.gramas = Math.round(g);
   item.kcal = item.base.kcal * fator;
   item.proteina = item.base.proteina * fator;
-  document.getElementById(`saude-valor-${i}`).textContent = `${desafioNum(item.kcal)} kcal · ${desafioNum(item.proteina, 1)}g`;
-  document.getElementById('saude-total-kcal').textContent = `≈ ${desafioNum(itens.reduce((s, x)=>s + x.kcal, 0))} kcal`;
-  document.getElementById('saude-total-prot').textContent = `${desafioNum(itens.reduce((s, x)=>s + x.proteina, 0), 1)}g de proteína`;
+  const soma = somaDaFoto(foto);
+  document.getElementById(`saude-valor-${id}-${i}`).textContent = `${desafioNum(item.kcal)} kcal · ${desafioNum(item.proteina, 1)}g`;
+  const total = document.getElementById(`saude-total-kcal-${id}`);
+  delete total.dataset.conta;
+  total.textContent = desafioNum(soma.kcal);
+  document.getElementById(`saude-total-prot-${id}`).textContent = `${desafioNum(soma.prot, 1)}g de proteína`;
+  document.getElementById(`saude-parte-${id}`).textContent = textoDaParte(foto);
+  document.querySelectorAll(`#main .prato[data-foto="${id}"]`).forEach(p=>p.style.setProperty('--cheio', anguloDaParte(foto)));
 }
 
-function tirarItemDaFoto(i){
-  if(!state.saude.foto || !state.saude.foto.itens) return;
-  state.saude.foto.itens.splice(i, 1);
-  desafioRerender();
+function tirarItemDaFoto(id, i){
+  const foto = fotoRefeicao(id);
+  if(!foto || !foto.itens) return;
+  foto.itens.splice(i, 1);
+  atualizarFotos();
 }
 
-async function adicionarFotoAoDia(){
-  const foto = state.saude.foto;
+async function adicionarFotoAoDia(id){
+  const foto = fotoRefeicao(id);
   if(!foto || !foto.itens || !foto.itens.length || foto.salvando) return;
   foto.salvando = true;
-  const kcal = foto.itens.reduce((s, i)=>s + i.kcal, 0);
-  const prot = foto.itens.reduce((s, i)=>s + i.proteina, 0);
+  const soma = somaDaFoto(foto);
   const label = foto.itens.map(i=>`${i.nome} ${i.gramas}g`).join(' + ').slice(0, 160);
-  const e = await inserirDesafio({kind:'comida', date: todayIso(), label, value: Math.round(kcal), protein: Math.round(prot * 10) / 10});
+  // O dia é o da foto: calcular às 23h59 e confirmar depois não muda a refeição de dia.
+  const e = await inserirDesafio({kind:'comida', date: foto.dia, label, value: Math.round(soma.kcal), protein: Math.round(soma.prot * 10) / 10});
   foto.salvando = false;
   if(!e){ showToast('Não deu pra salvar a refeição', 'erro'); return; }
-  state.saude.foto = null;
-  desafioRerender();
+  const barras = ()=>[...document.querySelectorAll('#main .desafio-macros .desafio-bar span')];
+  const prato = document.querySelector(`#main [data-foto-img="${id}"]`);
+  const saida = prato && {el: prato.cloneNode(), rect: prato.getBoundingClientRect()};
+  const antes = barras().map(b=>b.getBoundingClientRect().width);
+  descartarFotoRefeicao(id);
   aposRegistrarComida(e);
+  if(!saida || semMovimento()) return;
+  // O prato vai para a barra de calorias, e as barras crescem quando ele chega.
+  const alvos = barras();
+  const alvo = alvos[1];
+  if(!alvo) return;
+  const r = alvo.getBoundingClientRect();
+  voarFoto(`soma-${id}`, saida.el, saida.rect, {left: r.right - 11, top: r.top + r.height / 2 - 11, width: 22, height: 22}, '50%', '50%');
+  alvos.forEach((b, i)=>b.animate([{width: `${antes[i] || 0}px`}, {width: `${b.getBoundingClientRect().width}px`}], {duration: 700, delay: 380, fill: 'backwards', easing: FOTO_CURVA}));
+}
+
+// O prato na balança: a mesma peça em todos os estados e no aviso flutuante.
+// Calculando, as marcas acendem atrás do ponteiro; pronta, o anel mostra quanto
+// da meta do dia a refeição ocupa. O atraso negativo faz o ponteiro continuar
+// de onde estava depois de um render(), em vez de recomeçar.
+function renderPrato(f, alt){
+  const andou = Date.now() - f.inicio;
+  const estilo = f.estado === 'calculando' ? `--prato-andou:-${andou}ms` : f.estado === 'pronta' ? `--cheio:${anguloDaParte(f)}` : '';
+  const marcas = '<circle cx="50" cy="50" r="46.5" pathLength="180" class="prato-marca"/><circle cx="50" cy="50" r="45.5" pathLength="180" class="prato-marca-maior"/>';
+  return `
+    <span class="prato${f.estado === 'calculando' && andou < 200 ? ' entra' : ''}" data-foto="${f.id}" data-estado="${f.estado}" style="${estilo}">
+      <img data-foto-img="${f.id}" src="${esc(f.mini)}" alt="${alt || ''}" width="96" height="96">
+      <svg class="prato-mostrador" viewBox="0 0 100 100" aria-hidden="true" focusable="false">${marcas}</svg>
+      <svg class="prato-aceso" viewBox="0 0 100 100" aria-hidden="true" focusable="false">${marcas}</svg>
+      <svg class="prato-ponteiro" viewBox="0 0 100 100" aria-hidden="true" focusable="false"><line x1="50" y1="1.5" x2="50" y2="10.5"/></svg>
+    </span>`;
 }
 
 function renderFotoRefeicao(){
-  const f = state.saude.foto;
-  if(!f){
-    return `
-      <label class="btn-secondary saude-foto-btn">
-        <input type="file" class="sr-only" id="saude-foto" accept="image/*" onchange="escolherFotoRefeicao(this)">
-        <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg>
-        Calcular por foto
-      </label>`;
-  }
-  const kcal = (f.itens || []).reduce((s, i)=>s + i.kcal, 0);
-  const prot = (f.itens || []).reduce((s, i)=>s + i.proteina, 0);
+  const temNova = state.saude.fotos.some(f=>f.estado === 'nova' || f.estado === 'abrindo');
   return `
-    <div class="desafio-preview saude-foto" aria-busy="${f.analisando}">
+    <div class="saude-fotos">
+      ${temNova ? '' : `
+      <label class="saude-foto-btn${state.saude.fotos.length ? ' menor' : ''}" ondragover="event.preventDefault();this.classList.add('sobre')" ondragleave="this.classList.remove('sobre')" ondrop="soltarFotoRefeicao(event, this)">
+        <input type="file" class="sr-only" id="saude-foto" accept="image/*" onchange="escolherFotoRefeicao(this)">
+        <span class="saude-foto-btn-icone"><svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
+        <span><strong>${state.saude.fotos.length ? 'Calcular outra foto' : 'Calcular por foto'}</strong>${state.saude.fotos.length ? '' : '<small class="com-mouse">Escolhe ou solta aqui a foto do prato</small><small class="com-toque">Tira na hora ou escolhe da galeria</small>'}</span>
+      </label>`}
+      ${[...state.saude.fotos].sort((a, b)=>(a.estado === 'calculando') - (b.estado === 'calculando')).map(renderCartaoFoto).join('')}
+    </div>`;
+}
+
+function renderCartaoFoto(f){
+  if(f.estado === 'abrindo'){
+    return `<div class="desafio-preview saude-foto" role="status"><div class="saude-palco abrindo"><span>Abrindo a foto</span></div></div>`;
+  }
+  // Um brilho na cor do tema, saindo de trás do prato.
+  const luz = '<span class="saude-foto-luz" aria-hidden="true"></span>';
+  if(f.estado === 'calculando'){
+    return `
+      <div class="desafio-preview saude-foto" data-estado="calculando" role="status">
+        ${luz}
+        <div class="saude-foto-topo">
+          ${renderPrato(f, 'Foto da refeição')}
+          <div class="saude-foto-lado">
+            <strong class="saude-foto-fase" data-foto-fase="${f.id}">${faseDaFoto(f)}</strong>
+            <p>Pode mudar de seção. Aviso quando ficar pronta.</p>
+            <button class="saude-foto-cancelar" onclick="descartarFotoRefeicao(${f.id})">Cancelar</button>
+          </div>
+        </div>
+      </div>`;
+  }
+  const soma = somaDaFoto(f);
+  const temItens = !!(f.itens && f.itens.length);
+  // Só o primeiro desenho do resultado tem a revelação; os próximos vêm prontos.
+  const revela = f.revelar && temItens;
+  f.revelar = false;
+  const obs = `
+    <label class="saude-rotulo" for="saude-foto-obs-${f.id}">${temItens ? 'Faltou algo? Escreve e calcula de novo' : 'Algo que a foto não mostra? (opcional)'}</label>
+    <div class="saude-foto-obs">
+      <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 5 colheres de arroz, frango na air fryer" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();analisarFotoRefeicao(${f.id});}">
+      <button class="${temItens ? 'btn-secondary' : 'btn-primary'}" onclick="analisarFotoRefeicao(${f.id})">${f.estado === 'nova' ? 'Calcular' : 'Calcular de novo'}</button>
+    </div>`;
+  if(f.estado === 'nova'){
+    return `
+      <div class="desafio-preview saude-foto" data-estado="nova">
+        <div class="saude-palco">
+          <img data-foto-img="${f.id}" src="${esc(f.url)}" alt="Foto da refeição">
+          <button class="saude-palco-fechar" onclick="descartarFotoRefeicao(${f.id})" title="Descartar foto" aria-label="Descartar foto">×</button>
+        </div>
+        ${obs}
+      </div>`;
+  }
+  return `
+    <div class="desafio-preview saude-foto${revela ? ' revela' : ''}" data-estado="${f.estado}">
+      ${luz}
       <div class="saude-foto-topo">
-        <img src="${esc(f.url)}" alt="Foto da refeição" width="96" height="96">
+        ${renderPrato(f, 'Foto da refeição')}
         <div class="saude-foto-lado">
-          <label class="saude-rotulo" for="saude-foto-obs">Algo que a foto não mostra? (opcional)</label>
-          <input class="input" id="saude-foto-obs" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 5 colheres de arroz, frango na air fryer" autocomplete="off" oninput="state.saude.foto.obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();analisarFotoRefeicao();}">
+          ${temItens ? `
+          <div class="saude-total"><strong id="saude-total-kcal-${f.id}"${revela ? ` data-conta="${Math.round(soma.kcal)}"` : ''}>${desafioNum(soma.kcal)}</strong><span>kcal</span></div>
+          <div class="saude-total-prot" id="saude-total-prot-${f.id}">${desafioNum(soma.prot, 1)}g de proteína</div>
+          <p id="saude-parte-${f.id}">${textoDaParte(f)}</p>` : `
+          <strong class="saude-foto-fase">${f.estado === 'erro' ? 'Não deu pra calcular' : 'Não achei comida nessa foto'}</strong>
+          <p${f.estado === 'erro' ? ' role="alert"' : ''}>${f.estado === 'erro' ? esc(f.erro) : 'Tenta de cima, com o prato inteiro aparecendo.'}</p>`}
         </div>
       </div>
-      ${f.itens ? (f.itens.length ? `
-        <div class="desafio-preview-total"><strong id="saude-total-kcal">≈ ${desafioNum(kcal)} kcal</strong><span id="saude-total-prot">${desafioNum(prot, 1)}g de proteína</span></div>
+      ${temItens ? `
         <div class="desafio-preview-itens">${f.itens.map((i, n)=>`
-          <div class="saude-item">
+          <div class="saude-item" style="--n:${n}">
             <span class="saude-item-nome">${esc(i.nome)}${i.confianca === 'baixa' ? ' <small>confere esse</small>' : ''}</span>
-            <span class="saude-item-gramas"><input class="input" id="saude-gramas-${n}" inputmode="decimal" value="${i.gramas}" aria-label="Gramas de ${esc(i.nome)}" oninput="mudarGramasDaFoto(${n}, this.value)">g</span>
-            <span class="saude-item-valor" id="saude-valor-${n}">${desafioNum(i.kcal)} kcal · ${desafioNum(i.proteina, 1)}g</span>
-            <button class="desafio-del" onclick="tirarItemDaFoto(${n})" title="Tirar" aria-label="Tirar ${esc(i.nome)}">×</button>
+            <span class="saude-item-gramas"><input class="input" id="saude-gramas-${f.id}-${n}" inputmode="decimal" value="${i.gramas}" aria-label="Gramas de ${esc(i.nome)}" oninput="mudarGramasDaFoto(${f.id}, ${n}, this.value)">g</span>
+            <span class="saude-item-valor" id="saude-valor-${f.id}-${n}">${desafioNum(i.kcal)} kcal · ${desafioNum(i.proteina, 1)}g</span>
+            <button class="desafio-del" onclick="tirarItemDaFoto(${f.id}, ${n})" title="Tirar" aria-label="Tirar ${esc(i.nome)}">×</button>
           </div>`).join('')}
-        </div>` : '<div class="desafio-empty">Não achei comida nessa foto. Tenta de cima, com o prato inteiro aparecendo.</div>') : ''}
+        </div>` : ''}
+      ${obs}
       <div class="desafio-preview-acoes">
-        <button class="btn-secondary" onclick="descartarFotoRefeicao()">Descartar</button>
-        <button class="${f.itens && f.itens.length ? 'btn-secondary' : 'btn-primary'}" onclick="analisarFotoRefeicao()" ${f.analisando ? 'disabled' : ''}>${f.analisando ? 'Calculando…' : f.itens ? 'Calcular de novo' : 'Calcular'}</button>
-        ${f.itens && f.itens.length ? '<button class="btn-primary" onclick="adicionarFotoAoDia()">Adicionar ao dia</button>' : ''}
+        <button class="btn-secondary" onclick="descartarFotoRefeicao(${f.id})">Descartar</button>
+        ${temItens ? `<button class="btn-primary" onclick="adicionarFotoAoDia(${f.id})">Adicionar ao dia</button>` : ''}
       </div>
     </div>`;
+}
+
+/* ---------- Aviso flutuante da foto ---------- */
+
+// Acompanha a pessoa nas outras telas. Onde a área de comida está aberta ele
+// some, porque o cartão já mostra a mesma coisa.
+function renderFotoFlutuante(){
+  const el = document.getElementById('foto-flutuante');
+  if(!el) return;
+  const fotos = document.querySelector('#main .saude-fotos') ? [] : state.saude.fotos;
+  const calculando = fotos.filter(f=>f.estado === 'calculando');
+  const f = fotos.find(x=>(x.estado === 'pronta' || x.estado === 'erro') && !x.vista) || calculando[0];
+  // Sem mudança, não mexe: reescrever reiniciaria o ponteiro a cada render().
+  const chave = f ? `${f.id}:${f.estado}:${f.inicio}:${calculando.length}` : '';
+  if((el.dataset.chave || '') === chave) return;
+  const largura = el.hidden ? 0 : el.getBoundingClientRect().width;
+  el.dataset.chave = chave;
+  el.hidden = !f;
+  if(!f){ el.innerHTML = ''; return; }
+  const soma = somaDaFoto(f);
+  const [titulo, sub] = f.estado === 'calculando'
+    ? [calculando.length > 1 ? `Calculando ${calculando.length} refeições` : 'Calculando a refeição', `<span data-foto-fase="${f.id}">${faseDaFoto(f)}</span>`]
+    : f.estado === 'erro' ? ['Não deu pra calcular', 'Toca pra tentar de novo']
+    : f.itens.length ? [`≈ ${desafioNum(soma.kcal)} kcal`, `${desafioNum(soma.prot, 1)}g de proteína. Toca pra conferir`]
+    : ['Não achei comida na foto', 'Toca pra ver'];
+  el.dataset.estado = f.estado;
+  el.innerHTML = `
+    <button class="foto-flutuante-abrir" onclick="abrirFotoFlutuante()">
+      ${renderPrato(f)}
+      <span class="foto-flutuante-texto"><strong>${titulo}</strong><small>${sub}</small></span>
+    </button>
+    ${f.estado === 'calculando' ? '' : `<button class="foto-flutuante-fechar" onclick="fecharFotoFlutuante(${f.id})" title="Fechar aviso" aria-label="Fechar aviso">×</button>`}`;
+  if(semMovimento()) return;
+  // Aparece crescendo, e estica quando chega o resultado.
+  if(!largura) el.animate([{opacity: 0, scale: '.86'}, {opacity: 1, scale: '1'}], {duration: 420, easing: FOTO_CURVA});
+  else el.animate([{width: `${largura}px`}, {width: `${el.getBoundingClientRect().width}px`}], {duration: 520, easing: FOTO_CURVA});
+}
+
+function abrirFotoFlutuante(){
+  state.saude.aba = 'hoje';
+  goSaude();
+}
+
+function fecharFotoFlutuante(id){
+  const f = fotoRefeicao(id);
+  if(f) f.vista = true;
+  renderFotoFlutuante();
+}
+
+/* ---------- Movimento da foto ---------- */
+
+const FOTO_CURVA = 'cubic-bezier(.16, 1, .3, 1)';
+const voosDaFoto = new Map();
+
+function semMovimento(){
+  return matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+// Leva a foto do lugar antigo para o novo: a foto grande encolhe até virar o
+// prato, e o prato vai do cartão para o aviso quando a pessoa troca de tela (e
+// de volta). O render() troca o HTML inteiro, então quem voa é uma cópia solta
+// no body, e a foto nova espera escondida até ela chegar.
+function moverPratos(redesenhar){
+  if(!state.saude.fotos.length || semMovimento()){ redesenhar(); return; }
+  const antes = new Map();
+  document.querySelectorAll('[data-foto-img]').forEach(img=>{
+    const voo = voosDaFoto.get(img.dataset.fotoImg);
+    const el = voo || img;
+    antes.set(img.dataset.fotoImg, {el: img.cloneNode(), rect: el.getBoundingClientRect(), raio: getComputedStyle(el).borderRadius});
+  });
+  redesenhar();
+  // Foto que saiu da tela no meio do voo não tem mais onde pousar.
+  voosDaFoto.forEach((voo, id)=>{
+    if(String(id).startsWith('soma-') || document.querySelector(`[data-foto-img="${id}"]`)) return;
+    voo.remove();
+    voosDaFoto.delete(id);
+  });
+  document.querySelectorAll('[data-foto-img]').forEach(img=>{
+    const a = antes.get(img.dataset.fotoImg);
+    const b = img.getBoundingClientRect();
+    if(!a || !a.rect.width || !b.width) return;
+    const mudou = Math.abs(a.rect.left - b.left) + Math.abs(a.rect.top - b.top) + Math.abs(a.rect.width - b.width);
+    if(mudou < 6) return;
+    voarFoto(img.dataset.fotoImg, a.el, a.rect, b, a.raio, getComputedStyle(img).borderRadius, img);
+  });
+  document.querySelectorAll('[data-conta]').forEach(contarAte);
+}
+
+function voarFoto(id, el, a, b, raioA, raioB, chegada){
+  if(voosDaFoto.has(id)) voosDaFoto.get(id).remove();
+  const quadro = (r, raio)=>({left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px`, borderRadius: raio});
+  el.removeAttribute('data-foto-img');
+  el.alt = '';
+  el.className = 'foto-voando';
+  document.body.appendChild(el);
+  voosDaFoto.set(id, el);
+  const tempo = {duration: 640, easing: FOTO_CURVA};
+  const quadros = [quadro(a, raioA), quadro(b, raioB)];
+  if(!chegada) quadros[1].opacity = 0;
+  const voo = el.animate(quadros, Object.assign({fill: 'forwards'}, tempo));
+  if(chegada) chegada.animate([{opacity: 0}, {opacity: 0}], tempo.duration);
+  voo.onfinish = ()=>{
+    el.remove();
+    if(voosDaFoto.get(id) === el) voosDaFoto.delete(id);
+  };
+}
+
+// O texto já nasce com o valor final: em aba escondida, ou se um render()
+// passar por cima, é ele que fica.
+function contarAte(el){
+  const fim = Number(el.dataset.conta);
+  if(!fim || document.hidden) return;
+  const inicio = performance.now();
+  const passo = (agora)=>{
+    if(!el.isConnected || !el.dataset.conta) return;
+    const t = Math.min(1, Math.max(0, agora - inicio) / 1100);
+    el.textContent = desafioNum(fim * (1 - Math.pow(1 - t, 4)));
+    if(t < 1) requestAnimationFrame(passo);
+    else delete el.dataset.conta;
+  };
+  passo(inicio);
 }
 
 /* ---------- Conexões e metas ---------- */
