@@ -171,7 +171,7 @@ Confira o uso no painel uma vez por mês.
 | `APP_ORIGIN` | Opcional, mas recomendado. Origem fixa do app (`https://SEU-APP.vercel.app`). Sem ela, o redirect do callback é montado a partir do header `x-forwarded-host`, que vem do cliente |
 | `TURN_KEY_ID` | Cloudflare (passo 3). Sem ela, as chamadas seguem só com conexão direta |
 | `TURN_KEY_API_TOKEN` | Cloudflare (passo 3) (**secreta**) |
-| `GEMINI_API_KEY` | Google AI Studio, em <https://aistudio.google.com/apikey> (**secreta**). Sem ela, só a foto da refeição não funciona |
+| `GEMINI_API_KEY` | Google AI Studio, em <https://aistudio.google.com/apikey> (**secreta**). Sem ela, só a foto da refeição não funciona; por texto o cálculo é local |
 | `GEMINI_MODELO` | Opcional. Modelo da foto; o padrão é `gemini-3.8-flash` |
 
 > A service role key ignora todo o RLS do Supabase, o client secret dá acesso ao
