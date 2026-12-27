@@ -4792,14 +4792,6 @@
     text-wrap:balance;
   }
 
-  /* Listas longas: o navegador pula o layout do que esta fora da tela. */
-  /* .kb-card fica de fora de proposito: e arrastavel, e pular o layout dele
-     atrapalha a imagem de arraste. */
-  .task-row, .day-task, .dash-meta{
-    content-visibility:auto;
-    contain-intrinsic-size:auto 64px;
-  }
-
   .settings-col-edit:disabled{
     opacity:.3;
     cursor:not-allowed;

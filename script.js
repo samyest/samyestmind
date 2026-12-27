@@ -5789,7 +5789,8 @@ function moverTarefas(desenhar){
   const novos = [...m.querySelectorAll('[data-tarefa]')];
   if(novos.length > MOV_MAX_TAREFAS) return;
   // Todas as medidas antes da primeira animação, para não forçar layout a cada
-  // cartão.
+  // cartão. Não use content-visibility nas linhas: recém-criadas, elas medem a
+  // altura reservada em vez da real, e a lista treme.
   const passos = novos.map(el=>({el, a: antes.get(el.dataset.tarefa), b: el.getBoundingClientRect()}));
   passos.forEach(({el, a, b})=>{
     if(!b.width || b.bottom < 0 || b.top > innerHeight) return;
