@@ -7,10 +7,13 @@ export const config = {maxDuration: 60};
 
 const MAX_BASE64 = 2500000;
 const FOTOS_POR_DIA = 30;
-// Três tentativas de 17s cabem nos 60s da função.
 const PRAZO_IA_MS = 17000;
+// Tudo junto, com folga para responder antes de a Vercel cortar aos 60s.
+const PRAZO_TOTAL_MS = 52000;
+// Menos que isto não dá tempo de a IA olhar uma foto.
+const MINIMO_IA_MS = 5000;
 const MODELO_PADRAO = 'gemini-3.8-flash';
-const MODELOS_RESERVA = ['gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+const MODELOS_RESERVA = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
 const INSTRUCAO = `Você estima calorias e proteína de refeições brasileiras a partir de uma foto.
 Liste cada alimento visível separadamente. Para cada um, estime o peso em gramas da porção pronta para comer que aparece na foto, usando prato, talheres, copos e mãos como escala, e calcule kcal e proteína daquela porção com valores da tabela TACO ou, na falta, de rótulos comuns.
@@ -71,17 +74,43 @@ export function motivoDaFalha(status, detalhe){
   if(status === 401 || status === 403 || /API_KEY_INVALID|API key/i.test(detalhe)) return 'O Google recusou a GEMINI_API_KEY. Confere a chave na Vercel.';
   if(status === 404) return 'O modelo da IA não existe mais. Troca o GEMINI_MODELO na Vercel.';
   if(status === 429) return 'A cota grátis da IA acabou por agora. Tenta mais tarde ou lança por texto.';
-  if(status >= 500) return `A IA do Google está fora do ar ou cheia (erro ${status}). Tenta de novo em instantes.`;
+  if(status >= 500) return `A IA do Google está fora do ar ou cheia (erro ${status}), mesmo tentando várias vezes.`;
   return `A IA recusou o pedido (erro ${status}). O motivo está no log da Vercel.`;
 }
 
-async function perguntar(modelo, pedido){
+const dormirDeVerdade = (ms)=>new Promise(r=>setTimeout(r, ms));
+
+// "Cheia" (503) passa em segundos e é por modelo. Passa por todos e, se nenhum
+// atender, espera 1, 2, 4... segundos e volta ao primeiro até o prazo acabar.
+// Sem cota ou aposentado não muda na mesma foto: sai da fila. Chave ou pedido
+// recusado seria igual em todos, então para ali.
+export async function insistir(modelos, perguntar, {agora = Date.now, dormir = dormirDeVerdade} = {}){
+  const fim = agora() + PRAZO_TOTAL_MS;
+  let fila = [...new Set(modelos)], falha = null, espera = 1000;
+  for(;;){
+    for(const modelo of [...fila]){
+      const resta = fim - agora();
+      if(resta < MINIMO_IA_MS) return {falha};
+      const r = await perguntar(modelo, Math.min(PRAZO_IA_MS, resta));
+      if(r.lido) return {lido: r.lido};
+      if([404, 429].includes(r.status)) fila = fila.filter(m=>m !== modelo);
+      else if(r.status < 500) return {falha: r};
+      // Cheia explica melhor o que fazer do que a cota de um reserva.
+      if(!falha || (falha.status < 500 && r.status >= 500)) falha = r;
+    }
+    if(!fila.length || fim - agora() < espera + MINIMO_IA_MS) return {falha};
+    await dormir(espera);
+    espera *= 2;
+  }
+}
+
+async function perguntar(modelo, pedido, prazo){
   try{
     const r = await buscar(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`, {
       method: 'POST',
       headers: {'x-goog-api-key': env('GEMINI_API_KEY'), 'Content-Type': 'application/json'},
       body: pedido
-    }, PRAZO_IA_MS);
+    }, prazo);
     if(!r.ok) return {status: r.status, detalhe: (await r.text()).slice(0, 500)};
     const lido = lerResposta(await r.json());
     return lido ? {lido} : {status: 502, detalhe: 'resposta sem JSON'};
@@ -117,16 +146,12 @@ export default async function handler(req, res){
       ]}],
       generationConfig: {responseFormat: {text: {mimeType: 'APPLICATION_JSON', schema: ESQUEMA}}}
     });
-    // Modelo lotado, sem cota ou aposentado: o próximo pode estar bem. Chave ou
-    // pedido recusado seria igual em todos, então para no primeiro.
-    let falha = null;
-    for(const modelo of new Set([process.env.GEMINI_MODELO || MODELO_PADRAO, ...MODELOS_RESERVA])){
-      const r = await perguntar(modelo, pedido);
-      if(r.lido) return json(res, 200, {itens: itensValidos(r.lido)});
-      console.error(`[saude/foto] ${modelo} respondeu ${r.status}: ${r.detalhe}`);
-      if(!falha) falha = r;
-      if(![404, 429].includes(r.status) && r.status < 500){ falha = r; break; }
-    }
+    const {lido, falha} = await insistir([process.env.GEMINI_MODELO || MODELO_PADRAO, ...MODELOS_RESERVA], async (modelo, prazo)=>{
+      const r = await perguntar(modelo, pedido, prazo);
+      if(!r.lido) console.error(`[saude/foto] ${modelo} respondeu ${r.status}: ${r.detalhe}`);
+      return r;
+    });
+    if(lido) return json(res, 200, {itens: itensValidos(lido)});
     json(res, falha.status === 429 ? 429 : 502, {error: motivoDaFalha(falha.status, falha.detalhe)});
   }catch(e){
     fail(res, e, 'saude/foto');

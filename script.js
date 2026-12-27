@@ -8165,7 +8165,8 @@ function desafioOnEnter(e, kind){
 /* ---------- Comida: texto livre -> estimativa de calorias e proteína ---------- */
 // Valores por porção, arredondados de tabelas de composição (TACO) e de
 // rótulos comuns. É estimativa: serve pra acompanhar a média do dia, não pra
-// contar grama por grama.
+// contar grama por grama. Aqui fica o básico do dia a dia; o resto está em
+// ALIMENTOS_BANCO, no alimentos.js, que perde para esta lista no empate.
 
 const ALIMENTOS_BASE = [
   {nome:'Kit pão', a:['kit pao'], p:'kit', g:100, kcal:250, prot:14},
@@ -8214,7 +8215,7 @@ const ALIMENTOS_BASE = [
   {nome:'Churrasco', a:['churrasco','picanha'], p:'porção', g:150, kcal:435, prot:37},
   {nome:'Costela', a:['costela'], p:'porção', g:150, kcal:525, prot:30},
   {nome:'Linguiça', a:['linguica','salsichao'], p:'unidade', g:60, kcal:180, prot:9.6},
-  {nome:'Salsicha', a:['salsicha','cachorro quente'], p:'unidade', g:50, kcal:125, prot:6.5},
+  {nome:'Salsicha', a:['salsicha'], p:'unidade', g:50, kcal:125, prot:6.5},
   {nome:'Porco', a:['lombo','carne de porco','porco','bisteca'], p:'porção', g:120, kcal:252, prot:36},
   {nome:'Peixe', a:['peixe','tilapia','file de peixe','merluza'], p:'filé', g:120, kcal:154, prot:31},
   {nome:'Atum', a:['atum'], p:'lata', g:120, kcal:132, prot:29},
@@ -8261,12 +8262,15 @@ const ALIMENTOS_BASE = [
 const UNIDADES_GENERICAS = {
   copo:200, xicara:240, colher:15, colherzinha:5, concha:140, fatia:20, lata:350, pote:100,
   scoop:30, medida:30, dose:30, tigela:300, prato:350, punhado:30, pedaco:100, file:120,
-  escumadeira:90, pacote:100, barra:30, bola:60, garrafa:500, caixinha:200, cacho:100
+  escumadeira:90, pacote:100, barra:30, bola:60, garrafa:500, caixinha:200, cacho:100,
+  taca:150, caneca:300, espeto:80, posta:120, rodela:10, folha:10, fio:5, cuia:200
 };
 const UNIDADES_PORCAO = ['unidade','un','und','porcao','kit'];
 const NUMEROS_ESCRITOS = {um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, meio:0.5, meia:0.5, metade:0.5};
 const PALAVRAS_DE_REFEICAO = ['cafe da manha','almocei','almoco','jantei','jantar','janta','lanche da tarde','lanche','ceia','pre treino','pos treino','comi','tomei','bebi','hoje'];
-const SINGULAR_INTOCAVEL = new Set(['xis','tres','mais','gas','pires','lapis','depois','pois','seis','dois']);
+const SINGULAR_INTOCAVEL = new Set(['xis','tres','mais','gas','pires','lapis','depois','pois','seis','dois','duas']);
+// Nomes com "e" ou "com", que senão virariam dois alimentos.
+const COMIDAS_COM_SEPARADOR = [['agua e sal', 'agua sal'], ['agua com gas', 'agua gas'], ['mac and cheese', 'mac cheese']];
 
 function textoComida(s){
   return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -8299,20 +8303,68 @@ function alimentosConhecidos(){
     kcal: e.value || 0, prot: e.protein || 0,
     proprio: true
   }));
-  const base = ALIMENTOS_BASE.map(f=>({...f, a: f.a.map(x=>singularFrase(textoComida(x)))}));
-  return [...proprios, ...base];
+  return [...proprios, ...alimentosDoApp()];
 }
 
+// São mais de 500 e não mudam: normaliza os nomes uma vez só. Sem o alimentos.js
+// (falha de rede no carregamento), o básico continua funcionando.
+let alimentosDoAppCache = null;
+function alimentosDoApp(){
+  if(!alimentosDoAppCache){
+    const banco = typeof ALIMENTOS_BANCO === 'undefined' ? [] : ALIMENTOS_BANCO;
+    alimentosDoAppCache = [...ALIMENTOS_BASE, ...banco].map(f=>({...f, a: f.a.map(x=>singularFrase(textoComida(x)))}));
+  }
+  return alimentosDoAppCache;
+}
+
+// Vence o nome que começa antes: em português o alimento vem primeiro e o resto
+// só explica ("bolo de chocolate" é bolo). No empate, o nome mais comprido.
 function acharAlimento(seg, lista){
-  let melhor = null, tam = 0;
+  const frase = ` ${seg.replace(/[^a-z]+/g, ' ')} `;
+  let melhor = null, pos = Infinity, tam = 0;
   for(const f of lista){
     for(const alias of f.a){
-      if(alias.length <= tam) continue;
-      const re = new RegExp(`(^|[^a-z])${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z])`);
-      if(re.test(seg)){ melhor = f; tam = alias.length; }
+      const i = frase.indexOf(` ${alias.replace(/[^a-z]+/g, ' ')} `);
+      if(i < 0 || i > pos || (i === pos && alias.length <= tam)) continue;
+      melhor = {comida: f, alias}; pos = i; tam = alias.length;
+    }
+  }
+  if(!melhor) return acharComErro(frase.trim().split(' '), lista, 5);
+  // "estrogonofi de frango" não é frango: o que vem antes pode ser o alimento
+  // escrito errado. Só nome longo, para "molho" não virar milho.
+  const antes = frase.slice(0, pos).trim().split(' ').filter(w=>w.length >= 7 && !(w in UNIDADES_GENERICAS) && !UNIDADES_PORCAO.includes(w));
+  return (antes.length && acharComErro(antes, lista, 7)) || melhor;
+}
+
+// "wafel", "brigadero", "estrogonofi": aceita uma letra errada em nome de cinco
+// ou mais, e duas a partir de nove. A primeira letra precisa bater, e o nome
+// reconhecido aparece no resultado para a pessoa conferir.
+function acharComErro(palavras, lista, minimo){
+  let melhor = null, menor = Infinity;
+  for(const f of lista){
+    for(const alias of f.a){
+      const limite = alias.length >= 9 ? 2 : alias.length >= minimo ? 1 : 0;
+      if(!limite) continue;
+      const n = alias.split(' ').length;
+      for(let i = 0; i + n <= palavras.length; i++){
+        const trecho = palavras.slice(i, i + n).join(' ');
+        if(trecho[0] !== alias[0] || Math.abs(trecho.length - alias.length) > limite) continue;
+        const d = distanciaTexto(trecho, alias);
+        if(d <= limite && d < menor){ melhor = {comida: f, alias: trecho}; menor = d; }
+      }
     }
   }
   return melhor;
+}
+
+function distanciaTexto(a, b){
+  let linha = Array.from({length: b.length + 1}, (_, j)=>j);
+  for(let i = 1; i <= a.length; i++){
+    const nova = [i];
+    for(let j = 1; j <= b.length; j++) nova[j] = Math.min(linha[j] + 1, nova[j - 1] + 1, linha[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    linha = nova;
+  }
+  return linha[b.length];
 }
 
 function lerQuantidade(seg){
@@ -8347,9 +8399,12 @@ function pluralUnidade(u, n){
 
 function calcularItem(seg, lista){
   const limpo = singularFrase(seg);
-  const comida = acharAlimento(limpo, lista);
-  if(!comida) return null;
-  const {n, unidade} = lerQuantidade(seg);
+  const achado = acharAlimento(limpo, lista);
+  if(!achado) return null;
+  const {comida, alias} = achado;
+  // "baião de dois" e "omelete de 2 ovos" têm número no nome, não na quantidade.
+  const temNumero = alias.split(' ').some(w=>/\d/.test(w) || w in NUMEROS_ESCRITOS);
+  const {n, unidade} = lerQuantidade(temNumero ? limpo.replace(alias, ' ').trim() : seg);
   let fator = n;
   let desc = `${desafioNum(n, 2)} ${pluralUnidade(comida.p, n)}`;
   if(['g','gr','grama','ml'].includes(unidade)){ fator = n / comida.g; desc = `${desafioNum(n)}${unidade === 'ml' ? 'ml' : 'g'}`; }
@@ -8358,13 +8413,14 @@ function calcularItem(seg, lista){
     const gramas = (comida.u && comida.u[unidade]) || UNIDADES_GENERICAS[unidade];
     if(gramas){ fator = (n * gramas) / comida.g; desc = `${desafioNum(n, 2)} ${pluralUnidade(unidade, n)}`; }
   }
-  return {nome: comida.nome, desc, kcal: comida.kcal * fator, prot: comida.prot * fator};
+  return {nome: comida.nome, desc, gramas: comida.g * fator, kcal: comida.kcal * fator, prot: comida.prot * fator};
 }
 
 function calcularComida(texto){
   const bruto = String(texto || '');
   let t = textoComida(bruto.includes(':') ? bruto.split(':').pop() : bruto);
   PALAVRAS_DE_REFEICAO.forEach(w=>{ t = t.replace(new RegExp(`(^|[^a-z])${w}($|[^a-z])`, 'g'), ' '); });
+  COMIDAS_COM_SEPARADOR.forEach(([de, para])=>{ t = t.replaceAll(de, para); });
   const lista = alimentosConhecidos();
   const partes = t.split(/\s*(?:[+,;\n]|\be\b|\bcom\b|\bmais\b)\s*/).map(s=>s.trim()).filter(Boolean);
   const itens = [], desconhecidos = [];
@@ -8992,13 +9048,14 @@ async function receberFoto(file){
 // calcular). Nada disso depende da tela aberta: dá para navegar e mandar outra
 // foto no meio.
 let fotoSeq = 0;
-// O que a IA faz, na ordem. A última fase começa quando o servidor desiste do
-// primeiro modelo (17s, em api/saude/foto.mjs).
+// O que a IA faz, na ordem. As duas últimas cobrem o servidor insistindo com
+// outros modelos, por até 52s (api/saude/foto.mjs).
 const FOTO_FASES = [
   {de: 0, texto: 'Olhando o prato'},
   {de: 3500, texto: 'Pesando as porções'},
   {de: 8000, texto: 'Somando calorias e proteína'},
-  {de: 17000, texto: 'Demorando mais que o normal'}
+  {de: 17000, texto: 'Demorando mais que o normal'},
+  {de: 32000, texto: 'Ainda tentando com a IA'}
 ];
 
 function fotoRefeicao(id){
@@ -9036,6 +9093,24 @@ async function analisarFotoRefeicao(id){
   if(erro) Object.assign(foto, {estado: 'erro', erro});
   else Object.assign(foto, {estado: 'pronta', revelar: true, itens: dados.itens.map(i=>({...i, base: {gramas: i.gramas, kcal: i.kcal, proteina: i.proteina}}))});
   atualizarFotos();
+}
+
+// A IA caiu: a pessoa escreve o que tem no prato e o banco de comidas calcula.
+// Vira o mesmo resultado da foto, com as gramas editáveis.
+function calcularFotoPorTexto(id){
+  const foto = fotoRefeicao(id);
+  if(!foto || foto.estado !== 'erro') return;
+  const campo = document.getElementById(`saude-foto-obs-${id}`);
+  if(!foto.obs.trim()){ showToast('Escreve o que tem no prato', 'erro'); if(campo) campo.focus(); return; }
+  const p = calcularComida(foto.obs);
+  const itens = p.itens.filter(i=>i.gramas > 0).map(i=>{
+    const base = {gramas: Math.max(1, Math.round(i.gramas)), kcal: i.kcal, proteina: i.prot};
+    return {nome: i.nome, ...base, confianca: 'media', base};
+  });
+  if(!itens.length){ showToast('Não reconheci nenhum alimento. Tenta separar com vírgula.', 'erro'); if(campo) campo.focus(); return; }
+  Object.assign(foto, {estado: 'pronta', erro: '', revelar: true, itens});
+  atualizarFotos();
+  if(p.desconhecidos.length) showToast(`Não reconheci: ${p.desconhecidos.join(', ')}`, 'erro');
 }
 
 function faseDaFoto(f){
@@ -9171,7 +9246,13 @@ function renderCartaoFoto(f){
   // Só o primeiro desenho do resultado tem a revelação; os próximos vêm prontos.
   const revela = f.revelar && temItens;
   f.revelar = false;
-  const obs = `
+  const semIa = f.estado === 'erro';
+  const obs = semIa ? `
+    <label class="saude-rotulo" for="saude-foto-obs-${f.id}">Escreve o que tem no prato que eu calculo sem a IA</label>
+    <div class="saude-foto-obs">
+      <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 2 waffles + 1 colher de mel" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();calcularFotoPorTexto(${f.id});}">
+      <button class="btn-primary" onclick="calcularFotoPorTexto(${f.id})">Calcular</button>
+    </div>` : `
     <label class="saude-rotulo" for="saude-foto-obs-${f.id}">${temItens ? 'Faltou algo? Escreve e calcula de novo' : 'Algo que a foto não mostra? (opcional)'}</label>
     <div class="saude-foto-obs">
       <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 5 colheres de arroz, frango na air fryer" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();analisarFotoRefeicao(${f.id});}">
@@ -9213,6 +9294,7 @@ function renderCartaoFoto(f){
       ${obs}
       <div class="desafio-preview-acoes">
         <button class="btn-secondary" onclick="descartarFotoRefeicao(${f.id})">Descartar</button>
+        ${semIa ? `<button class="btn-secondary" onclick="analisarFotoRefeicao(${f.id})">Tentar a foto de novo</button>` : ''}
         ${temItens ? `<button class="btn-primary" onclick="adicionarFotoAoDia(${f.id})">Adicionar ao dia</button>` : ''}
       </div>
     </div>`;
