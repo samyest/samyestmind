@@ -185,9 +185,9 @@ Rode `supabase/saude.sql` (depois do `desafio_v2.sql`). A última linha deve vir
 `true`. A área aparece só para a conta dona, na barra lateral e no topo do celular.
 
 - **Foto:** crie a `GEMINI_API_KEY`, coloque na Vercel e publique de novo.
-- **Hevy:** em **Saúde → Conexões**, cole a chave de
+- **Hevy:** em **Configurações → Integrações**, cole a chave de
   <https://hevy.com/settings?developer>. Precisa do Hevy Pro.
-- **iPhone:** em **Saúde → Conexões**, gere a chave. Quem envia pode ser:
+- **iPhone:** em **Configurações → Integrações**, gere a chave. Quem envia pode ser:
   - o app **Health Auto Export** (plano pago): automação **REST API**, formato JSON,
     dados agrupados por dia, com a URL e o cabeçalho `Authorization` da tela;
   - o **Atalhos**, de graça: buscar as amostras de hoje no app Saúde, somar, e

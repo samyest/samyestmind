@@ -12,7 +12,8 @@ reduzir a barriga sem perder músculo, e para isso faltam a cintura e a média d
 
 ## Decisões
 
-1. **Uma tela Saúde, só da conta dona.** Hoje, Evolução e Conexões.
+1. **Uma tela Saúde, só da conta dona.** Hoje, Evolução e Metas. Hevy e iPhone se ligam
+   em Configurações → Integrações, junto do Google Agenda, e só aparecem para ela.
 2. **Comida, peso e cintura continuam em `challenge_entries`.** Um lançamento feito na
    Saúde aparece no Desafio e vice-versa. As metas salvas na Saúde passam a valer nos
    dois; enquanto não forem salvas, valem as do Desafio.
