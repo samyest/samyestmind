@@ -8,8 +8,9 @@ O `README.md` cobre a configuração do Google, do Supabase e das variáveis de 
 
 Sem framework e sem build step. Não existe `package.json`; nada é compilado.
 
-- **Front** — `index.html`, `styles.css` (~7.300 linhas), `script.js` (~16.000 linhas),
-  em HTML/CSS/JS puro. Todo o app vive nesses três arquivos.
+- **Front** — `index.html`, `styles.css` (~7.700 linhas), `script.js` (~18.000 linhas),
+  em HTML/CSS/JS puro. Todo o app vive nesses três arquivos. O `alimentos.js` é só
+  dado: o banco de comidas da área Saúde, com a fonte de cada valor.
 - **Componentes** — daisyUI com prefixo `d-` (`d-btn`, `d-input`…), em
   `vendor/daisyui-<versão>.css`. O arquivo é gerado e versionado; o deploy continua
   sem build. Ver a RFC 0008 e a regra abaixo.

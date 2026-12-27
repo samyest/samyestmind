@@ -249,8 +249,14 @@ function openSettings(){
   renderSettingsColumnsList();
   renderSettingsRoutinesList();
   updateGoogleStatusUI();
+  desenharIntegracoes();
   abrirSecaoConfig(secaoConfig, false);
   document.getElementById('settings-modal').classList.add('open');
+}
+
+function abrirIntegracoes(){
+  secaoConfig = 'integracoes';
+  openSettings();
 }
 
 // Seção aberta nas Configurações; volta na mesma ao reabrir na mesma visita.
@@ -271,6 +277,7 @@ function abrirSecaoConfig(secao, focar){
   if(ativa && ativa.scrollIntoView) ativa.scrollIntoView({block: 'nearest', inline: 'nearest'});
   const paineis = document.querySelector('#settings-modal .set-paineis');
   if(paineis) paineis.scrollTop = 0;
+  if(secao === 'integracoes') carregarConexoesSaude();
 }
 
 // Setas trocam de seção, como numa lista de abas de verdade.
@@ -489,6 +496,7 @@ function closeSettings(){
   const original = state.savedTheme || 'vidro';
   if(currentTheme !== original) applyTheme(original);
   document.getElementById('settings-modal').classList.remove('open');
+  esquecerChaveIphone();
 }
 
 function selectTheme(name){
@@ -533,6 +541,7 @@ async function saveSettings(){
   state.soundEnabled = soundEnabled;
   const fonteOk = await salvarFonteNome();
   document.getElementById('settings-modal').classList.remove('open');
+  esquecerChaveIphone();
   render();
   if(fonteOk) showToast('Configurações salvas');
   if(chamada) desenharChamada();
@@ -5789,7 +5798,8 @@ function moverTarefas(desenhar){
   const novos = [...m.querySelectorAll('[data-tarefa]')];
   if(novos.length > MOV_MAX_TAREFAS) return;
   // Todas as medidas antes da primeira animação, para não forçar layout a cada
-  // cartão.
+  // cartão. Não use content-visibility nas linhas: recém-criadas, elas medem a
+  // altura reservada em vez da real, e a lista treme.
   const passos = novos.map(el=>({el, a: antes.get(el.dataset.tarefa), b: el.getBoundingClientRect()}));
   passos.forEach(({el, a, b})=>{
     if(!b.width || b.bottom < 0 || b.top > innerHeight) return;
@@ -8164,7 +8174,8 @@ function desafioOnEnter(e, kind){
 /* ---------- Comida: texto livre -> estimativa de calorias e proteína ---------- */
 // Valores por porção, arredondados de tabelas de composição (TACO) e de
 // rótulos comuns. É estimativa: serve pra acompanhar a média do dia, não pra
-// contar grama por grama.
+// contar grama por grama. Aqui fica o básico do dia a dia; o resto está em
+// ALIMENTOS_BANCO, no alimentos.js, que perde para esta lista no empate.
 
 const ALIMENTOS_BASE = [
   {nome:'Kit pão', a:['kit pao'], p:'kit', g:100, kcal:250, prot:14},
@@ -8213,7 +8224,7 @@ const ALIMENTOS_BASE = [
   {nome:'Churrasco', a:['churrasco','picanha'], p:'porção', g:150, kcal:435, prot:37},
   {nome:'Costela', a:['costela'], p:'porção', g:150, kcal:525, prot:30},
   {nome:'Linguiça', a:['linguica','salsichao'], p:'unidade', g:60, kcal:180, prot:9.6},
-  {nome:'Salsicha', a:['salsicha','cachorro quente'], p:'unidade', g:50, kcal:125, prot:6.5},
+  {nome:'Salsicha', a:['salsicha'], p:'unidade', g:50, kcal:125, prot:6.5},
   {nome:'Porco', a:['lombo','carne de porco','porco','bisteca'], p:'porção', g:120, kcal:252, prot:36},
   {nome:'Peixe', a:['peixe','tilapia','file de peixe','merluza'], p:'filé', g:120, kcal:154, prot:31},
   {nome:'Atum', a:['atum'], p:'lata', g:120, kcal:132, prot:29},
@@ -8260,12 +8271,15 @@ const ALIMENTOS_BASE = [
 const UNIDADES_GENERICAS = {
   copo:200, xicara:240, colher:15, colherzinha:5, concha:140, fatia:20, lata:350, pote:100,
   scoop:30, medida:30, dose:30, tigela:300, prato:350, punhado:30, pedaco:100, file:120,
-  escumadeira:90, pacote:100, barra:30, bola:60, garrafa:500, caixinha:200, cacho:100
+  escumadeira:90, pacote:100, barra:30, bola:60, garrafa:500, caixinha:200, cacho:100,
+  taca:150, caneca:300, espeto:80, posta:120, rodela:10, folha:10, fio:5, cuia:200
 };
 const UNIDADES_PORCAO = ['unidade','un','und','porcao','kit'];
 const NUMEROS_ESCRITOS = {um:1, uma:1, dois:2, duas:2, tres:3, quatro:4, cinco:5, seis:6, sete:7, oito:8, nove:9, dez:10, meio:0.5, meia:0.5, metade:0.5};
 const PALAVRAS_DE_REFEICAO = ['cafe da manha','almocei','almoco','jantei','jantar','janta','lanche da tarde','lanche','ceia','pre treino','pos treino','comi','tomei','bebi','hoje'];
-const SINGULAR_INTOCAVEL = new Set(['xis','tres','mais','gas','pires','lapis','depois','pois','seis','dois']);
+const SINGULAR_INTOCAVEL = new Set(['xis','tres','mais','gas','pires','lapis','depois','pois','seis','dois','duas']);
+// Nomes com "e" ou "com", que senão virariam dois alimentos.
+const COMIDAS_COM_SEPARADOR = [['agua e sal', 'agua sal'], ['agua com gas', 'agua gas'], ['mac and cheese', 'mac cheese']];
 
 function textoComida(s){
   return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -8298,20 +8312,68 @@ function alimentosConhecidos(){
     kcal: e.value || 0, prot: e.protein || 0,
     proprio: true
   }));
-  const base = ALIMENTOS_BASE.map(f=>({...f, a: f.a.map(x=>singularFrase(textoComida(x)))}));
-  return [...proprios, ...base];
+  return [...proprios, ...alimentosDoApp()];
 }
 
+// São mais de 500 e não mudam: normaliza os nomes uma vez só. Sem o alimentos.js
+// (falha de rede no carregamento), o básico continua funcionando.
+let alimentosDoAppCache = null;
+function alimentosDoApp(){
+  if(!alimentosDoAppCache){
+    const banco = typeof ALIMENTOS_BANCO === 'undefined' ? [] : ALIMENTOS_BANCO;
+    alimentosDoAppCache = [...ALIMENTOS_BASE, ...banco].map(f=>({...f, a: f.a.map(x=>singularFrase(textoComida(x)))}));
+  }
+  return alimentosDoAppCache;
+}
+
+// Vence o nome que começa antes: em português o alimento vem primeiro e o resto
+// só explica ("bolo de chocolate" é bolo). No empate, o nome mais comprido.
 function acharAlimento(seg, lista){
-  let melhor = null, tam = 0;
+  const frase = ` ${seg.replace(/[^a-z]+/g, ' ')} `;
+  let melhor = null, pos = Infinity, tam = 0;
   for(const f of lista){
     for(const alias of f.a){
-      if(alias.length <= tam) continue;
-      const re = new RegExp(`(^|[^a-z])${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z])`);
-      if(re.test(seg)){ melhor = f; tam = alias.length; }
+      const i = frase.indexOf(` ${alias.replace(/[^a-z]+/g, ' ')} `);
+      if(i < 0 || i > pos || (i === pos && alias.length <= tam)) continue;
+      melhor = {comida: f, alias}; pos = i; tam = alias.length;
+    }
+  }
+  if(!melhor) return acharComErro(frase.trim().split(' '), lista, 5);
+  // "estrogonofi de frango" não é frango: o que vem antes pode ser o alimento
+  // escrito errado. Só nome longo, para "molho" não virar milho.
+  const antes = frase.slice(0, pos).trim().split(' ').filter(w=>w.length >= 7 && !(w in UNIDADES_GENERICAS) && !UNIDADES_PORCAO.includes(w));
+  return (antes.length && acharComErro(antes, lista, 7)) || melhor;
+}
+
+// "wafel", "brigadero", "estrogonofi": aceita uma letra errada em nome de cinco
+// ou mais, e duas a partir de nove. A primeira letra precisa bater, e o nome
+// reconhecido aparece no resultado para a pessoa conferir.
+function acharComErro(palavras, lista, minimo){
+  let melhor = null, menor = Infinity;
+  for(const f of lista){
+    for(const alias of f.a){
+      const limite = alias.length >= 9 ? 2 : alias.length >= minimo ? 1 : 0;
+      if(!limite) continue;
+      const n = alias.split(' ').length;
+      for(let i = 0; i + n <= palavras.length; i++){
+        const trecho = palavras.slice(i, i + n).join(' ');
+        if(trecho[0] !== alias[0] || Math.abs(trecho.length - alias.length) > limite) continue;
+        const d = distanciaTexto(trecho, alias);
+        if(d <= limite && d < menor){ melhor = {comida: f, alias: trecho}; menor = d; }
+      }
     }
   }
   return melhor;
+}
+
+function distanciaTexto(a, b){
+  let linha = Array.from({length: b.length + 1}, (_, j)=>j);
+  for(let i = 1; i <= a.length; i++){
+    const nova = [i];
+    for(let j = 1; j <= b.length; j++) nova[j] = Math.min(linha[j] + 1, nova[j - 1] + 1, linha[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    linha = nova;
+  }
+  return linha[b.length];
 }
 
 function lerQuantidade(seg){
@@ -8346,9 +8408,12 @@ function pluralUnidade(u, n){
 
 function calcularItem(seg, lista){
   const limpo = singularFrase(seg);
-  const comida = acharAlimento(limpo, lista);
-  if(!comida) return null;
-  const {n, unidade} = lerQuantidade(seg);
+  const achado = acharAlimento(limpo, lista);
+  if(!achado) return null;
+  const {comida, alias} = achado;
+  // "baião de dois" e "omelete de 2 ovos" têm número no nome, não na quantidade.
+  const temNumero = alias.split(' ').some(w=>/\d/.test(w) || w in NUMEROS_ESCRITOS);
+  const {n, unidade} = lerQuantidade(temNumero ? limpo.replace(alias, ' ').trim() : seg);
   let fator = n;
   let desc = `${desafioNum(n, 2)} ${pluralUnidade(comida.p, n)}`;
   if(['g','gr','grama','ml'].includes(unidade)){ fator = n / comida.g; desc = `${desafioNum(n)}${unidade === 'ml' ? 'ml' : 'g'}`; }
@@ -8357,13 +8422,14 @@ function calcularItem(seg, lista){
     const gramas = (comida.u && comida.u[unidade]) || UNIDADES_GENERICAS[unidade];
     if(gramas){ fator = (n * gramas) / comida.g; desc = `${desafioNum(n, 2)} ${pluralUnidade(unidade, n)}`; }
   }
-  return {nome: comida.nome, desc, kcal: comida.kcal * fator, prot: comida.prot * fator};
+  return {nome: comida.nome, desc, gramas: comida.g * fator, kcal: comida.kcal * fator, prot: comida.prot * fator};
 }
 
 function calcularComida(texto){
   const bruto = String(texto || '');
   let t = textoComida(bruto.includes(':') ? bruto.split(':').pop() : bruto);
   PALAVRAS_DE_REFEICAO.forEach(w=>{ t = t.replace(new RegExp(`(^|[^a-z])${w}($|[^a-z])`, 'g'), ' '); });
+  COMIDAS_COM_SEPARADOR.forEach(([de, para])=>{ t = t.replaceAll(de, para); });
   const lista = alimentosConhecidos();
   const partes = t.split(/\s*(?:[+,;\n]|\be\b|\bcom\b|\bmais\b)\s*/).map(s=>s.trim()).filter(Boolean);
   const itens = [], desconhecidos = [];
@@ -8812,7 +8878,7 @@ const SAUDE_PADRAO = {kcal: 2350, proteina: 140, passos: 8000};
 const SAUDE_ABAS = [
   {key:'hoje', label:'Hoje'},
   {key:'evolucao', label:'Evolução'},
-  {key:'conexoes', label:'Conexões'}
+  {key:'metas', label:'Metas'}
 ];
 const FOTO_LADO_MAX = 1280;
 
@@ -8838,7 +8904,6 @@ function goSaude(){
 
 function setSaudeAba(aba){
   state.saude.aba = aba;
-  state.saude.chaveNova = null;
   render();
   window.scrollTo(0,0);
 }
@@ -8871,6 +8936,8 @@ async function loadSaude(){
   ]);
   state.saude.carregando = false;
   state.saude.carregado = true;
+  saudeDiasEm = Date.now();
+  if(!saudeTimer) saudeTimer = setInterval(()=>{ if(state.view === 'saude') atualizarDiasSaude(); }, SAUDE_DIAS_A_CADA);
   state.saude.precisaSql = !!(metas.error || dias.error || treinos.error);
   if(!state.saude.precisaSql){
     state.saude.metas = metas.data || null;
@@ -8879,19 +8946,46 @@ async function loadSaude(){
   }
   state.saude.conexoes = conexoes.dados || null;
   state.saude.erroConexoes = conexoes.erro || '';
-  if(state.view === 'saude') desafioRerender();
+  redesenharConexoes();
   const c = state.saude.conexoes;
   if(c && c.hevy && Date.now() - new Date(c.hevy_sync_em || 0).getTime() > SAUDE_HEVY_A_CADA) sincronizarHevy(true);
 }
 
+// O iPhone envia quando quer, e a tela só mostrava o que já existia ao abrir.
+// Busca de novo a cada minuto com a Saúde aberta, ao voltar para a aba e ao
+// entrar na tela. Troca só o cartão: um render() apagaria a comida ou o peso
+// que a pessoa está digitando.
+const SAUDE_DIAS_A_CADA = 60 * 1000;
+let saudeTimer = null;
+let saudeDiasEm = 0;
+async function atualizarDiasSaude(){
+  if(!session || !isDesafioOwner() || !state.saude.carregado || state.saude.carregando || state.saude.precisaSql || document.hidden) return;
+  saudeDiasEm = Date.now();
+  const {data, error} = await sb.from('saude_dias').select('*').gte('day', desafioAddDays(todayIso(), -1));
+  if(error){ console.error(error); return; }
+  (data || []).forEach(d=>{ state.saude.dias[d.day] = d; });
+  const cartao = document.getElementById('saude-movimento');
+  if(!cartao) return;
+  const novo = document.createElement('div');
+  novo.innerHTML = renderSaudeMovimento();
+  const el = novo.firstElementChild;
+  if(el.dataset.versao === cartao.dataset.versao) return;
+  cartao.replaceWith(el);
+  if(!semMovimento()) el.animate([{opacity: .4}, {opacity: 1}], {duration: 260, easing: MOV_CURVA});
+}
+
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState === 'visible' && state.view === 'saude') atualizarDiasSaude();
+});
+
 async function sincronizarHevy(silencioso){
   if(state.saude.sincronizando) return;
   state.saude.sincronizando = true;
-  if(state.view === 'saude') desafioRerender();
+  redesenharConexoes();
   const {dados, erro} = await apiSaude('hevy', {});
   state.saude.sincronizando = false;
   if(erro){
-    if(state.view === 'saude') desafioRerender();
+    redesenharConexoes();
     if(!silencioso) showToast(erro, 'erro');
     return;
   }
@@ -8963,13 +9057,14 @@ async function receberFoto(file){
 // calcular). Nada disso depende da tela aberta: dá para navegar e mandar outra
 // foto no meio.
 let fotoSeq = 0;
-// O que a IA faz, na ordem. A última fase começa quando o servidor desiste do
-// primeiro modelo (17s, em api/saude/foto.mjs).
+// O que a IA faz, na ordem. As duas últimas cobrem o servidor insistindo com
+// outros modelos, por até 52s (api/saude/foto.mjs).
 const FOTO_FASES = [
   {de: 0, texto: 'Olhando o prato'},
   {de: 3500, texto: 'Pesando as porções'},
   {de: 8000, texto: 'Somando calorias e proteína'},
-  {de: 17000, texto: 'Demorando mais que o normal'}
+  {de: 17000, texto: 'Demorando mais que o normal'},
+  {de: 32000, texto: 'Ainda tentando com a IA'}
 ];
 
 function fotoRefeicao(id){
@@ -9007,6 +9102,24 @@ async function analisarFotoRefeicao(id){
   if(erro) Object.assign(foto, {estado: 'erro', erro});
   else Object.assign(foto, {estado: 'pronta', revelar: true, itens: dados.itens.map(i=>({...i, base: {gramas: i.gramas, kcal: i.kcal, proteina: i.proteina}}))});
   atualizarFotos();
+}
+
+// A IA caiu: a pessoa escreve o que tem no prato e o banco de comidas calcula.
+// Vira o mesmo resultado da foto, com as gramas editáveis.
+function calcularFotoPorTexto(id){
+  const foto = fotoRefeicao(id);
+  if(!foto || foto.estado !== 'erro') return;
+  const campo = document.getElementById(`saude-foto-obs-${id}`);
+  if(!foto.obs.trim()){ showToast('Escreve o que tem no prato', 'erro'); if(campo) campo.focus(); return; }
+  const p = calcularComida(foto.obs);
+  const itens = p.itens.filter(i=>i.gramas > 0).map(i=>{
+    const base = {gramas: Math.max(1, Math.round(i.gramas)), kcal: i.kcal, proteina: i.prot};
+    return {nome: i.nome, ...base, confianca: 'media', base};
+  });
+  if(!itens.length){ showToast('Não reconheci nenhum alimento. Tenta separar com vírgula.', 'erro'); if(campo) campo.focus(); return; }
+  Object.assign(foto, {estado: 'pronta', erro: '', revelar: true, itens});
+  atualizarFotos();
+  if(p.desconhecidos.length) showToast(`Não reconheci: ${p.desconhecidos.join(', ')}`, 'erro');
 }
 
 function faseDaFoto(f){
@@ -9142,7 +9255,13 @@ function renderCartaoFoto(f){
   // Só o primeiro desenho do resultado tem a revelação; os próximos vêm prontos.
   const revela = f.revelar && temItens;
   f.revelar = false;
-  const obs = `
+  const semIa = f.estado === 'erro';
+  const obs = semIa ? `
+    <label class="saude-rotulo" for="saude-foto-obs-${f.id}">Escreve o que tem no prato que eu calculo sem a IA</label>
+    <div class="saude-foto-obs">
+      <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 2 waffles + 1 colher de mel" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();calcularFotoPorTexto(${f.id});}">
+      <button class="btn-primary" onclick="calcularFotoPorTexto(${f.id})">Calcular</button>
+    </div>` : `
     <label class="saude-rotulo" for="saude-foto-obs-${f.id}">${temItens ? 'Faltou algo? Escreve e calcula de novo' : 'Algo que a foto não mostra? (opcional)'}</label>
     <div class="saude-foto-obs">
       <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 5 colheres de arroz, frango na air fryer" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();analisarFotoRefeicao(${f.id});}">
@@ -9184,6 +9303,7 @@ function renderCartaoFoto(f){
       ${obs}
       <div class="desafio-preview-acoes">
         <button class="btn-secondary" onclick="descartarFotoRefeicao(${f.id})">Descartar</button>
+        ${semIa ? `<button class="btn-secondary" onclick="analisarFotoRefeicao(${f.id})">Tentar a foto de novo</button>` : ''}
         ${temItens ? `<button class="btn-primary" onclick="adicionarFotoAoDia(${f.id})">Adicionar ao dia</button>` : ''}
       </div>
     </div>`;
@@ -9312,12 +9432,71 @@ function contarAte(el){
 
 /* ---------- Conexões e metas ---------- */
 
+// As conexões ficam em Configurações → Integrações, mas os cartões da Saúde
+// também mudam conforme o que está ligado.
+function redesenharConexoes(){
+  if(state.view === 'saude') desafioRerender();
+  desenharIntegracoes();
+}
+
+// Relê a situação ao abrir a seção: o último envio do iPhone muda sozinho.
+// O número evita que esta leitura desfaça o que a pessoa ligou no meio dela.
+let conexoesSaudeVersao = 0;
+async function carregarConexoesSaude(){
+  if(!isDesafioOwner() || state.saude.carregando) return;
+  const versao = conexoesSaudeVersao;
+  const {dados, erro} = await apiSaude('conexoes');
+  if(versao !== conexoesSaudeVersao) return;
+  const antes = state.saude.conexoes;
+  if(dados) state.saude.conexoes = dados;
+  state.saude.erroConexoes = erro || '';
+  const chegou = dados && antes && antes.iphone && !antes.iphone_recebido_em && dados.iphone_recebido_em;
+  if(chegou){
+    showToast('O iPhone mandou os primeiros dados');
+    if(state.view === 'saude') atualizarDiasSaude();
+  }
+  // Com o tutorial aberto isto roda a cada 5s: redesenhar sem mudança reiniciaria
+  // a animação e fecharia o que a pessoa abriu.
+  if(chegou) redesenharConexoes();
+  else if(!antes || JSON.stringify(antes) !== JSON.stringify(state.saude.conexoes)) desenharIntegracoes();
+  vigiarEnvioIphone();
+}
+
+// Enquanto o tutorial espera o primeiro envio, confere de 5 em 5 segundos.
+let envioIphoneTimer = null;
+function esperandoIphone(){
+  const c = state.saude.conexoes;
+  return document.getElementById('settings-modal').classList.contains('open') && secaoConfig === 'integracoes'
+    && state.saude.tutorial && c && c.iphone && !c.iphone_recebido_em;
+}
+function vigiarEnvioIphone(){
+  clearTimeout(envioIphoneTimer);
+  if(!esperandoIphone()) return;
+  envioIphoneTimer = setTimeout(async ()=>{
+    if(esperandoIphone() && !document.hidden) await carregarConexoesSaude();
+    vigiarEnvioIphone();
+  }, 5000);
+}
+
+// A chave aparece uma vez só: fechou as Configurações, sai da memória e da tela.
+function esquecerChaveIphone(){
+  if(!state.saude.chaveNova) return;
+  state.saude.chaveNova = null;
+  desenharIntegracoes();
+}
+
 async function acaoConexaoSaude(corpo, aviso){
+  conexoesSaudeVersao++;
   const {dados, erro} = await apiSaude('conexoes', corpo);
   if(erro){ showToast(erro, 'erro'); return null; }
-  state.saude.conexoes = dados;
-  state.saude.chaveNova = dados.chave_iphone || null;
-  desafioRerender();
+  conexoesSaudeVersao++;
+  // A chave fica só em chaveNova, que é apagada ao fechar as Configurações.
+  const {chave_iphone, ...situacao} = dados;
+  state.saude.conexoes = situacao;
+  state.saude.chaveNova = chave_iphone || null;
+  const campo = document.getElementById('saude-hevy-chave');
+  if(campo && dados.hevy) campo.value = '';
+  redesenharConexoes();
   if(aviso) showToast(aviso);
   return dados;
 }
@@ -9330,19 +9509,157 @@ async function ligarHevy(){
 }
 
 async function desligarHevy(){
-  if(!await confirmar('Os treinos que já vieram continuam aqui.', {title: 'Desligar o Hevy?', okLabel: 'Desligar'})) return;
-  acaoConexaoSaude({acao: 'desligar_hevy'}, 'Hevy desligado');
+  if(!await confirmar('Os treinos que já vieram continuam aqui.', {title: 'Desconectar o Hevy?', okLabel: 'Desconectar'})) return;
+  acaoConexaoSaude({acao: 'desligar_hevy'}, 'Hevy desconectado');
 }
 
 async function gerarChaveIphone(){
   const c = state.saude.conexoes;
   if(c && c.iphone && !await confirmar('A chave atual para de funcionar na hora. Você vai precisar trocar no iPhone.', {title: 'Gerar outra chave?', okLabel: 'Gerar'})) return;
-  acaoConexaoSaude({acao: 'gerar_chave_iphone'});
+  if(await acaoConexaoSaude({acao: 'gerar_chave_iphone'})) irPassoIphone(0);
+}
+
+/* Tutorial da Saúde da Apple ---------------------------------------------- */
+
+const ICONES_TUT = {
+  url: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  coracao: '<path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0112 7.4 4.2 4.2 0 0119.5 10c0 5.4-7.5 10-7.5 10z"/>',
+  relogio: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>',
+  iphone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  tela: '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M9 20h6M12 16.5V20"/>'
+};
+const iconeTut = (nome)=>`<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONES_TUT[nome]}</svg>`;
+
+// linhas: [rótulo, conteúdo, botão]
+function acaoTut(icone, cor, nome, linhas){
+  return `<div class="tut-acao">
+    <div class="tut-acao-nome"><span class="tut-icone" style="--tut-cor:${cor}">${iconeTut(icone)}</span>${nome}</div>
+    ${linhas.map(([rotulo, valor, botao])=>`<div class="tut-linha"><span>${rotulo}</span>${valor}${botao || ''}</div>`).join('')}
+  </div>`;
+}
+
+const PASSOS_IPHONE = [
+  {titulo: 'Crie um atalho no iPhone', corpo: ()=>`
+    <p class="tut-texto">Abra o app <strong>Atalhos</strong>, toque em <strong>+</strong> e busque esta ação:</p>
+    ${acaoTut('url', 'var(--palette-8)', 'Obter Conteúdo de URL', [])}
+    <p class="tut-texto">${/iPhone/.test(navigator.userAgent)
+      ? '<a href="shortcuts://create-shortcut">Criar o atalho agora</a>'
+      : 'Está no computador? Abra esta tela no iPhone e gere a chave por lá: fica mais fácil de copiar.'}</p>`},
+  {titulo: 'Cole o endereço e a chave', corpo: ()=>{
+    const chave = state.saude.chaveNova;
+    const v = (t)=>`<span class="tut-valor">${t}</span>`;
+    return `
+    <p class="tut-texto">Na ação, cole o endereço e toque em <strong>Mostrar Mais</strong> para ver o resto.</p>
+    ${acaoTut('url', 'var(--palette-8)', 'Obter Conteúdo de URL', [
+      ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="btn-secondary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
+      ['Método', v('POST')],
+      ['Cabeçalhos', v('Authorization')],
+      ['Valor', `<input class="tut-copia" id="saude-cabecalho" aria-label="Valor do cabeçalho Authorization" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '']
+    ])}
+    <p class="tut-texto">${chave ? 'Copie a chave antes de fechar as Configurações: depois ela não aparece mais.' : 'A chave só pode ser copiada logo depois de criada. Se você não copiou, gere outra.'}</p>`;
+  }},
+  {titulo: 'Mande um teste', corpo: ()=>{
+    const c = state.saude.conexoes;
+    const veio = c && c.iphone_recebido_em;
+    return `
+    <p class="tut-texto">Ainda na mesma ação, escolha o corpo <strong>JSON</strong>, adicione um campo de texto e toque em ▶ para executar.</p>
+    ${acaoTut('url', 'var(--palette-8)', 'Obter Conteúdo de URL', [
+      ['Corpo', '<span class="tut-valor">JSON</span>'],
+      ['passos', '<span class="tut-valor">1</span>']
+    ])}
+    <div class="tut-envio ${veio ? 'chegou' : ''}" role="status">
+      ${iconeTut('iphone')}<div class="tut-fio"></div>${iconeTut('tela')}
+      <p>${veio ? `Chegou! Último envio às ${new Date(veio).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}.` : 'Esperando o iPhone. Esta tela avisa sozinha quando chegar.'}</p>
+    </div>`;
+  }},
+  {titulo: 'Troque o teste pelos dados do relógio', corpo: ()=>`
+    <p class="tut-texto">Antes da ação de URL, adicione esta busca. Depois troque o <strong>1</strong> do campo <strong>passos</strong> pelo resultado dela.</p>
+    ${acaoTut('coracao', 'var(--danger)', 'Buscar Amostras de Saúde', [
+      ['Tipo', '<span class="tut-valor">Passos</span>'],
+      ['Data de Início', '<span class="tut-valor">é hoje</span>'],
+      ['Fonte', '<span class="tut-valor">seu Apple Watch</span>'],
+      ['Agrupar por', '<span class="tut-valor">Dia</span>']
+    ])}
+    <p class="tut-texto">Sem a <strong>Fonte</strong>, os passos do iPhone e do relógio se somam em dobro. Para trazer mais dados, repita a busca com outro tipo e crie o campo com este nome:</p>
+    ${acaoTut('mais', 'var(--done)', 'Outros campos do JSON', [
+      ['Energia Ativa', '<span class="tut-valor">kcal_ativas</span>'],
+      ['Exercício', '<span class="tut-valor">exercicio_min</span>']
+    ])}`},
+  {titulo: 'Deixe automático', corpo: ()=>`
+    <p class="tut-texto">No Atalhos, abra <strong>Automação</strong>, toque em <strong>+</strong> e escolha <strong>App</strong>. Use um que você abre todo dia.</p>
+    ${acaoTut('relogio', 'var(--waiting)', 'Automação', [
+      ['Quando', '<span class="tut-valor">WhatsApp é aberto</span>'],
+      ['Executar', '<span class="tut-valor">Imediatamente</span>'],
+      ['Fazer', '<span class="tut-valor">o atalho que você criou</span>']
+    ])}
+    <p class="tut-texto">Evite um horário fixo: com o iPhone bloqueado, o Atalhos não consegue ler os dados do app Saúde.</p>`}
+];
+
+function tutorialIphone(){
+  const t = state.saude.tutorial;
+  const p = PASSOS_IPHONE[t.passo];
+  const ultimo = t.passo === PASSOS_IPHONE.length - 1;
+  const entra = t.de === null ? '' : 'entra';
+  return `
+    <div class="tut" id="tut-iphone" role="group" aria-label="Como conectar a Saúde da Apple">
+      <div class="tut-topo">
+        <div class="tut-trilha">${PASSOS_IPHONE.map((x, i)=>`<button type="button" class="${i <= t.passo ? 'feito' : ''}" aria-label="Passo ${i + 1}: ${x.titulo}" ${i === t.passo ? 'aria-current="step"' : ''} onclick="irPassoIphone(${i})"></button>`).join('')}</div>
+        <span class="tut-conta">${t.passo + 1} de ${PASSOS_IPHONE.length}</span>
+      </div>
+      <div class="tut-passo ${entra}" style="--tut-de:${t.de > t.passo ? '-14px' : '14px'}">
+        <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${p.titulo}</h5>
+        ${p.corpo()}
+      </div>
+      <div class="tut-pe">
+        ${t.passo ? `<button class="btn-secondary" onclick="irPassoIphone(${t.passo - 1})">Voltar</button>` : '<span></span>'}
+        ${ultimo ? '<button class="btn-primary" onclick="fecharTutorialIphone()">Concluir</button>' : `<button class="btn-primary" onclick="irPassoIphone(${t.passo + 1})">Próximo</button>`}
+      </div>
+    </div>
+    <details class="tut-outro"><summary>Prefiro um app pronto</summary>
+      <p>O Health Auto Export faz o mesmo sem montar atalho e também manda os treinos, mas o envio automático é pago. Nele, crie uma automação REST API em JSON, agrupada por dia, com o endereço e o cabeçalho do passo 2.</p>
+    </details>`;
+}
+
+function irPassoIphone(passo){
+  const t = state.saude.tutorial;
+  state.saude.tutorial = {passo, de: t ? t.passo : passo};
+  desenharIntegracoes();
+  state.saude.tutorial.de = null;
+  const bloco = document.getElementById('tut-iphone');
+  const painel = document.querySelector('.set-paineis');
+  if(!bloco || !painel) return;
+  document.getElementById('tut-titulo').focus({preventScroll: true});
+  // Recém-aberto ou rolado para baixo do começo: volta ao topo do passo.
+  const topo = bloco.getBoundingClientRect().top - painel.getBoundingClientRect().top;
+  if(!t || topo < 0) painel.scrollTop += topo - 12;
+}
+
+function fecharTutorialIphone(){
+  state.saude.tutorial = null;
+  desenharIntegracoes();
+  const botao = document.getElementById('iphone-tutorial');
+  if(botao) botao.focus();
+}
+
+// Na tela a chave fica mascarada: um print dela já bastava para alguém enviar
+// dados. Só aparece inteira se o navegador não deixar copiar.
+async function copiarChaveIphone(){
+  const valor = `Bearer ${state.saude.chaveNova}`;
+  try{
+    await navigator.clipboard.writeText(valor);
+    showToast('Chave copiada');
+  }catch(e){
+    const el = document.getElementById('saude-cabecalho');
+    el.value = valor;
+    el.select();
+    showToast('Não deu pra copiar sozinho. O texto está selecionado.', 'erro');
+  }
 }
 
 async function desligarIphone(){
-  if(!await confirmar('O iPhone para de conseguir enviar. O que já veio continua aqui.', {title: 'Desligar o iPhone?', okLabel: 'Desligar'})) return;
-  acaoConexaoSaude({acao: 'desligar_iphone'}, 'iPhone desligado');
+  if(!await confirmar('O iPhone para de conseguir enviar. O que já veio continua aqui.', {title: 'Desconectar o iPhone?', okLabel: 'Desconectar'})) return;
+  acaoConexaoSaude({acao: 'desligar_iphone'}, 'iPhone desconectado');
 }
 
 async function copiarSaude(id){
@@ -9444,7 +9761,7 @@ function renderSaudeMovimento(){
   const minutos = (v)=>`${Math.floor(v / 60)}h${String(Math.round(v % 60)).padStart(2, '0')}`;
   const dado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
   return `
-    <div class="glass panel">
+    <div class="glass panel" id="saude-movimento" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : hoje)}">
       <div class="panel-head">
         <div class="panel-title">Movimento</div>
         <div class="panel-hint">Apple Watch</div>
@@ -9460,7 +9777,7 @@ function renderSaudeMovimento(){
           ${d.fc_repouso !== null ? dado('Coração em repouso', `${desafioNum(d.fc_repouso)} bpm`) : ''}
         </dl>` : `
         <div class="desafio-empty">${c && c.iphone ? 'O iPhone ainda não mandou os dados de hoje.' : 'Liga o iPhone pra ver passos, calorias gastas e sono.'}</div>
-        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="setSaudeAba('conexoes')">Ligar o iPhone</button>`}`}
+        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o iPhone</button>`}`}
     </div>`;
 }
 
@@ -9484,7 +9801,7 @@ function renderSaudeTreinos(limite){
             <ul>${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
           </details>` : `<div class="desafio-row">${linha}</div>`;
       }).join('')}</div>` : `<div class="desafio-empty">${c && c.hevy ? 'Nenhum treino nos últimos meses.' : 'Liga o Hevy pra trazer seus treinos.'}</div>`}
-      ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : ''}
+      ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : '<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o Hevy</button>'}
     </div>`;
 }
 
@@ -9562,37 +9879,47 @@ function renderSaudeSemana(){
     </div>`;
 }
 
-function renderSaudeConexoes(){
+// Hevy e iPhone dentro de Configurações → Integrações. Só a conta dona vê.
+function desenharIntegracoes(){
+  const wrap = document.getElementById('integracoes-saude');
+  if(!wrap) return;
+  if(!isDesafioOwner()){ wrap.innerHTML = ''; return; }
   const c = state.saude.conexoes;
-  const m = state.saude.metas;
+  const digitada = document.getElementById('saude-hevy-chave');
+  const chaveHevy = digitada ? digitada.value : '';
+  const comFoco = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.id : '';
   const quando = (v)=>v ? new Date(v).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
-  const url = `${location.origin}/api/saude/apple`;
-  const copiavel = (id, rotulo, valor)=>`
-    <label class="saude-rotulo" for="${id}">${rotulo}</label>
-    <div class="desafio-form"><input class="input" id="${id}" value="${esc(valor)}" readonly onclick="this.select()"><button class="btn-secondary" onclick="copiarSaude('${id}')">Copiar</button></div>`;
+  const tutorial = c && c.iphone && state.saude.tutorial;
+  const bloco = (nome, ligado, corpo, espera)=>`
+    <div class="set-integracao">
+      <div class="set-integracao-topo">
+        <h4 class="set-sub-titulo">${nome}</h4>
+        ${c ? `<div class="set-linha-desc"><span class="set-status ${ligado ? 'ligado' : ''}">${ligado ? 'Conectado' : espera || 'Não conectado'}</span></div>` : ''}
+      </div>
+      ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
+    </div>`;
+  wrap.innerHTML = bloco('Saúde da Apple', c && c.iphone && c.iphone_recebido_em, ()=>`
+      <p class="set-painel-desc">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Traz os dados do iPhone e do Apple Watch. Um site não consegue ler o app Saúde, então o iPhone manda pra cá, com uma chave que só ele tem.'}</p>
+      ${tutorial ? tutorialIphone() : ''}
+      <div class="set-integracao-acoes">${c.iphone ? `<button class="btn-secondary" id="iphone-tutorial" onclick="${tutorial ? 'fecharTutorialIphone()' : 'irPassoIphone(0)'}">${tutorial ? 'Fechar tutorial' : 'Ver tutorial'}</button>` : ''}<button class="btn-secondary" id="iphone-gerar" onclick="gerarChaveIphone()">${c.iphone ? 'Gerar outra chave' : 'Gerar chave'}</button>${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
+  + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
+      <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
+      <div class="set-integracao-acoes"><button class="btn-secondary" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="btn-secondary" onclick="desligarHevy()">Desconectar</button></div>` : `
+      <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo iPhone, sem as séries.</p>
+      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-secondary" onclick="ligarHevy()">Conectar</button></div>`);
+  // A situação chega depois de abrir: não pode apagar a chave que está sendo colada.
+  const campoHevy = document.getElementById('saude-hevy-chave');
+  if(campoHevy) campoHevy.value = chaveHevy;
+  const focar = comFoco && document.getElementById(comFoco);
+  if(focar) focar.focus({preventScroll: true});
+  vigiarEnvioIphone();
+}
+
+function renderSaudeMetas(){
+  const m = state.saude.metas;
   const campo = (id, rotulo, valor)=>`<div><label class="saude-rotulo" for="${id}">${rotulo}</label><input class="input" id="${id}" inputmode="numeric" autocomplete="off" value="${valor}"></div>`;
   return `
     <div class="desafio-progresso">
-      <div class="glass panel">
-        <div class="panel-head"><div class="panel-title">Hevy</div><div class="panel-hint">${c && c.hevy ? 'ligado' : 'desligado'}</div></div>
-        ${!c ? `<div class="desafio-empty">${esc(state.saude.erroConexoes || 'Carregando…')}</div>` : c.hevy ? `
-          <p class="saude-texto">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
-          <div class="desafio-preview-acoes"><button class="btn-secondary" onclick="desligarHevy()">Desligar</button><button class="btn-primary" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button></div>` : `
-          <p class="saude-texto">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo iPhone, sem as séries.</p>
-          <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-primary" onclick="ligarHevy()">Ligar</button></div>`}
-      </div>
-
-      <div class="glass panel">
-        <div class="panel-head"><div class="panel-title">iPhone e Apple Watch</div><div class="panel-hint">${c && c.iphone ? 'ligado' : 'desligado'}</div></div>
-        ${!c ? `<div class="desafio-empty">${esc(state.saude.erroConexoes || 'Carregando…')}</div>` : `
-          <p class="saude-texto">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Um site não consegue ler o app Saúde. O iPhone manda os dados pra cá, com uma chave que só ele tem.'}</p>
-          ${state.saude.chaveNova ? `
-            ${copiavel('saude-url', 'Endereço (URL)', url)}
-            ${copiavel('saude-cabecalho', 'Cabeçalho Authorization', `Bearer ${state.saude.chaveNova}`)}
-            <p class="desafio-aviso saude-aviso">Copia agora: a chave aparece só esta vez.</p>` : ''}
-          <div class="desafio-preview-acoes">${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desligar</button>' : ''}<button class="${c.iphone ? 'btn-secondary' : 'btn-primary'}" onclick="gerarChaveIphone()">${c.iphone ? 'Gerar outra chave' : 'Gerar chave'}</button></div>`}
-      </div>
-
       <div class="glass panel saude-larga">
         <div class="panel-head"><div class="panel-title">Metas do dia</div><div class="panel-hint">${m ? 'salvas' : 'sugestão, ainda não salva'}</div></div>
         <div class="saude-metas-form">
@@ -9603,11 +9930,13 @@ function renderSaudeConexoes(){
         </div>
         <div class="desafio-preview-acoes"><button class="btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
       </div>
+      <p class="saude-texto saude-larga">Saúde da Apple e Hevy ficam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
     </div>`;
 }
 
 function renderSaude(){
   if(!state.saude.carregado && !state.saude.carregando) loadSaude();
+  else if(Date.now() - saudeDiasEm > 15000) atualizarDiasSaude();
   if(!state.saude.carregado || !state.desafio.loaded){
     return `
       <div class="view-header"><div><h1>Saúde</h1></div></div>
@@ -9617,7 +9946,7 @@ function renderSaude(){
   const alvo = metasComida();
   const hoje = comidaDoDia(todayIso());
   const resta = alvo.kcal - hoje.kcal;
-  const corpo = aba === 'conexoes' ? renderSaudeConexoes()
+  const corpo = aba === 'metas' ? renderSaudeMetas()
     : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
     : `<div class="desafio-hoje saude-hoje">${renderDesafioComida()}<div class="saude-coluna">${renderSaudeMovimento()}${renderSaudeTreinos(5)}</div></div>`;
   return `

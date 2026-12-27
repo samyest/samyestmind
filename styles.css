@@ -4779,14 +4779,6 @@
     text-wrap:balance;
   }
 
-  /* Listas longas: o navegador pula o layout do que esta fora da tela. */
-  /* .kb-card fica de fora de proposito: e arrastavel, e pular o layout dele
-     atrapalha a imagem de arraste. */
-  .task-row, .day-task, .dash-meta{
-    content-visibility:auto;
-    contain-intrinsic-size:auto 64px;
-  }
-
   .settings-col-edit:disabled{
     opacity:.3;
     cursor:not-allowed;
@@ -5218,7 +5210,7 @@
   .saude-rotulo{display:block;margin-bottom:6px;font-size:12px;color:var(--text-muted);}
   .saude-texto{margin-bottom:14px;font-size:13px;line-height:1.55;color:var(--text);}
   .saude-texto a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
-  .saude-aviso{margin:0 0 12px;}
+  .saude-link{font-size:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 
   /* Entrada da foto: um prato vazio esperando a comida. */
   .saude-foto-btn{
@@ -6120,10 +6112,72 @@
   .set-btn-largo{width:100%;margin-top:4px;}
   .set-lista{border-top:1px solid var(--line);}
   .set-lista .settings-col-item{padding:11px 4px;}
+  .set-integracao{padding:18px 0;border-top:1px solid var(--line);}
+  .set-painel-titulo + .set-integracao{margin-top:14px;}
+  .set-integracao-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;margin-bottom:6px;}
+  .set-integracao-topo .set-linha-desc{margin:0;}
+  .set-integracao .set-painel-desc:last-child{margin-bottom:0;}
+  .set-integracao .set-painel-desc a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
+  .set-integracao .desafio-aviso{margin:0 0 14px;}
+  .set-integracao-acoes{display:flex;flex-wrap:wrap;gap:8px;}
   .set-status{display:inline-flex;align-items:center;gap:7px;}
   .set-status::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--text-soft);}
   .set-status.ligado{color:var(--text-strong);}
   .set-status.ligado::before{background:var(--done);}
+
+  /* Tutorial da Saúde da Apple: cada passo mostra o cartão da ação como ele
+     aparece no Atalhos. Só o que a pessoa preenche fica destacado. */
+  .tut{margin:4px 0 16px;padding:18px;border-radius:16px;background:color-mix(in srgb, var(--text) 6%, transparent);}
+  .tut-topo{display:flex;align-items:center;gap:12px;margin-bottom:16px;}
+  .tut-trilha{display:flex;flex:1;gap:5px;}
+  .tut-trilha button{flex:1;padding:9px 0;}
+  .tut-trilha button::before{content:'';display:block;height:4px;border-radius:2px;background:color-mix(in srgb, var(--text) 18%, transparent);transition:background-color .2s ease;}
+  .tut-trilha button:hover::before{background:color-mix(in srgb, var(--accent) 45%, transparent);}
+  .tut-trilha button.feito::before{background:var(--accent);}
+  .tut-conta{font-size:12.5px;color:var(--tk-apoio);white-space:nowrap;font-variant-numeric:tabular-nums;}
+  .tut-titulo{margin:0 0 4px;font-family:'Space Grotesk';font-weight:500;font-size:17px;line-height:1.3;color:var(--text-strong);}
+  .tut-titulo:focus, .tut-titulo:focus-visible{outline:none;}
+  .tut-texto{margin:0 0 14px;max-width:60ch;font-size:13px;line-height:1.5;color:var(--tk-rotulo);}
+  .tut-texto strong{font-weight:600;color:var(--text-strong);}
+  .tut-texto a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
+  .tut-texto:last-child{margin-bottom:0;}
+  .tut-passo.entra{animation:tutEntra var(--mov-aba) var(--mov-curva);}
+  @keyframes tutEntra{from{opacity:0;transform:translateX(var(--tut-de, 14px));}}
+
+  .tut-acao{margin-bottom:14px;border-radius:14px;overflow:hidden;background:color-mix(in srgb, var(--bg-base) 55%, var(--glass-hover));box-shadow:var(--shadow-soft);}
+  .tut-acao + .tut-acao{margin-top:-4px;}
+  .tut-acao-nome{display:flex;align-items:center;gap:10px;padding:11px 14px;font-size:13.5px;font-weight:600;color:var(--text-strong);}
+  .tut-icone{display:grid;place-items:center;flex-shrink:0;width:26px;height:26px;border-radius:7px;color:#fff;background:color-mix(in srgb, var(--tut-cor) 78%, #000);}
+  .tut-icone svg{width:15px;height:15px;}
+  .tut-linha{display:grid;grid-template-columns:104px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:42px;padding:6px 8px 6px 14px;border-top:1px solid color-mix(in srgb, var(--text) 10%, transparent);font-size:13px;color:var(--text-strong);}
+  .tut-linha > :first-child{color:var(--tk-apoio);}
+  .tut-linha .btn-secondary{padding:7px 12px;background:var(--accent);color:var(--accent-text);}
+  .tut-linha .btn-secondary:hover{background:var(--accent-hover);}
+  .tut-valor{justify-self:start;max-width:100%;padding:3px 9px;border-radius:7px;font-weight:500;overflow-wrap:anywhere;color:var(--text-strong);background:color-mix(in srgb, var(--accent) 20%, transparent);}
+  .tut-copia{width:100%;min-width:0;padding:4px 0;border:0;background:none;font:inherit;color:var(--text-strong);text-overflow:ellipsis;}
+
+  /* O caminho do iPhone até aqui: o ponto anda enquanto espera e vira visto. */
+  .tut-envio{display:grid;grid-template-columns:auto minmax(40px,1fr) auto;align-items:center;gap:10px 14px;padding:16px;border-radius:14px;color:var(--tk-rotulo);background:color-mix(in srgb, var(--accent) 12%, transparent);}
+  .tut-envio svg{width:26px;height:26px;}
+  .tut-fio{position:relative;height:2px;border-radius:1px;background:repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 60%, transparent) 0 5px, transparent 5px 10px);}
+  .tut-fio::after{content:'';position:absolute;top:-4px;left:0;width:10px;height:10px;border-radius:50%;background:var(--accent);animation:tutEnvia 1.8s ease-in-out infinite;}
+  @keyframes tutEnvia{0%{left:0;opacity:0;}20%,80%{opacity:1;}100%{left:calc(100% - 10px);opacity:0;}}
+  .tut-envio p{grid-column:1 / -1;margin:0;text-align:center;font-size:13px;line-height:1.45;color:var(--text-strong);}
+  .tut-envio.chegou{background:color-mix(in srgb, var(--done) 24%, transparent);}
+  .tut-envio.chegou .tut-fio{background:var(--done);}
+  .tut-envio.chegou .tut-fio::after{left:calc(50% - 5px);background:var(--done);animation:none;box-shadow:0 0 0 5px color-mix(in srgb, var(--done) 30%, transparent);}
+  .tut-pe{display:flex;justify-content:space-between;gap:8px;margin-top:16px;}
+  .tut-outro{margin:0 0 16px;font-size:13px;color:var(--tk-rotulo);}
+  .tut-outro summary{padding:4px 0;cursor:pointer;}
+  .tut-outro p{margin-top:6px;max-width:60ch;line-height:1.5;}
+  @media (max-width:640px){
+    .tut{padding:14px;}
+    .tut-linha{grid-template-columns:84px minmax(0,1fr) auto;gap:8px;padding-left:12px;}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .tut-passo.entra{animation:none;}
+    .tut-fio::after{left:calc(50% - 5px);animation:none;}
+  }
   .set-link{display:inline-block;margin-top:18px;font-size:12.5px;color:var(--text-muted);text-underline-offset:3px;}
   .set-link:hover{color:var(--text-strong);}
 
@@ -6494,6 +6548,7 @@
   }
   .set-modal .btn-danger:hover{background:color-mix(in srgb, var(--danger) 20%, transparent);}
   .set-modal .set-linha,
+  .set-modal .set-integracao,
   .set-modal .set-lista,
   .set-modal .set-nav{border-color:color-mix(in srgb, var(--text) 12%, transparent);}
 

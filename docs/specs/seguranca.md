@@ -446,7 +446,8 @@ no servidor, qualquer conta gastaria a cota da IA. **Verificação:** auto (rota
 ### SEC-094 — Entrada do iPhone só com chave própria, e só grava *(atendido em `api/saude/apple.mjs`)*
 É a única rota sem `userFromRequest()` além do `callback`. O dono sai da chave (256
 bits, comparada por hash), nunca do corpo. A chave não lê nada e não abre outra rota.
-Cada campo tem teto, e um envio leva no máximo 400 dias e 500 treinos. **Por quê:** o
+Cada campo tem teto, e um envio leva no máximo 400 dias e 500 treinos. Com a chave certa,
+a recusa diz qual campo corrigir, sem repetir os valores enviados. **Por quê:** o
 iPhone envia sozinho, sem sessão do Supabase; se a chave vazar, o estrago é dado falso
 nessa área, e gerar outra resolve. **Verificação:** auto + revisão.
 

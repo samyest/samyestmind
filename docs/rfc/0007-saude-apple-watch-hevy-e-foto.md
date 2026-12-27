@@ -12,7 +12,8 @@ reduzir a barriga sem perder músculo, e para isso faltam a cintura e a média d
 
 ## Decisões
 
-1. **Uma tela Saúde, só da conta dona.** Hoje, Evolução e Conexões.
+1. **Uma tela Saúde, só da conta dona.** Hoje, Evolução e Metas. Hevy e iPhone se ligam
+   em Configurações → Integrações, junto do Google Agenda, e só aparecem para ela.
 2. **Comida, peso e cintura continuam em `challenge_entries`.** Um lançamento feito na
    Saúde aparece no Desafio e vice-versa. As metas salvas na Saúde passam a valer nos
    dois; enquanto não forem salvas, valem as do Desafio.
@@ -25,6 +26,8 @@ reduzir a barriga sem perder músculo, e para isso faltam a cintura e a média d
    fica o do Hevy com as calorias do relógio.
 7. **Foto pelo Gemini**, que tem plano gratuito. O resultado é sempre editável (gramas de
    cada item) antes de entrar no dia, porque a porção é onde a foto mais erra.
+   Com a IA cheia, a rota insiste em outros modelos por até 52 segundos; se nem assim
+   der, a pessoa escreve o prato e o banco de comidas (`alimentos.js`) calcula.
 8. **Meta mínima de 1.500 kcal**, na tela e no banco.
 
 ## Riscos aceitos
