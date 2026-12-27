@@ -40,11 +40,22 @@ export function lerNumero(v){
   return Number.isFinite(n) ? n : null;
 }
 
+// "412.567" kcal tem cara de milhar, mas é decimal com três casas. Vale como
+// decimal quando começa em zero, vem entre muitas amostras ou, como milhar,
+// passaria do teto do campo. Passo não tem fração: ali é sempre milhar.
+function lerAmostra(campo, v, muitas){
+  const n = lerNumero(v);
+  const m = campo !== 'passos' && typeof v === 'string' ? v.match(/^[^\d-]*(\d{1,3}\.\d{3})(?![\d.,])/) : null;
+  if(!m) return n;
+  const teto = campo === 'sono_horas' ? 24 : LIMITES[campo];
+  return muitas || m[1].startsWith('0') || n > teto ? Number(m[1]) : n;
+}
+
 // O Atalhos manda as amostras do dia uma por linha (ou em lista) quando falta
 // somar. Juntar os dígitos transformava 10 e 20 em 1.020 passos.
 export function somarAmostras(campo, v){
   const partes = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\r\n;]+/).filter(p=>p.trim()) : [v];
-  const nums = partes.map(lerNumero);
+  const nums = partes.map(p=>lerAmostra(campo, p, partes.length > 2));
   if(!nums.length || nums.includes(null)) return null;
   return campo === 'fc_repouso' ? nums[nums.length - 1] : nums.reduce((s, n)=>s + n, 0);
 }
