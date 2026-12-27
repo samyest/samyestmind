@@ -16,8 +16,8 @@
 
     --text: #3B4A5A;
     --text-strong: #2A3644;
-    --text-muted: #7D9AB3;
-    --text-soft: #9AAFC2;
+    --text-muted: #576C80;
+    --text-soft: #758798;
 
     --accent: #5B7A94;
     --accent-hover: #4A6680;
@@ -30,7 +30,7 @@
     --waiting: #C9A868;
     --doing: #5B7A94;
     --done: #8FA88C;
-    --danger: #C48577;
+    --danger: #A34F3F;
 
     --radius: 20px;
     --shadow: 0 8px 32px rgba(90,110,130,0.10);
@@ -308,7 +308,9 @@
     .proj-aba-realce{transition:none;}
   }
 
-  .priority-badge.urgent{animation:urgentPulse 2.2s ease-in-out infinite;}
+  /* Duas batidas ao chegar na tela e para. Sem fim, a sombra repintava o vidro
+     inteiro o tempo todo: 28 quadros em 2 s com o Kanban parado, contra 120. */
+  main:not(.no-entrance) .priority-badge.urgent{animation:urgentPulse 2.2s ease-in-out .4s 2;}
 
   .toast{
     position:fixed;
@@ -326,9 +328,22 @@
     display:flex;
     align-items:center;
     gap:8px;
-    animation:toastIn .3s cubic-bezier(0.22,0.9,0.35,1) both;
+    /* backwards, e não both: o both segurava a opacidade em 1 e o aviso sumia
+       de uma vez em vez de esmaecer. */
+    animation:toastIn .3s cubic-bezier(0.22,0.9,0.35,1) backwards;
     pointer-events:none;
   }
+  .toast.com-acao{pointer-events:auto;padding:8px 8px 8px 18px;width:max-content;max-width:calc(100vw - 24px);}
+  .toast-acao{
+    padding:5px 12px;
+    border-radius:999px;
+    color:inherit;
+    font-weight:600;
+    background:color-mix(in srgb, currentColor 16%, transparent);
+    transition:background-color .15s ease;
+  }
+  .toast-acao:hover{background:color-mix(in srgb, currentColor 28%, transparent);}
+  .toast-acao:focus-visible{outline-color:currentColor;}
   .toast-dot{width:6px;height:6px;border-radius:50%;background:var(--done);flex-shrink:0;}
 
   .alarm-banner{
@@ -449,9 +464,11 @@
     flex-direction:column;
     padding:32px 20px;
     overflow:hidden;
-    transition:opacity .18s ease, padding .22s ease;
+    transition:opacity .18s ease, padding .22s ease, visibility .18s;
   }
-  .app.sidebar-collapsed aside{padding-left:0;padding-right:0;opacity:0;pointer-events:none;}
+  /* visibility tira a barra recolhida do Tab: antes o foco caía em botões que
+     ninguém via. */
+  .app.sidebar-collapsed aside{padding-left:0;padding-right:0;opacity:0;visibility:hidden;pointer-events:none;}
 
   .sidebar-toggle{
     position:absolute;
@@ -532,6 +549,7 @@
     color:var(--text);
     transition:background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease, opacity .18s ease;
     text-align:left;
+    white-space:nowrap;
   }
   .nav-item:hover{background:var(--glass-strong);}
   /* O item ativo é uma pílula quase opaca que sobe do vidro. A cor vem do
@@ -650,7 +668,7 @@
     padding:14px 6px 0;
     font-family:'JetBrains Mono',monospace;
     font-size:10.5px;
-    color:var(--text-soft);
+    color:var(--text-muted);
     line-height:1.6;
   }
   .side-footer div:first-child{color:var(--text);font-size:11.5px;}
@@ -1125,7 +1143,7 @@
     gap:8px;
     white-space:nowrap;
   }
-  .kb-col.drag-over{border-color:var(--accent);background:var(--glass-hover);}
+  .kb-col.drag-over{border-color:var(--accent);background:var(--glass-hover);box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), var(--shadow);}
   .kb-col-lifted{
     transition:border-color .15s, box-shadow .15s ease;
     animation:none;
@@ -1218,11 +1236,27 @@
     box-shadow:0 6px 20px rgba(90,110,130,0.10);
   }
   .kb-card:active{cursor:grabbing;}
+  /* Erguido é o clone que segue o mouse; na origem fica só o lugar vago. */
   .kb-card.dragging{
-    opacity:0.4;
-    transform:scale(1.04) rotate(1.5deg);
-    box-shadow:0 12px 30px rgba(43,54,68,0.25);
+    opacity:.45;
+    transform:none;
+    box-shadow:none;
+    background:transparent;
+    border:1px dashed var(--line-strong);
   }
+  .kb-fantasma{
+    position:fixed;
+    top:-2000px;left:0;
+    padding:24px;
+    pointer-events:none;
+  }
+  .kb-fantasma .kb-card{
+    transform:rotate(2.5deg);
+    background:var(--bg-base);
+    box-shadow:0 14px 28px rgba(43,54,68,.28);
+  }
+  /* Enquanto o cartão chega, a coluna dele passa por cima das vizinhas. */
+  .kb-col.recebendo{position:relative;z-index:3;}
   .kb-col.drag-over{transition:background .15s ease, border-color .15s ease;}
   .kb-card-client{
     font-family:'JetBrains Mono',monospace;
@@ -1237,6 +1271,7 @@
     line-height:1.4;
     color:var(--text-strong);
     margin-bottom:8px;
+    overflow-wrap:anywhere;
   }
   .kb-card-meta{
     display:flex;
@@ -1382,7 +1417,6 @@
     font-weight:500;
     font-size:20px;
     color:var(--text-strong);
-    text-transform:capitalize;
     letter-spacing:-0.015em;
   }
   .day-panel-actions{display:flex;gap:8px;}
@@ -1489,7 +1523,11 @@
     padding:18px 22px;
     border-bottom:1px solid var(--line);
   }
-  .table-filters .search{flex:1;}
+  /* O select crescia até o nome de cliente mais longo e espremia a busca até
+     ela não caber uma palavra. */
+  .table-filters{flex-wrap:wrap;}
+  .table-filters .search{flex:1 1 240px;}
+  .table-filters .select{max-width:190px;}
   .kanban-filter-row{
     display:flex;
     gap:10px;
@@ -2076,7 +2114,7 @@
     /* Cinco abas em 375px: menos folga lateral, e o contador do Chat vira
        um selo no canto da aba em vez de empurrar o texto para outra linha. */
     .proj-view-aba{padding:7px 4px;white-space:nowrap;}
-    .proj-view-aba .chat-selo{position:absolute;top:-4px;right:-2px;margin:0;}
+    .proj-view-aba .chat-selo{position:absolute;top:-9px;right:-4px;margin:0;}
     .proj-chat{padding:0;height:calc(100dvh - 380px);min-height:340px;}
     .chat-lista{padding:12px 12px 14px;}
     .chat-topo{padding:8px 10px 8px 14px;}
@@ -2192,6 +2230,9 @@
   .cn-nome{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .cn-canal .chat-selo{margin-left:0;}
   .cn-editar{position:absolute;top:4px;right:4px;opacity:0;}
+  /* Na categoria o lápis fica na própria linha: absoluto, o de todas caía no
+     mesmo ponto e editar uma abria outra. */
+  .cn-cat-cab .cn-editar{position:static;}
   .cn-linha:hover > .cn-editar, .cn-editar:focus-visible{opacity:1;}
   /* Sala de voz: o alto-falante fica verde com gente dentro, e quem está
      nela aparece embaixo, com o anel verde de quem fala, como na chamada. */
@@ -3231,10 +3272,14 @@
     border-bottom:1px solid var(--line);
     font-size:13.5px;
     color:var(--text);
+    overflow-wrap:anywhere;
   }
   .task-table tr{cursor:pointer;transition:background .1s;}
   .task-table tr:hover td{background:var(--glass-strong);}
   .task-table tr:last-child td{border-bottom:none;}
+  .task-table :is(th, td:last-child, .badge){white-space:nowrap;}
+  .task-table .prazo-vencido{color:var(--danger);}
+  .task-table .project-badge{margin-right:8px;}
   .badge{
     display:inline-flex;
     align-items:center;
@@ -3260,9 +3305,12 @@
     opacity:0;
     visibility:hidden;
     pointer-events:none;
-    transition:opacity .22s ease, visibility .22s;
+    /* Sai mais rápido do que entra. */
+    transition:opacity .16s ease-in, visibility .16s;
   }
-  .modal-bg.open{opacity:1;visibility:visible;pointer-events:auto;}
+  /* Sem transição de visibility ao abrir: com ela o modal ainda estava
+     escondido quando recebia o foco, e o foco ficava atrás dele. */
+  .modal-bg.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .22s ease;}
   /* Mesmo vidro das colunas do Kanban (.glass): o modal era um painel quase
      opaco e mais claro, e parecia de outro app por cima do quadro. Nos temas
      claros o vidro fino, sobre o fundo escurecido do modal, ficava cinza e
@@ -3280,10 +3328,10 @@
     display:flex;
     flex-direction:column;
     overflow:hidden;
-    transform:scale(0.94) translateY(14px);
-    transition:transform .28s cubic-bezier(0.34, 1.4, 0.64, 1);
+    transform:scale(0.96) translateY(12px);
+    transition:transform .16s ease-in;
   }
-  .modal-bg.open .modal{transform:scale(1) translateY(0);}
+  .modal-bg.open .modal{transform:scale(1) translateY(0);transition:transform .32s var(--mov-curva);}
   .modal-head{
     padding:22px 28px 16px;
     border-bottom:1px solid var(--line);
@@ -3361,6 +3409,8 @@
     justify-content:space-between;
     gap:10px;
   }
+  /* Sem o Excluir (tarefa nova), Salvar pulava para a esquerda. */
+  .modal-foot > :last-child{margin-left:auto;}
   /* Criar projeto e entrar com código: um campo só, sem a moldura de
      cabeçalho e rodapé do modal comum. O título diz o que é; a linha de baixo,
      o que acontece. */
@@ -3584,7 +3634,7 @@
   /* Mesmo elemento serve para avisar sucesso, como o email de confirmação. */
   .auth-error.is-success{
     background:rgba(143,168,140,0.16);
-    color:var(--done);
+    color:#4F7350;
   }
 
   .auth-btn{
@@ -4011,6 +4061,7 @@
     box-shadow:var(--shadow-soft);
     animation:fadeSlideUp .38s cubic-bezier(0.22,0.9,0.35,1) both;
   }
+  .no-entrance .gcal-banner{animation:none;}
   .gcal-banner-icon{width:22px;height:22px;color:var(--accent);flex-shrink:0;}
   .gcal-banner-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;}
   .gcal-banner-text strong{font-size:13.5px;color:var(--text-strong);font-weight:500;}
@@ -4520,7 +4571,8 @@
     .kb-col{flex-basis:220px;max-width:280px;}
     .view-header h1{font-size:32px;}
     .status-row{width:100%;overflow-x:auto;}
-    .status-item{padding:12px 16px;}
+    /* A faixa ocupa a largura toda, então os contadores dividem ela. */
+    .status-item{padding:12px 16px;flex:1 0 auto;}
   }
 
   @media (max-width:1180px){
@@ -4533,7 +4585,7 @@
     /* Sem linhas explicitas, o grid de 100vh repartia a sobra entre a barra do
        topo e o conteudo: numa tela curta (Projetos, Kanban vazio) a barra
        crescia ate um terco da altura. */
-    .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;}
+    .app, .app.sidebar-collapsed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;}
     aside{display:none;}
     .sidebar-toggle{display:none;}
     .mobile-topbar{display:flex;}
@@ -4592,6 +4644,7 @@
       overflow-x:auto;
       touch-action:pan-x;
       scroll-snap-type:x mandatory;
+      scroll-padding-inline:16px;
       -webkit-overflow-scrolling:touch;
       padding-bottom:8px;
       margin:0 -16px;
@@ -4656,7 +4709,8 @@
     .cal-empty-mobile{display:block;}
     .cal-task{
       flex-shrink:0;
-      max-width:none;
+      min-width:0;
+      max-width:100%;
     }
 
     .bulk-bar{flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;}
@@ -4664,8 +4718,11 @@
     .bulk-bar-actions .select{flex:1;min-width:0;}
     .gcal-banner{flex-wrap:wrap;gap:10px;padding:14px;}
     .gcal-banner-text{flex-basis:100%;order:2;}
-    .gcal-banner .btn-primary{width:100%;order:3;}
-    .table-filters{flex-direction:column;}
+    .gcal-banner .btn-primary{width:100%;order:3;justify-content:center;}
+    .status-item.overdue:nth-child(odd){grid-column:1 / -1;}
+    .table-filters{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));padding:14px;}
+    .table-filters .search{grid-column:1 / -1;}
+    .table-filters .select{width:100% !important;max-width:none;}
     /* Celular: a busca numa linha e os filtros lado a lado, e o "+ Nova
        tarefa" do topo sai, porque o + da barra de baixo faz o mesmo. Antes o
        quadro só começava na metade da tela. */
@@ -4673,16 +4730,29 @@
     .kanban-filter-row .search-box{grid-column:1 / -1;min-width:0;}
     .kanban-filter-row .select{width:100% !important;min-width:0;}
     .kanban-header-actions .kb-nova-tarefa{display:none;}
-    .task-table th:nth-child(3), .task-table td:nth-child(3){display:none;}
-    .task-table th, .task-table td{padding:12px 14px;}
+    .task-table .col-extra{display:none;}
+    .task-table th, .task-table td{padding:12px 8px;}
+    .task-table :is(th, td):first-child{padding-left:14px;}
+    .task-table :is(th, td):last-child{padding-right:14px;}
+    .task-table .badge{padding:3px 8px;font-size:10.5px;}
 
     .modal-bg{padding:0;align-items:flex-end;}
+    /* No celular o modal é uma folha: sobe da borda de baixo e volta para lá. */
     .modal{
       max-width:100%;
       max-height:92vh;
+      max-height:92dvh;
       border-radius:20px 20px 0 0;
       padding-bottom:env(safe-area-inset-bottom);
+      transform:translateY(100%);
+      transition:transform .2s ease-in;
     }
+    .modal-bg{transition:opacity .2s ease-in, visibility .2s;}
+    .modal-bg.open .modal{transform:none;transition:transform .38s var(--mov-curva);}
+    .modal-close, .mobile-topbar-settings{min-width:44px;min-height:44px;}
+    .kb-col-edit, .kb-col-open-btn, .kb-col-collapse-btn{position:relative;}
+    .kb-col-edit::after, .kb-col-open-btn::after, .kb-col-collapse-btn::after{content:'';position:absolute;inset:-11px;}
+    .dash-link{padding:10px 4px;}
     .field-row{grid-template-columns:1fr;}
     .theme-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
   }
@@ -6138,6 +6208,7 @@
     background:var(--glass-strong);
   }
   .dash-prazo button{
+    position:relative;
     padding:6px 11px;
     border-radius:8px;
     font-size:12.5px;
@@ -6146,7 +6217,16 @@
     transition:background-color .15s ease, color .15s ease;
   }
   .dash-prazo button:hover{color:var(--text-strong);}
-  .dash-prazo button.active{background:var(--glass-hover);color:var(--text-strong);font-weight:500;box-shadow:0 1px 3px rgba(43,54,68,0.10);}
+  .dash-prazo button.active{color:var(--text-strong);font-weight:500;}
+  .dash-prazo button > span{position:relative;}
+  .dash-prazo button > i{
+    position:absolute;
+    inset:0;
+    border-radius:8px;
+    background:var(--glass-hover);
+    box-shadow:0 1px 3px rgba(43,54,68,0.10);
+    transform-origin:0 50%;
+  }
   .dash-grupo + .dash-grupo{margin-top:6px;}
   .dash-grupo-titulo{
     display:flex;
@@ -6191,9 +6271,9 @@
     text-transform:none;
     animation:none;
   }
-  .dash-acoes .task-client, .dash-acoes .project-badge{color:var(--text-soft);}
+  .dash-acoes .task-client, .dash-acoes .project-badge{color:var(--text-muted);}
   .dash-acoes .priority-badge.urgent{color:var(--danger);}
-  .dash-acoes .priority-badge.high{color:var(--waiting);}
+  .dash-acoes .priority-badge.high{color:#80602B;}
   .dash-acoes .task-date{min-width:40px;font-variant-numeric:tabular-nums;}
   .dash-acoes .task-check{width:7px;height:7px;}
   .dash-grupo-titulo{padding:18px 12px 4px;font-size:12px;font-weight:500;}
@@ -7415,3 +7495,83 @@
   .ch-tecla:hover{background:var(--ch-botao-hover);}
   .ch-tecla.capturando{background:var(--ch-ativo);color:var(--ch-ativo-texto);}
   @media (prefers-reduced-motion: reduce){ .ch-ptt{transition:none;} }
+
+  /* ======================================================================
+     Concluir direto da lista e movimento das tarefas
+     O deslize dos cartões e das linhas está em moverTarefas(), no script.js.
+     ====================================================================== */
+
+  body.theme-escuro{--danger:#D9998B;}
+  body.theme-escuro .auth-error.is-success{color:var(--done);}
+  body.theme-escuro .dash-acoes .priority-badge.high{color:var(--waiting);}
+
+  .com-rotina .tk-prop:has(#m-tags),
+  .com-rotina .tk-prop:has(#m-color-swatches),
+  .com-rotina .tk-notas{display:none;}
+
+  .empty-acao{display:block;width:fit-content;margin:14px auto 0;}
+
+  /* O título é o botão que abre a tarefa, e o ::after dele cobre a linha. O
+     círculo fica por cima, com a própria área de toque. */
+  .task-row.com-concluir{position:relative;}
+  .com-concluir .task-title{text-align:left;line-height:inherit;}
+  .com-concluir .task-title::after{content:'';position:absolute;inset:0;border-radius:inherit;}
+  .com-concluir .task-title:focus-visible{outline:none;}
+  .com-concluir:has(.task-title:focus-visible){outline:2px solid var(--accent);outline-offset:-2px;}
+  /* O risco cresce da esquerda; text-decoration não anima. */
+  .com-concluir .task-title > span{
+    background:linear-gradient(currentColor, currentColor) 0 58% / 0 1.5px no-repeat;
+  }
+  .task-concluir{
+    position:relative;
+    z-index:1;
+    order:0;
+    flex-shrink:0;
+    width:18px;height:18px;
+    margin-left:-5px;
+    display:grid;place-items:center;
+    border:1.5px solid var(--col-color, var(--todo));
+    border-radius:50%;
+    color:var(--text-muted);
+    transition:background-color .15s ease, border-color .15s ease, transform .15s ease;
+  }
+  .task-concluir::before{content:'';position:absolute;inset:-11px;border-radius:50%;}
+  .task-concluir:focus-visible{border-radius:50%;}
+  .task-concluir svg{width:12px;height:12px;opacity:0;transition:opacity .15s ease;}
+  .task-concluir polyline{stroke-dasharray:20;}
+  .task-concluir:active{transform:scale(.86);}
+  @media (hover:hover){
+    .task-concluir:hover{background:color-mix(in srgb, var(--col-color, var(--todo)) 18%, transparent);}
+    .task-concluir:hover svg{opacity:.8;}
+  }
+
+  .task-row.concluindo{pointer-events:none;animation:linhaConcluida .2s ease-in .34s both;}
+  .concluindo .task-concluir{
+    background:#5B8159;
+    border-color:#5B8159;
+    color:#fff;
+    animation:circuloFecha .34s var(--mov-curva);
+  }
+  .concluindo .task-concluir svg{opacity:1;}
+  .concluindo .task-concluir polyline{animation:checkDesenha .24s ease-out .05s both;}
+  .concluindo .task-title{color:var(--text-muted);transition:color .2s ease;}
+  .concluindo .task-title > span{background-size:100% 1.5px;transition:background-size .3s var(--mov-curva) .04s;}
+  @keyframes circuloFecha{0%{transform:scale(.8);}45%{transform:scale(1.16);}}
+  @keyframes checkDesenha{from{stroke-dashoffset:20;}to{stroke-dashoffset:0;}}
+  @keyframes linhaConcluida{to{opacity:0;transform:translateX(14px);}}
+
+  /* As metas do Início enchem ao chegar na tela, e só nessa hora. */
+  main:not(.no-entrance) .dash-meta-barra > span{
+    transform-origin:0 50%;
+    animation:barraEnche .7s var(--mov-curva) .22s backwards;
+  }
+  @keyframes barraEnche{from{transform:scaleX(0);}}
+
+  @media (max-width:900px){
+    .dash-acoes .task-row.com-concluir{padding-left:38px;}
+    .dash-acoes .task-concluir{position:absolute;left:8px;top:9px;margin:0;width:20px;height:20px;}
+  }
+  @media (max-width:360px){
+    .proj-view-abas{gap:0;}
+    .proj-view-aba{padding:7px 1px;font-size:12px;}
+  }

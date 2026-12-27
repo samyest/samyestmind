@@ -102,7 +102,8 @@ const THEMES = {
     p5: '#C9D5E0', p6: '#A9BCCD', p8: '#7D9AB3',
     accent: '#5B7A94', accentHover: '#4A6680',
     text: '#3B4A5A', textStrong: '#2A3644',
-    textMuted: '#6E879E', textSoft: '#9AAFC2',
+    // textMuted de todos os temas chega a 4,5:1 sobre o fundo (WCAG AA).
+    textMuted: '#5A6F83', textSoft: '#788B9C',
     glass: 'rgba(255, 255, 255, 0.50)',
     glassStrong: 'rgba(255, 255, 255, 0.72)',
     glassHover: 'rgba(255, 255, 255, 0.85)',
@@ -115,7 +116,7 @@ const THEMES = {
     p5: '#B7C6D4', p6: '#9AAFC2', p8: '#7D9AB3',
     accent: '#5B7A94', accentHover: '#4A6680',
     text: '#3B4A5A', textStrong: '#2A3644',
-    textMuted: '#7D9AB3', textSoft: '#9AAFC2'
+    textMuted: '#576C80', textSoft: '#758798'
   },
   rose: {
     name: 'Rosa',
@@ -123,15 +124,15 @@ const THEMES = {
     p5: '#FFACAB', p6: '#FF8B84', p8: '#D95F5A',
     accent: '#B84C48', accentHover: '#933A36',
     text: '#4A2A2A', textStrong: '#2E1717',
-    textMuted: '#B57676', textSoft: '#D9A8A6'
+    textMuted: '#935E5E', textSoft: '#A97F7E'
   },
   mint: {
     name: 'Menta',
     bg: '#EAF5F4',
     p5: '#A1E0DD', p6: '#5CC2C6', p8: '#4A9B9E',
-    accent: '#3F8285', accentHover: '#2F6669',
+    accent: '#3E7F82', accentHover: '#2F6669',
     text: '#1F4444', textStrong: '#0F2828',
-    textMuted: '#6BA0A2', textSoft: '#A0C4C6'
+    textMuted: '#4A7576', textSoft: '#6F8F90'
   },
   lavender: {
     name: 'Lavanda',
@@ -139,7 +140,7 @@ const THEMES = {
     p5: '#D9C4E0', p6: '#B8A2C7', p8: '#9B85B0',
     accent: '#7D6395', accentHover: '#634A78',
     text: '#3D2C4A', textStrong: '#241A2E',
-    textMuted: '#9080A0', textSoft: '#B3A5C0'
+    textMuted: '#746582', textSoft: '#8F829C'
   },
   sky: {
     name: 'Céu',
@@ -147,15 +148,15 @@ const THEMES = {
     p5: '#B4D3E8', p6: '#88A8D2', p8: '#5A7EAF',
     accent: '#4568A0', accentHover: '#345183',
     text: '#2C3E5C', textStrong: '#1A2537',
-    textMuted: '#7A9AB5', textSoft: '#9EB8CB'
+    textMuted: '#566F86', textSoft: '#758A9D'
   },
   sunset: {
     name: 'Pêssego',
     bg: '#FBEEE4',
     p5: '#FDBBBA', p6: '#F5A08D', p8: '#D4826B',
-    accent: '#B96548', accentHover: '#9B4E36',
+    accent: '#AE5F44', accentHover: '#9B4E36',
     text: '#4F2E1F', textStrong: '#2F1B12',
-    textMuted: '#B58472', textSoft: '#D6A997'
+    textMuted: '#8B6354', textSoft: '#A68070'
   },
   graphite: {
     name: 'Grafite',
@@ -237,7 +238,7 @@ function openSettings(){
   // Cada tema vira um quadro em miniatura: o fundo, três colunas nos tons
   // dele e o accent no botão — mais fácil de reconhecer que cinco quadradinhos.
   grid.innerHTML = Object.entries(THEMES).map(([key, t])=>`
-    <button class="theme-card ${key===currentTheme?'selected':''}" role="radio" aria-checked="${key===currentTheme}" data-theme="${key}" onclick="selectTheme('${key}')">
+    <button class="theme-card ${key===currentTheme?'selected':''}" role="radio" aria-checked="${key===currentTheme}" tabindex="${key===currentTheme ? 0 : -1}" data-theme="${key}" onclick="selectTheme('${key}')">
       <span class="theme-preview" style="background:${t.bg}" aria-hidden="true">
         <span style="background:${t.p5}"></span><span style="background:${t.p6}"></span><span style="background:${t.p8}"></span>
         <i style="background:${t.accent}"></i>
@@ -294,7 +295,7 @@ function renderSettingsRoutinesList(){
     return;
   }
   wrap.innerHTML = state.routines.map(r=>{
-    const daysLabel = DOW_LETTERS.map((l,i)=>`<span style="opacity:${r.weekdays.includes(i)?1:0.3};font-weight:${r.weekdays.includes(i)?600:400};">${l}</span>`).join(' ');
+    const daysLabel = DOW_LETTERS.map((l,i)=>`<span style="opacity:${r.weekdays.includes(i)?1:0.5};font-weight:${r.weekdays.includes(i)?600:400};">${l}</span>`).join(' ');
     return `
       <div class="settings-col-item">
         <div class="settings-col-dot" style="background:${r.active?'var(--accent)':'var(--text-soft)'}"></div>
@@ -302,7 +303,7 @@ function renderSettingsRoutinesList(){
           ${esc(r.title)}${!r.active ? ' <span style="color:var(--text-soft);font-size:10.5px;">(pausada)</span>' : ''}
           <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:2px;">${daysLabel}</div>
         </div>
-        <button class="settings-col-edit" onclick="toggleRoutineActive('${r.id}')" title="${r.active?'Pausar':'Reativar'}">
+        <button class="settings-col-edit" data-rotina="${r.id}" onclick="toggleRoutineActive('${r.id}')" title="${r.active?'Pausar':'Reativar'}" aria-label="${r.active?'Pausar':'Reativar'} ${esc(r.title)}">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${r.active ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>' : '<polygon points="5 3 19 12 5 21 5 3"/>'}</svg>
         </button>
         <button class="settings-col-edit" onclick="openRoutineModal('${r.id}')" title="Editar">
@@ -318,7 +319,7 @@ function openRoutineModal(id){
   editingRoutineId = id || null;
   const title = document.getElementById('routine-modal-title');
   document.getElementById('rt-status').innerHTML = getColumns().map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('');
-  document.querySelectorAll('#rt-days .weekday-btn').forEach(b=>b.classList.remove('selected'));
+  document.querySelectorAll('#rt-days .weekday-btn').forEach(b=>{ b.classList.remove('selected'); b.setAttribute('aria-pressed', 'false'); });
   if(id){
     const r = state.routines.find(x=>x.id===id);
     if(!r) return;
@@ -331,7 +332,7 @@ function openRoutineModal(id){
     document.getElementById('rt-time').value = r.time || '';
     r.weekdays.forEach(d=>{
       const btn = document.querySelector(`#rt-days .weekday-btn[data-day="${d}"]`);
-      if(btn) btn.classList.add('selected');
+      if(btn){ btn.classList.add('selected'); btn.setAttribute('aria-pressed', 'true'); }
     });
     document.getElementById('rt-active-field').style.display = '';
     document.getElementById('rt-active').checked = r.active;
@@ -355,7 +356,24 @@ function closeRoutineModal(){
   editingRoutineId = null;
 }
 
+// Clique duplo em Salvar criava duas rotinas, e duas tarefas por dia marcado.
+let salvandoRotina = false;
 async function saveRoutineModal(){
+  if(salvandoRotina) return;
+  const btn = document.querySelector('#routine-modal .btn-primary');
+  salvandoRotina = true;
+  btn.disabled = true;
+  btn.textContent = 'Salvando…';
+  try{
+    await salvarRotinaDoModal();
+  }finally{
+    salvandoRotina = false;
+    btn.disabled = false;
+    btn.textContent = 'Salvar';
+  }
+}
+
+async function salvarRotinaDoModal(){
   const title = document.getElementById('rt-title').value.trim();
   if(!title){document.getElementById('rt-title').focus();return;}
   const weekdays = [...document.querySelectorAll('#rt-days .weekday-btn.selected')].map(b=>+b.dataset.day);
@@ -478,8 +496,21 @@ function selectTheme(name){
   document.querySelectorAll('.theme-card').forEach(c=>{
     c.classList.toggle('selected', c.dataset.theme === name);
     c.setAttribute('aria-checked', c.dataset.theme === name);
+    c.tabIndex = c.dataset.theme === name ? 0 : -1;
   });
 }
+
+// Setas andam entre os temas, como num grupo de rádios.
+document.addEventListener('keydown', (e)=>{
+  const op = e.target.closest && e.target.closest('.theme-card');
+  const passo = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[e.key];
+  if(!op || !passo) return;
+  const grupo = [...op.parentElement.children];
+  const novo = grupo[(grupo.indexOf(op) + passo + grupo.length) % grupo.length];
+  e.preventDefault();
+  selectTheme(novo.dataset.theme);
+  novo.focus();
+});
 
 async function saveSettings(){
   const name = document.getElementById('s-name').value.trim();
@@ -500,9 +531,10 @@ async function saveSettings(){
   state.myName = name;
   state.savedTheme = currentTheme;
   state.soundEnabled = soundEnabled;
-  await salvarFonteNome();
+  const fonteOk = await salvarFonteNome();
   document.getElementById('settings-modal').classList.remove('open');
   render();
+  if(fonteOk) showToast('Configurações salvas');
   if(chamada) desenharChamada();
   document.getElementById('user-name-display').textContent = name;
   aplicarFonteNoMeuNome();
@@ -819,6 +851,7 @@ async function saveColumn(){
     return;
   }
 
+  const era = state.columns ? JSON.parse(JSON.stringify(state.columns)) : null;
   if(!state.columns) state.columns = JSON.parse(JSON.stringify(DEFAULT_COLUMNS));
   if(editingColumnKey){
     const col = state.columns.find(c=>c.key===editingColumnKey);
@@ -828,11 +861,30 @@ async function saveColumn(){
     state.columns.push({key, name, type: 'active', color: selectedColumnColor, hidden});
   }
   const ok = await persistColumns();
+  // Sem desfazer, a coluna que não salvou ficava no quadro, e salvar de novo
+  // criava duas.
+  if(!ok) state.columns = era;
   if(ok){
     closeColumnModal();
     render();
     if(document.getElementById('settings-modal').classList.contains('open')) renderSettingsColumnsList();
   }
+}
+
+// Uma tarefa que não mudou de coluna no banco ficaria numa chave que não existe
+// mais; por isso a exclusão para na primeira falha (updateTaskRemote já avisa).
+async function moverParaColuna(tarefas, chave, cols){
+  for(const t of tarefas){
+    const era = {status: t.status, completed_at: t.completed_at};
+    t.completed_at = resolveCompletedAt(chave, t.status, t.completed_at, cols);
+    t.status = chave;
+    if(!await updateTaskRemote(t.id, t)){
+      Object.assign(t, era);
+      render();
+      return false;
+    }
+  }
+  return true;
 }
 
 async function deleteColumn(){
@@ -847,11 +899,7 @@ async function deleteColumn(){
     if(hasTasks && !(await confirmar('As tarefas dela vão para a primeira coluna restante.', {title:'Excluir a coluna?', okLabel:'Excluir coluna'}))) return;
     const fallback = cols.find(c=>c.key !== editingColumnKey);
     const toMove = state.tasks.filter(t=>t.project_id===editingColumnProjectId && t.status===editingColumnKey);
-    for(const t of toMove){
-      t.completed_at = resolveCompletedAt(fallback.key, t.status, t.completed_at, cols);
-      t.status = fallback.key;
-      await updateTaskRemote(t.id, t);
-    }
+    if(!await moverParaColuna(toMove, fallback.key, cols)) return;
     cols = cols.filter(c=>c.key !== editingColumnKey);
     const ok = await persistProjectColumns(editingColumnProjectId, cols);
     if(ok){closeColumnModal();render();}
@@ -864,13 +912,11 @@ async function deleteColumn(){
   if(hasTasks && !(await confirmar('As tarefas dela vão para a primeira coluna restante.', {title:'Excluir a coluna?', okLabel:'Excluir coluna'}))) return;
   const fallback = cols.find(c=>c.key !== editingColumnKey);
   const toMove = state.tasks.filter(t=>!t.project_id && t.status===editingColumnKey);
-  for(const t of toMove){
-    t.completed_at = resolveCompletedAt(fallback.key, t.status, t.completed_at, cols);
-    t.status = fallback.key;
-    await updateTaskRemote(t.id, t);
-  }
+  if(!await moverParaColuna(toMove, fallback.key, cols)) return;
+  const era = state.columns;
   state.columns = cols.filter(c=>c.key !== editingColumnKey);
   const ok = await persistColumns();
+  if(!ok) state.columns = era;
   if(ok){
     closeColumnModal();
     render();
@@ -998,13 +1044,15 @@ function cardClick(e, id){
   toggleTaskSelection(id);
 }
 
+// Só o que está à vista: com uma busca ligada, "Excluir 1 tarefa?" apagava um
+// cartão que a pessoa nem estava vendo.
 function selectedTasks(){
-  return state.tasks.filter(t=>state.selected.has(t.id));
+  return state.tasks.filter(t=>state.selected.has(t.id) && (state.view !== 'kanban' || matchesKanbanFilters(t)));
 }
 
 function renderBulkBar(){
   if(!state.selecting) return '';
-  const n = state.selected.size;
+  const n = selectedTasks().length;
   return `
     <div class="bulk-bar">
       <div class="bulk-bar-count">${n === 0 ? 'Toque nas tarefas para selecionar' : `${n} selecionada${n!==1?'s':''}`}</div>
@@ -1055,11 +1103,20 @@ async function bulkMove(status){
       t.completed_at = prevCompletedAt;
     }
   }
+  if(n < list.length){
+    // Quem falhou continua selecionado, para tentar de novo sem procurar.
+    state.selected = new Set(list.filter(t=>t.status !== status).map(t=>t.id));
+    skipEntranceOnce = true;
+    render();
+    const faltam = list.length - n;
+    showToast(`${faltam} tarefa${faltam!==1?'s':''} não ${faltam!==1?'foram movidas':'foi movida'}. Tente de novo.`, 'erro');
+    return;
+  }
   state.selected.clear();
   state.selecting = false;
   skipEntranceOnce = true;
   render();
-  const extra = ficaram ? ` · ${ficaram} de projeto ${ficaram!==1?'ficaram onde estavam':'ficou onde estava'}` : '';
+  const extra =ficaram ? ` · ${ficaram} de projeto ${ficaram!==1?'ficaram onde estavam':'ficou onde estava'}` : '';
   showToast(`${n} tarefa${n!==1?'s':''} movida${n!==1?'s':''}${extra}`);
 }
 
@@ -1076,6 +1133,14 @@ async function bulkDelete(){
       n++;
     }
   }
+  if(n < list.length){
+    state.selected = new Set(list.map(t=>t.id).filter(id=>state.tasks.some(x=>x.id === id)));
+    skipEntranceOnce = true;
+    render();
+    const faltam = list.length - n;
+    showToast(`${faltam} tarefa${faltam!==1?'s':''} não ${faltam!==1?'foram excluídas':'foi excluída'}. Tente de novo.`, 'erro');
+    return;
+  }
   state.selected.clear();
   state.selecting = false;
   skipEntranceOnce = true;
@@ -1085,8 +1150,13 @@ async function bulkDelete(){
 
 function matchesKanbanSearch(t, search){
   if(!search) return true;
-  const s = search.toLowerCase();
-  return (t.title||'').toLowerCase().includes(s) || (t.client||'').toLowerCase().includes(s) || (t.notes||'').toLowerCase().includes(s);
+  const s = semAcento(search);
+  return [t.title, t.client, t.notes].some(x=>semAcento(x).includes(s));
+}
+
+// "orcamento" acha "orçamento": no celular quase ninguém digita o acento.
+function semAcento(v){
+  return String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
 function matchesDateFilter(t, filter){
@@ -1104,9 +1174,22 @@ function matchesDateFilter(t, filter){
   return true;
 }
 
+// O realce anda do prazo antigo para o novo, como nas abas do projeto.
 function setDateFilter(f){
+  const era = document.querySelector('.dash-prazo button.active');
+  const a = era && era.getBoundingClientRect();
   state.dateFilter = f;
   render();
+  const novo = document.querySelector('.dash-prazo button.active');
+  if(!novo) return;
+  novo.focus({preventScroll: true});
+  const realce = novo.querySelector('i');
+  if(!a || !realce || semMovimento()) return;
+  const b = novo.getBoundingClientRect();
+  realce.animate(
+    [{transform: `translateX(${a.left - b.left}px) scaleX(${a.width / b.width})`}, {transform: 'none'}],
+    {duration: 300, easing: MOV_CURVA}
+  );
 }
 
 function projectName(id){
@@ -1237,7 +1320,8 @@ async function checkAuth(){
     restoreProjectsCache();
     // Em paralelo: uma consulta não precisa esperar a outra terminar. Só gerar
     // as rotinas precisa das tarefas e das rotinas já carregadas.
-    await Promise.all([loadTasks(), loadRoutines(), loadProjects(), loadIgnoredEvents(), loadDesafio(), loadMetas(), loadGoogleSession()]);
+    const [tarefasOk, , projetosOk] = await Promise.all([loadTasks(), loadRoutines(), loadProjects(), loadIgnoredEvents(), loadDesafio(), loadMetas(), loadGoogleSession()]);
+    if(tarefasOk === false || projetosOk === false) showToast('Não deu para carregar tudo. Confira a conexão e recarregue a página.', 'erro');
     await generateRoutineInstances();
     setupRealtime();
     startRoutineCheckLoop();
@@ -1289,7 +1373,7 @@ async function saveOnboarding(){
   const {error} = await sb.from('profiles').upsert({id: session.user.id, name, theme: 'vidro', updated_at: new Date().toISOString()});
   btn.disabled = false;
   btn.textContent = 'Continuar';
-  if(error){errorEl.textContent = error.message;errorEl.classList.add('show');return;}
+  if(error){console.error(error);errorEl.textContent = 'Não deu para salvar seu nome. Confira a conexão e tente de novo.';errorEl.classList.add('show');return;}
   await checkAuth();
 }
 
@@ -1301,6 +1385,8 @@ function toggleAuthMode(){
   document.getElementById('auth-switch-text').textContent = authMode === 'signin' ? 'Não tem conta?' : 'Já tem conta?';
   document.getElementById('auth-switch-btn').textContent = authMode === 'signin' ? 'Cadastrar' : 'Entrar';
   document.getElementById('auth-forgot').hidden = authMode !== 'signin';
+  // Diz ao gerenciador de senhas se é para preencher ou para sugerir uma nova.
+  document.getElementById('auth-password').autocomplete = authMode === 'signin' ? 'current-password' : 'new-password';
   document.getElementById('auth-error').classList.remove('show');
 }
 
@@ -1350,7 +1436,7 @@ async function salvarNovaSenha(){
   const {error} = await sb.auth.updateUser({password});
   btn.disabled = false;
   btn.textContent = 'Salvar senha';
-  if(error){showAuthMessage(error.message);return;}
+  if(error){showAuthMessage(erroDeAcesso(error));return;}
   recuperandoSenha = false;
   marcarSenhaPendente(false);
   document.getElementById('auth-recovery-form').hidden = true;
@@ -1368,13 +1454,28 @@ function showAuthMessage(text, isSuccess){
   el.classList.add('show');
 }
 
+// O Supabase responde em inglês. O que a pessoa pode resolver ganha a frase
+// certa; o resto, uma que diz o que fazer.
+function erroDeAcesso(error){
+  console.warn('acesso:', error.code || '', error.message);
+  const m = `${error.code || ''} ${error.message || ''}`;
+  if(/invalid_credentials|invalid login/i.test(m)) return 'Email ou senha incorretos.';
+  if(/email_not_confirmed|not confirmed/i.test(m)) return 'Falta confirmar o email. Abra o link que enviamos pra você.';
+  if(/user_already_exists|already registered/i.test(m)) return 'Esse email já tem conta. Entre com a sua senha.';
+  if(/weak_password|at least \d+ char/i.test(m)) return 'Senha fraca. Use pelo menos 6 caracteres.';
+  if(/same_password|different from the old/i.test(m)) return 'Escolha uma senha diferente da atual.';
+  if(/rate.?limit|too many/i.test(m)) return 'Muitas tentativas seguidas. Espere um minuto e tente de novo.';
+  if(/validate email|invalid.*email|email_address_invalid/i.test(m)) return 'Confira o email: falta algo como nome@dominio.com.';
+  return 'Não deu para continuar. Confira a conexão e tente de novo.';
+}
+
 async function doAuth(){
   const email = document.getElementById('auth-email').value.trim();
   const password = document.getElementById('auth-password').value;
   const errorEl = document.getElementById('auth-error');
   const btn = document.getElementById('auth-btn');
   errorEl.classList.remove('show');
-  if(!email || !password){showAuthMessage('Preencha email e senha.');return;}
+  if(!email || !password){showAuthMessage('Preencha email e senha.');document.getElementById(email ? 'auth-password' : 'auth-email').focus();return;}
   btn.disabled = true;
   btn.textContent = 'Aguarde…';
   const fn = authMode === 'signin' ? 'signInWithPassword' : 'signUp';
@@ -1385,7 +1486,7 @@ async function doAuth(){
   );
   btn.disabled = false;
   btn.textContent = authMode === 'signin' ? 'Entrar' : 'Criar conta';
-  if(error){showAuthMessage(error.message);return;}
+  if(error){showAuthMessage(erroDeAcesso(error));document.getElementById('auth-password').focus();return;}
   // Sem sessão após o cadastro significa que o Supabase exige confirmar o email.
   if(authMode === 'signup' && !data.session){
     showAuthMessage(`Conta criada. Enviamos um link de confirmação para ${email} — confirme para entrar.`, true);
@@ -2142,10 +2243,13 @@ async function refreshAll(kind, silent){
     if((!kind || kind === 'notes') && state.view === 'project' && state.projectTasksView === 'notes' && state.currentProjectId && !isEditingNotes()){
       cargas.push(carregarNotasProjeto(state.currentProjectId));
     }
-    await Promise.all(cargas);
+    const ok = (await Promise.all(cargas)).every(r=>r !== false);
     safeRerender();
-    if(!silent) showToast('Atualizado');
-  }catch(e){}
+    if(!silent) showToast(ok ? 'Atualizado' : 'Não deu para atualizar. Confira a conexão e tente de novo.', ok ? undefined : 'erro');
+  }catch(e){
+    console.error(e);
+    if(!silent) showToast('Não deu para atualizar. Confira a conexão e tente de novo.', 'erro');
+  }
   isRefreshing = false;
   setTimeout(()=>btns.forEach(b=>b.classList.remove('spinning')), 400);
   if(refreshDepois){
@@ -2271,15 +2375,29 @@ function fireAlarm(task){
   }
 }
 
+// Dois alarmes no mesmo minuto: o segundo espera a vez, em vez de apagar o
+// primeiro sem ninguém ter visto.
+let filaDeAlarmes = [];
+
 function closeAlarmBanner(){
   stopAlarmSoundLoop();
   const el = document.getElementById('alarm-banner');
   if(el) el.remove();
+  const proximo = filaDeAlarmes.shift();
+  if(proximo) showAlarmBanner(proximo);
+}
+
+function avisarFilaDeAlarmes(){
+  const el = document.querySelector('#alarm-banner .alarm-banner-label');
+  if(el) el.textContent = filaDeAlarmes.length ? `Está na hora · mais ${filaDeAlarmes.length} depois` : 'Está na hora';
 }
 
 function showAlarmBanner(task){
-  const old = document.getElementById('alarm-banner');
-  if(old) old.remove();
+  if(document.getElementById('alarm-banner')){
+    filaDeAlarmes.push(task);
+    avisarFilaDeAlarmes();
+    return;
+  }
   const el = document.createElement('div');
   el.id = 'alarm-banner';
   el.className = 'alarm-banner';
@@ -2292,15 +2410,16 @@ function showAlarmBanner(task){
       ${task.client ? `<div class="alarm-banner-sub">${esc(task.client)}</div>` : ''}
     </div>
     <div class="alarm-banner-actions">
-      <button class="btn-primary" onclick="closeAlarmBanner();openModal('${task.id}')">Ver tarefa</button>
+      <button class="btn-primary" onclick="abrirTarefaDoAlarme('${task.id}')">Ver tarefa</button>
       <button class="alarm-banner-stop" id="alarm-stop-sound-btn" style="${showStopBtn ? '' : 'display:none;'}" onclick="stopAlarmSoundLoop()">🔇 Parar som</button>
       <button class="alarm-banner-dismiss" onclick="closeAlarmBanner();" title="Fechar">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>`;
   document.body.appendChild(el);
+  avisarFilaDeAlarmes();
   setTimeout(()=>{
-    if(document.getElementById('alarm-banner') === el) el.remove();
+    if(document.getElementById('alarm-banner') === el) closeAlarmBanner();
   }, 15000);
 }
 
@@ -2552,7 +2671,9 @@ function getUserName(){
 
 async function loadTasks(){
   const {data, error} = await sb.from('tasks').select('*').order('created_at', {ascending: true});
-  if(error){console.error(error);state.tasks = [];render();return;}
+  // Falhou: fica o que já estava na tela, em vez de uma lista vazia que parece
+  // "tudo feito". Quem chamou avisa.
+  if(error){console.error(error);render();return false;}
   // A coluna kind vem do supabase/eventos_projeto.sql. Sem ela (ou sem nenhuma
   // tarefa para conferir) a opção "Evento" fica escondida em vez de falhar.
   if(data.length) state.temTipoEvento = 'kind' in data[0];
@@ -2767,6 +2888,8 @@ async function toggleRoutineActive(id){
   if(error){console.error(error);showToast('Não deu para pausar ou reativar a rotina. Tente de novo em instantes.', 'erro');return;}
   r.active = !r.active;
   renderSettingsRoutinesList();
+  const b = document.querySelector(`#settings-routines-list [data-rotina="${id}"]`);
+  if(b) b.focus();
   if(r.active) await generateRoutineInstances();
 }
 
@@ -2832,13 +2955,16 @@ async function loadProjects(){
 
   // As três consultas não dependem uma da outra; em fila custavam três idas e
   // voltas a cada carregamento e a cada evento do realtime.
-  const [{data: owned}, {data: memberOf}, {data: pending}] = await Promise.all([
+  const [{data: owned, error: erroDono}, {data: memberOf, error: erroMembro}, {data: pending}] = await Promise.all([
     sb.from('projects').select('*').eq('owner_id', session.user.id),
     sb.from('project_members').select('project_id, projects(*)').eq('user_id', session.user.id).eq('status', 'accepted'),
     myEmail
       ? sb.from('project_members').select('*, projects(name)').eq('invited_email', myEmail.toLowerCase()).eq('status', 'pending')
       : Promise.resolve({data: []})
   ]);
+  // Uma falha de rede chegava aqui como "nenhum projeto": a lista sumia da tela
+  // e do cache. Melhor ficar com a de antes. Quem chamou avisa.
+  if(erroDono || erroMembro){ console.error(erroDono || erroMembro); return false; }
 
   const projectMap = {};
   (owned || []).forEach(p=>{projectMap[p.id] = {...p, columns: normalizarColunas(p.columns), myRole: 'owner', members: []};});
@@ -2851,7 +2977,8 @@ async function loadProjects(){
   const projectIds = Object.keys(projectMap);
   if(projectIds.length > 0){
     const ownerIds = Object.values(projectMap).map(p=>p.owner_id).filter(Boolean);
-    const {data: allMembers} = await sb.from('project_members').select('*').in('project_id', projectIds);
+    const {data: allMembers, error: erroMembros} = await sb.from('project_members').select('*').in('project_id', projectIds);
+    if(erroMembros){ console.error(erroMembros); return false; }
     (allMembers || []).forEach(m=>{
       if(projectMap[m.project_id]) projectMap[m.project_id].members.push(m);
     });
@@ -3870,7 +3997,11 @@ async function deleteProject(projectId){
   if(!await confirmar('As tarefas voltam a ser privadas, mas o projeto some para todo mundo.', {title:'Excluir este projeto?', okLabel:'Excluir projeto'})) return;
   const {error} = await sb.from('projects').delete().eq('id', projectId);
   if(error){console.error(error);showToast('Não deu para concluir a ação. Tente de novo em instantes.', 'erro');return;}
-  await loadProjects();
+  if(state.view === 'project' && state.currentProjectId === projectId){
+    state.view = 'dashboard';
+    state.currentProjectId = null;
+  }
+  await Promise.all([loadProjects(), loadTasks()]);
   renderProjectsModal();
   showToast('Projeto excluído');
   render();
@@ -4285,7 +4416,7 @@ function renderProjectPage(){
           const collapsed = col.hidden && !state.expandedCols.has(col.key);
           if(collapsed){
             return `
-              <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" role="button" tabindex="0" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
+              <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" ondragover="dragOver(event)" ondrop="drop(event,'${col.key}')" ondragleave="dragLeave(event)" role="button" tabindex="0" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
                 <div class="kb-col-collapsed-label"><span class="kb-col-dot" style="background:${corSegura(col.color)}"></span>${esc(col.name)}</div>
                 <div class="kb-col-count">${list.length}</div>
@@ -5239,7 +5370,7 @@ function renderProjectsModal(){
           ${membersHtml}
           ${podeConvidar(p.id) ? `
             <div class="invite-row">
-              <input type="email" class="input" id="invite-email-${p.id}" placeholder="Email pra convidar" aria-label="Email pra convidar para ${esc(p.name)}">
+              <input type="email" class="input" id="invite-email-${p.id}" placeholder="Email pra convidar" aria-label="Email pra convidar para ${esc(p.name)}" onkeypress="if(event.key==='Enter')inviteToProject('${p.id}')">
               <select id="invite-role-${p.id}" aria-label="Cargo de quem for convidado">
                 ${opcoesDeConvite(p.id)}
               </select>
@@ -5283,7 +5414,7 @@ function fmtDateFull(iso){
   const dt = new Date(+y, +m-1, +d);
   const dias = DIAS_LONGOS;
   const meses = MESES_CURTOS_CAP;
-  return `${dias[dt.getDay()]}, ${+d} ${meses[+m-1]}`;
+  return `${dias[dt.getDay()]}, ${+d} ${meses[+m-1]}${+y === new Date().getFullYear() ? '' : ` ${y}`}`;
 }
 function dateStatus(iso){
   if(!iso) return '';
@@ -5327,7 +5458,9 @@ const DIAS_CURTOS_CAP = DIAS_CURTOS.map(capitaliza);
 const DIAS_LONGOS = nomesDeData('dia', 'long').map(t=>capitaliza(t).replace('-feira', ''));
 
 let toastTimer = null;
-function showToast(msg, type){
+// acao = {rotulo, fazer}: um botão no aviso (Desfazer), que por isso fica mais
+// tempo na tela.
+function showToast(msg, type, acao){
   const old = document.querySelector('.toast');
   if(old) old.remove();
   if(toastTimer) clearTimeout(toastTimer);
@@ -5338,13 +5471,22 @@ function showToast(msg, type){
   t.setAttribute('role', type === 'erro' ? 'alert' : 'status');
   t.setAttribute('aria-live', type === 'erro' ? 'assertive' : 'polite');
   t.innerHTML = `<span class="toast-dot"></span>${esc(msg)}`;
+  if(acao){
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-acao';
+    b.textContent = acao.rotulo;
+    b.onclick = ()=>{ clearTimeout(toastTimer); t.remove(); acao.fazer(); };
+    t.classList.add('com-acao');
+    t.appendChild(b);
+  }
   document.body.appendChild(t);
   toastTimer = setTimeout(()=>{
     t.style.transition = 'opacity .25s ease, transform .25s ease';
     t.style.opacity = '0';
     t.style.transform = 'translate(-50%, 8px)';
     setTimeout(()=>t.remove(), 250);
-  }, type === 'erro' ? 5000 : 2200);
+  }, acao ? 6000 : type === 'erro' ? 5000 : 2200);
 }
 
 /* --- Dialogos do app ------------------------------------------------------
@@ -5562,7 +5704,9 @@ function sanitizeNotesHtml(html){
 
 function updateNav(){
   document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(el=>{
-    el.classList.toggle('active', el.dataset.view === state.view);
+    const ativo = el.dataset.view === state.view;
+    el.classList.toggle('active', ativo);
+    if(ativo) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   });
   const now = new Date();
   const dias = DIAS_CURTOS;
@@ -5598,11 +5742,151 @@ let lastRenderedView = null;
 // anima só o conteúdo da aba. Qualquer outro render da mesma tela vem sem.
 let trocaDeAba = null;
 
+// O realtime e o sync chamam render() a qualquer hora. No meio de um arraste,
+// trocar o HTML tirava da mão o cartão ou a coluna; o desenho espera soltar.
+let arrastandoCartao = false;
+let renderAdiado = false;
+
 function render(){
+  if(arrastandoCartao || ptrDragKey){ renderAdiado = true; return; }
+  renderAdiado = false;
   moverPratos(()=>{
-    desenharTela();
-    renderFotoFlutuante();
+    moverTarefas(()=>{
+      desenharTela();
+      renderFotoFlutuante();
+    });
   });
+}
+
+/* ---------- Movimento das tarefas ---------- */
+// Cada render() troca o HTML inteiro, então o cartão movido sumia de um lugar e
+// aparecia em outro. Aqui a posição de antes e a de depois são comparadas e o
+// que mudou desliza até o lugar novo. Só na mesma tela e só o que está à vista:
+// chegar numa tela já tem a entrada dela.
+const MOV_CURVA = 'cubic-bezier(.16, 1, .3, 1)';
+const MOV_MAX_TAREFAS = 120;
+// Onde o cartão foi solto: é de lá que ele assenta, não da coluna de origem.
+let cartaoSolto = null;
+
+function moverTarefas(desenhar){
+  const m = document.getElementById('main');
+  const solto = cartaoSolto;
+  cartaoSolto = null;
+  const antes = new Map();
+  const contagens = new Map();
+  const telaAntes = lastRenderedView;
+  const lista = semMovimento() || document.hidden ? [] : [...m.querySelectorAll('[data-tarefa]')];
+  if(lista.length && lista.length <= MOV_MAX_TAREFAS){
+    lista.forEach(el=>antes.set(el.dataset.tarefa, el.getBoundingClientRect()));
+    m.querySelectorAll('.kb-col').forEach(c=>contagens.set(chaveDaColuna(c), textoDaContagem(c)));
+  }
+  const barras = semMovimento() ? [] : medirBarras(m);
+  desenhar();
+  if(lastRenderedView === telaAntes) animarBarras(m, barras);
+  if(!antes.size || lastRenderedView !== telaAntes || m.classList.contains('troca-aba')) return;
+  if(solto) antes.set(solto.id, solto.rect);
+
+  const novos = [...m.querySelectorAll('[data-tarefa]')];
+  if(novos.length > MOV_MAX_TAREFAS) return;
+  // Todas as medidas antes da primeira animação, para não forçar layout a cada
+  // cartão.
+  const passos = novos.map(el=>({el, a: antes.get(el.dataset.tarefa), b: el.getBoundingClientRect()}));
+  passos.forEach(({el, a, b})=>{
+    if(!b.width || b.bottom < 0 || b.top > innerHeight) return;
+    if(!a || !a.width){
+      el.animate([{opacity: 0, transform: 'scale(.96)'}, {opacity: 1, transform: 'none'}], {duration: 240, easing: MOV_CURVA});
+      return;
+    }
+    const dx = a.left - b.left, dy = a.top - b.top;
+    if(Math.abs(dx) + Math.abs(dy) < 2) return;
+    const col = Math.abs(dx) > 8 ? el.closest('.kb-col') : null;
+    // O cartão pertence à coluna nova: sem isto ele viajaria por baixo do vidro
+    // das colunas vizinhas.
+    if(col) col.classList.add('recebendo');
+    const giro = solto && solto.id === el.dataset.tarefa ? ' rotate(1.5deg) scale(1.03)' : '';
+    const anim = el.animate(
+      [{transform: `translate(${dx}px, ${dy}px)${giro}`}, {transform: 'none'}],
+      {duration: Math.min(420, 220 + Math.hypot(dx, dy) * 0.25), easing: MOV_CURVA}
+    );
+    if(col) anim.finished.catch(()=>{}).then(()=>col.classList.remove('recebendo'));
+  });
+  m.querySelectorAll('.kb-col').forEach(c=>{
+    const era = contagens.get(chaveDaColuna(c));
+    const n = c.querySelector('.kb-col-count');
+    if(n && era !== undefined && era !== textoDaContagem(c)){
+      n.animate([{transform: 'scale(1)'}, {transform: 'scale(1.22)', offset: .35}, {transform: 'scale(1)'}], {duration: 320, easing: 'ease-out'});
+    }
+  });
+}
+
+// Barra de progresso: o innerHTML recria a barra já no valor novo, e a
+// transição de largura do CSS nunca chegava a rodar.
+const BARRAS_SEL = '.meta-barra > span, .desafio-bar > span, .dash-meta-barra > span';
+function medirBarras(m){ return [...m.querySelectorAll(BARRAS_SEL)].map(b=>b.style.width); }
+function animarBarras(m, eram){
+  const barras = [...m.querySelectorAll(BARRAS_SEL)];
+  if(!eram.length || barras.length !== eram.length) return;
+  barras.forEach((b, i)=>{
+    if(b.style.width !== eram[i]) b.animate([{width: eram[i]}, {width: b.style.width}], {duration: 450, easing: MOV_CURVA});
+  });
+}
+
+function chaveDaColuna(c){ return c.dataset.status || 'projeto:' + c.dataset.project; }
+function textoDaContagem(c){
+  const n = c.querySelector('.kb-col-count');
+  return n ? n.textContent : '';
+}
+
+// Trocar de mês: a grade nova chega do lado para onde a pessoa andou.
+function deslizarMes(seletor, delta){
+  if(semMovimento()) return;
+  document.querySelectorAll(seletor).forEach(el=>{
+    el.animate([{opacity: 0, transform: `translateX(${delta > 0 ? 22 : -22}px)`}, {opacity: 1, transform: 'none'}], {duration: 280, easing: MOV_CURVA});
+  });
+}
+
+// Concluir num toque, direto da lista: o círculo se preenche, o título é
+// riscado, a linha sai e as de baixo sobem. O Desfazer fica no aviso, porque
+// um toque errado não pode custar abrir a tarefa e procurar o status.
+async function concluirTarefa(e, id){
+  e.stopPropagation();
+  const t = state.tasks.find(x=>x.id === id);
+  if(!t || !canEditTask(t)) return;
+  const cols = columnsForTask(t);
+  const fim = cols.find(c=>c.type === 'done');
+  if(!fim){ showToast('Esse quadro não tem coluna de concluídos.', 'erro'); return; }
+  const era = {status: t.status, completed_at: t.completed_at};
+  const linha = e.currentTarget.closest('.task-row');
+  t.completed_at = resolveCompletedAt(fim.key, t.status, t.completed_at, cols);
+  t.status = fim.key;
+  if(linha) linha.classList.add('concluindo');
+  const [ok] = await Promise.all([
+    updateTaskRemote(id, t),
+    new Promise(r=>setTimeout(r, semMovimento() ? 0 : 520))
+  ]);
+  if(!ok){
+    // updateTaskRemote já avisou.
+    Object.assign(t, era);
+    render();
+    return;
+  }
+  render();
+  syncTaskToGoogle(t);
+  showToast('Tarefa concluída', null, {rotulo: 'Desfazer', fazer: ()=>desfazerConclusao(id, era)});
+}
+
+async function desfazerConclusao(id, era){
+  const t = state.tasks.find(x=>x.id === id);
+  if(!t) return;
+  const agora = {status: t.status, completed_at: t.completed_at};
+  Object.assign(t, era);
+  render();
+  if(!await updateTaskRemote(id, t)){
+    Object.assign(t, agora);
+    render();
+    return;
+  }
+  syncTaskToGoogle(t);
 }
 
 function desenharTela(){
@@ -5688,7 +5972,11 @@ function renderDashboard(){
   const colCounts = cols.map(c=>({...c, count: pTasks.filter(t=>statusVisivel(t, cols)===c.key).length}));
   const overdue = pTasks.filter(t=>taskColumnType(t)!=='done' && dateStatus(t.date)==='overdue').length;
   const acoes = sortByDateThenPriority(
-    pTasks.filter(t=>taskColumnType(t)==='active' && matchesDateFilter(t, state.dateFilter))
+    // Atrasada em "Aguardando" também entra: o contador logo acima já soma ela.
+    pTasks.filter(t=>{
+      const tipo = taskColumnType(t);
+      return (tipo === 'active' || (tipo !== 'done' && dateStatus(t.date) === 'overdue')) && matchesDateFilter(t, state.dateFilter);
+    })
   );
   const dataStr = new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
 
@@ -5702,10 +5990,14 @@ function renderDashboard(){
     const dot = taskDotStyle(t);
     const pName = t.project_id ? projectName(t.project_id) : null;
     const projBadge = pName ? `<span class="project-badge">${esc(pName)}</span>` : '';
+    // Dois botões de verdade na linha: o círculo conclui e o título (esticado
+    // por cima da linha toda, no CSS) abre a tarefa.
     return `
-      <div class="task-row ${cls}" role="button" tabindex="0" onclick="openModal('${t.id}')">
-        <div class="task-check ${dot.cls}" style="${dot.style}"></div>
-        <div class="task-title">${esc(t.title)}</div>
+      <div class="task-row com-concluir ${cls}" data-tarefa="${t.id}">
+        ${canEditTask(t)
+          ? `<button type="button" class="task-concluir" style="${dot.style}" onclick="concluirTarefa(event,'${t.id}')" aria-label="Concluir: ${esc(t.title)}" title="Concluir"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="5.5 12.5 10 17 18.5 7.5"/></svg></button>`
+          : `<div class="task-check ${dot.cls}" style="${dot.style}"></div>`}
+        <button type="button" class="task-title" onclick="openModal('${t.id}')"><span>${esc(t.title)}</span></button>
         <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
         <span class="task-row-break"></span>
         ${badge}
@@ -5740,7 +6032,7 @@ function renderDashboard(){
         <div class="panel-head">
           <h2 class="panel-title" id="dash-acoes-titulo">Próximas ações</h2>
           <div class="dash-prazo" role="group" aria-label="Prazo">
-            ${DASH_PRAZOS.map(([k, nome])=>`<button class="${state.dateFilter===k?'active':''}" aria-pressed="${state.dateFilter===k}" onclick="setDateFilter('${k}')">${nome}</button>`).join('')}
+            ${DASH_PRAZOS.map(([k, nome])=>`<button class="${state.dateFilter===k?'active':''}" aria-pressed="${state.dateFilter===k}" onclick="setDateFilter('${k}')">${state.dateFilter===k?'<i aria-hidden="true"></i>':''}<span>${nome}</span></button>`).join('')}
           </div>
         </div>
         ${renderAcoesAgrupadas(acoes, renderTaskRow)}
@@ -5777,7 +6069,18 @@ function grupoDoPrazo(t){
 const GRUPOS_PRAZO = [['atrasadas', 'Atrasadas'], ['hoje', 'Hoje'], ['amanha', 'Amanhã'], ['semana', 'Nos próximos 7 dias'], ['depois', 'Mais pra frente'], ['sem', 'Sem prazo']];
 const DASH_LIMITE_ACOES = 10;
 
+function limparFiltrosDaTabela(){
+  Object.assign(state.filter, {search:'', client:'', status:'', tag:'', project:'', assignee:'', tableDate:'all'});
+}
+
+function temFiltroNaTabela(){
+  const f = state.filter;
+  return !!(f.search || f.client || f.status || f.tag || f.project || f.assignee || (f.tableDate && f.tableDate !== 'all'));
+}
+
+// O link promete "as outras N": um filtro esquecido na tabela mostrava menos.
 function irParaTodasTarefas(){
+  limparFiltrosDaTabela();
   state.view = 'table';
   render();
   window.scrollTo(0, 0);
@@ -5907,7 +6210,15 @@ function renderMiniCal(){
     </div>`;
 }
 
-function miniCalNav(delta){state.miniCalDate.setMonth(state.miniCalDate.getMonth()+delta);render();}
+// Dia 1 antes de somar: partindo do dia 31, setMonth pulava fevereiro inteiro.
+function miniCalNav(delta){
+  const d = state.miniCalDate;
+  state.miniCalDate = new Date(d.getFullYear(), d.getMonth() + delta, 1);
+  render();
+  deslizarMes('.mini-cal-grid', delta);
+  const b = document.querySelectorAll('.mini-cal-nav button')[delta > 0 ? 1 : 0];
+  if(b) b.focus({preventScroll: true});
+}
 
 // Ícone de repetição desenhado: o emoji 🔁 no título destoava do resto dos
 // ícones do app e não dizia de onde a tarefa vinha.
@@ -5949,7 +6260,7 @@ function renderKbCard(t, col, opts){
   const draggable = opts.draggable === false ? false : (!state.selecting && canEditTask(t));
   const dragAttrs = draggable ? `ondragstart="dragStart(event,'${t.id}')" ondragend="dragEnd(event)"` : '';
   return `
-    <div class="kb-card ${doneCls} ${state.selected.has(t.id)?'is-selected':''}" style="--col-color:${taskColor(t)}" draggable="${draggable}" ${dragAttrs} role="button" tabindex="0" onclick="cardClick(event,'${t.id}')">
+    <div class="kb-card ${doneCls} ${state.selected.has(t.id)?'is-selected':''}" data-tarefa="${t.id}" style="--col-color:${taskColor(t)}" draggable="${draggable}" ${dragAttrs} role="button" tabindex="0" onclick="cardClick(event,'${t.id}')">
       ${state.selecting ? `<span class="kb-card-check">${state.selected.has(t.id)?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><polyline points="20 6 9 17 4 12"/></svg>':''}</span>` : ''}
       ${t.client && !opts.clientInMeta ? `<div class="kb-card-client">${esc(t.client)}</div>` : ''}
       <div class="kb-card-title">${esc(t.title)}</div>
@@ -5994,7 +6305,7 @@ function renderKanban(){
     const collapsed = col.hidden && !state.expandedCols.has(col.key);
     if(collapsed){
       return `
-        <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" role="button" tabindex="0" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
+        <div class="glass kb-col kb-col-collapsed" data-status="${col.key}" ondragover="dragOver(event)" ondrop="drop(event,'${col.key}')" ondragleave="dragLeave(event)" role="button" tabindex="0" onclick="toggleColExpanded('${col.key}')" title="Coluna oculta — toque para abrir">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
           <div class="kb-col-collapsed-label"><span class="kb-col-dot" style="background:${corSegura(col.color)}"></span>${esc(col.name)}</div>
           <div class="kb-col-count">${list.length}</div>
@@ -6200,15 +6511,23 @@ function colHandlePointerUp(){
   setTimeout(()=>{
     if(changed){
       if(projectId){
+        const p = state.projects.find(x=>x.id===projectId);
+        const era = p && p.columns;
         applyProjectColumnOrder(projectId, finalOrder);
         skipEntranceOnce = true;
         render();
-        persistProjectColumns(projectId, getProjectColumns(state.projects.find(x=>x.id===projectId)));
+        persistProjectColumns(projectId, getProjectColumns(p)).then(ok=>{
+          if(!ok && p){ p.columns = era; skipEntranceOnce = true; render(); }
+        });
       }else{
+        const era = state.columns;
         applyColumnOrder(finalOrder);
         skipEntranceOnce = true;
         render();
-        persistColumns();
+        // A ordem que não foi salva não pode ficar na tela como se tivesse sido.
+        persistColumns().then(ok=>{
+          if(!ok){ state.columns = era; skipEntranceOnce = true; render(); }
+        });
       }
     }else{
       if(colEl){
@@ -6220,6 +6539,7 @@ function colHandlePointerUp(){
         container.classList.remove('reordering');
         container.querySelectorAll(':scope > .kb-col').forEach(el=>{ el.style.transform = ''; });
       }
+      if(renderAdiado) render();
     }
   }, changed ? 180 : 0);
 
@@ -6247,24 +6567,57 @@ function applyProjectColumnOrder(projectId, orderedKeys){
   p.columns = reordered;
 }
 
+// Onde a pessoa segurou o cartão, para ele assentar a partir do ponto certo.
+let pegada = null;
+
 function dragStart(e, id){
+  const cartao = e.currentTarget;
   e.dataTransfer.setData('text/plain', id);
   e.dataTransfer.effectAllowed = 'move';
-  setTimeout(()=>e.target.classList.add('dragging'), 0);
+  const r = cartao.getBoundingClientRect();
+  pegada = {x: e.clientX - r.left, y: e.clientY - r.top, largura: r.width, altura: r.height};
+  erguerCartao(e, cartao, r);
+  arrastandoCartao = true;
+  setTimeout(()=>cartao.classList.add('dragging'), 0);
 }
+
+// O que segue o mouse é um clone inclinado e com sombra; o efeito de erguido
+// ficava no cartão parado na origem. O navegador fotografa o elemento na hora,
+// então ele só precisa existir até o próximo quadro.
+function erguerCartao(e, cartao, r){
+  if(!e.dataTransfer.setDragImage) return;
+  const caixa = document.createElement('div');
+  caixa.className = 'kb-fantasma';
+  const clone = cartao.cloneNode(true);
+  clone.style.width = r.width + 'px';
+  clone.removeAttribute('data-tarefa');
+  caixa.appendChild(clone);
+  document.body.appendChild(caixa);
+  e.dataTransfer.setDragImage(caixa, pegada.x + 24, pegada.y + 24);
+  setTimeout(()=>caixa.remove(), 0);
+}
+
 function dragEnd(e){
   e.target.classList.remove('dragging');
+  arrastandoCartao = false;
+  pegada = null;
+  document.querySelectorAll('.kb-col.drag-over').forEach(c=>c.classList.remove('drag-over'));
+  if(renderAdiado) render();
 }
 function dragOver(e){
   e.preventDefault();
   e.currentTarget.classList.add('drag-over');
 }
+// O dragleave também dispara ao passar para um filho da coluna, e o destaque
+// piscava a cada cartão atravessado.
 function dragLeave(e){
-  e.currentTarget.classList.remove('drag-over');
+  if(!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drag-over');
 }
 async function drop(e, status){
   e.preventDefault();
   e.currentTarget.classList.remove('drag-over');
+  // Solto: o render() daqui para baixo já vale.
+  arrastandoCartao = false;
   const id = e.dataTransfer.getData('text/plain');
   const task = state.tasks.find(t=>t.id===id);
   // Texto arrastado de fora, ou cartão de outro quadro: a coluna precisa
@@ -6275,6 +6628,9 @@ async function drop(e, status){
     const prevCompletedAt = task.completed_at;
     task.completed_at = resolveCompletedAt(status, prevStatus, task.completed_at, columnsForTask(task));
     task.status = status;
+    if(pegada){
+      cartaoSolto = {id, rect: new DOMRect(e.clientX - pegada.x, e.clientY - pegada.y, pegada.largura, pegada.altura)};
+    }
     render();
     const ok = await updateTaskRemote(id, task);
     if(!ok){task.status = prevStatus;task.completed_at = prevCompletedAt;render();}
@@ -6322,7 +6678,7 @@ function renderCalMonth(d, tasksByDate, selectedIso, taskTitle){
     const list = tasksByDate[iso] || [];
     const wd = (startDow + day - 1) % 7;
     cells += `
-      <div class="cal-cell ${isToday?'today':''} ${isSelected?'selected':''} ${list.length===0?'is-empty':''}" data-date="${iso}">
+      <div class="cal-cell ${isToday?'today':''} ${isSelected?'selected':''} ${list.length===0?'is-empty':''}" id="cal-dia-${iso}" data-date="${iso}">
         <div class="cal-cell-num"><span class="cal-cell-dow">${dowShort[wd]} </span>${day}</div>
         ${list.map(t=>{
           const isDone = taskColumnType(t)==='done';
@@ -6338,9 +6694,9 @@ function renderCalMonth(d, tasksByDate, selectedIso, taskTitle){
       <div class="cal-view-head">
         <div class="cal-view-title">${meses[month]} ${year}</div>
         <div class="cal-view-nav">
-          <button onclick="calNav(-1)">← Anterior</button>
-          <button onclick="calToday()">Hoje</button>
-          <button onclick="calNav(1)">Próximo →</button>
+          <button id="cal-anterior" onclick="calNav(-1)">← Anterior</button>
+          <button id="cal-hoje" onclick="calToday()">Hoje</button>
+          <button id="cal-proximo" onclick="calNav(1)">Próximo →</button>
         </div>
       </div>
       <div class="cal-grid">
@@ -6360,7 +6716,7 @@ function renderCalendar(){
   const tasksByDate = groupTasksByCalDate(personalTasks());
 
   const dayPanel = state.calSelectedDate ? renderDayPanel(state.calSelectedDate, tasksByDate[state.calSelectedDate] || []) : '';
-  const emptyMonthHint = calMonthIsEmpty(d, tasksByDate) ? `<div class="empty cal-empty-mobile" style="margin-top:10px;"><strong>Nada agendado em ${meses[d.getMonth()].toLowerCase()}.</strong>Toque em um dia pra criar uma tarefa.</div>` : '';
+  const emptyMonthHint = calMonthIsEmpty(d, tasksByDate) ? `<div class="empty cal-empty-mobile" style="margin-top:10px;"><strong>Nada agendado em ${meses[d.getMonth()].toLowerCase()}.</strong>Toque no + pra criar uma tarefa.</div>` : '';
 
   const connected = isGoogleConnected();
   const gcalBanner = connected ? (isGoogleExpiringSoon() ? `
@@ -6469,8 +6825,10 @@ function selectCalDay(iso){
   if(state[k]){
     setTimeout(()=>{
       const panel = document.querySelector('.day-panel');
-      if(panel) panel.scrollIntoView({behavior:'smooth', block:'nearest'});
+      if(panel) panel.scrollIntoView({behavior: semMovimento() ? 'auto' : 'smooth', block:'nearest'});
     }, 50);
+    const novo = document.querySelector('.day-panel');
+    if(novo && !semMovimento()) novo.animate([{opacity: 0, transform: 'translateY(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: MOV_CURVA});
   }
 }
 
@@ -6478,7 +6836,10 @@ function calNav(delta){
   const d = state[calStateKeys().date];
   d.setDate(1);
   d.setMonth(d.getMonth()+delta);
+  // O painel do dia ficava aberto embaixo do mês errado.
+  state[calStateKeys().selected] = null;
   render();
+  deslizarMes('#main .cal-grid', delta);
 }
 function calToday(){state[calStateKeys().date] = new Date();render();}
 
@@ -6497,7 +6858,10 @@ function renderTable(){
   const tagOptions = tagsInList(baseTasks);
 
   let filtered = baseTasks;
-  if(state.filter.status) filtered = filtered.filter(t=>t.status===state.filter.status);
+  // statusVisivel: tarefa com coluna excluída conta em "A Fazer" no painel e
+  // precisa aparecer aqui também.
+  const colunasDaTabela = selectedProject ? getProjectColumns(selectedProject) : null;
+  if(state.filter.status) filtered = filtered.filter(t=>statusVisivel(t, colunasDaTabela || columnsForTask(t))===state.filter.status);
   if(state.filter.client) filtered = filtered.filter(t=>t.client===state.filter.client);
   if(state.filter.tag) filtered = filtered.filter(t=>taskHasTag(t, state.filter.tag));
   if(selectedProject && state.filter.assignee){
@@ -6511,8 +6875,7 @@ function renderTable(){
     filtered = filtered.filter(t=>matchesDateFilter(t, state.filter.tableDate));
   }
   if(state.filter.search){
-    const s = state.filter.search.toLowerCase();
-    filtered = filtered.filter(t=>(t.title||'').toLowerCase().includes(s) || (t.client||'').toLowerCase().includes(s) || (t.notes||'').toLowerCase().includes(s));
+    filtered = filtered.filter(t=>matchesKanbanSearch(t, state.filter.search));
   }
   // Aqui é o arquivo de tudo: o prazo mais recente em cima, descendo para as
   // mais antigas. Sem prazo vai para o fim.
@@ -6536,7 +6899,7 @@ function renderTable(){
     </div>
     <div class="glass table-view">
       <div class="table-filters">
-        <input type="search" class="input search" id="f-search" name="f-search" autocomplete="off" placeholder="Buscar por título, cliente ou notas…" value="${esc(state.filter.search)}">
+        <input type="search" class="input search" id="f-search" name="f-search" autocomplete="off" placeholder="Buscar por título, cliente ou notas…" aria-label="Buscar tarefas" value="${esc(state.filter.search)}">
         <select class="select" id="f-project" style="width:auto;">
           <option value="">Pessoal (minhas tarefas)</option>
           ${myProjects.map(p=>`<option value="${p.id}" ${projectFilter===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
@@ -6563,17 +6926,19 @@ function renderTable(){
         </select>
       </div>
       ${filtered.length===0
-        ? `<div class="empty" style="margin:28px;"><strong>Nenhuma tarefa encontrada</strong>Ajuste os filtros ou crie uma nova.</div>`
+        ? `<div class="empty" style="margin:28px;"><strong>Nenhuma tarefa encontrada</strong>${temFiltroNaTabela()
+            ? 'Nada bate com esses filtros.<button class="btn-secondary empty-acao" onclick="limparFiltrosDaTabela();render();">Limpar filtros</button>'
+            : 'Crie a primeira e ela aparece aqui.<button class="btn-secondary empty-acao" onclick="openModal()">Nova tarefa</button>'}</div>`
         : `<div class="table-scroll"><table class="task-table">
-            <thead><tr><th>Tarefa</th><th>Cliente</th>${selectedProject ? '<th>Atribuída a</th>' : ''}<th>Status</th><th>Prazo</th></tr></thead>
+            <thead><tr><th>Tarefa</th><th class="col-extra">Cliente</th>${selectedProject ? '<th>Atribuída a</th>' : ''}<th>Status</th><th>Prazo</th></tr></thead>
             <tbody>
               ${filtered.map(t=>`
                 <tr onclick="openModal('${t.id}')">
-                  <td>${esc(t.title)}${renderTagChipsInline(t, 4)}</td>
-                  <td>${esc(t.client || '—')}</td>
+                  <td>${!selectedProject && t.project_id && projectName(t.project_id) ? `<span class="project-badge">${esc(projectName(t.project_id))}</span>` : ''}${esc(t.title)}${renderTagChipsInline(t, 4)}</td>
+                  <td class="col-extra">${esc(t.client || '—')}</td>
                   ${selectedProject ? `<td>${esc(getAssigneeLabel(t) || 'Todo mundo')}</td>` : ''}
                   <td><span class="badge"><span class="badge-dot" style="background:${taskColumnColor(t)}"></span>${esc(taskColumnName(t))}</span></td>
-                  <td>${t.date ? fmtDateFull(t.date) : '—'}</td>
+                  <td${taskColumnType(t) !== 'done' && dateStatus(t.date) === 'overdue' ? ' class="prazo-vencido"' : ''}>${t.date ? fmtDateFull(t.date).replace(/^(.+?, )/, '<span class="col-extra">$1</span>') : '—'}</td>
                 </tr>`).join('')}
             </tbody>
           </table></div>`
@@ -6821,6 +7186,9 @@ function tagInputKeydown(e){
     renderTaskTagChips();
     filterTagSuggestions();
   } else if(e.key === 'Escape'){
+    // Com a lista aberta, o Esc fecha só ela, e não a tarefa inteira.
+    const lista = document.getElementById('tag-suggestions');
+    if(lista && lista.classList.contains('open')) e.stopPropagation();
     hideTagSuggestions();
   }
 }
@@ -6899,7 +7267,7 @@ function openModal(id, prefillDate, prefillProjectId, prefillKind){
   const title = document.getElementById('modal-title');
   const delBtn = document.getElementById('m-delete');
   const commentsField = document.getElementById('m-comments-field');
-  populateProjectSelect();
+  populateProjectSelect(tarefaAberta && tarefaAberta.project_id);
   resetRepeatField(!id && !prefillProjectId);
   if(id){
     const t = state.tasks.find(x=>x.id===id);
@@ -6960,15 +7328,21 @@ function openModal(id, prefillDate, prefillProjectId, prefillKind){
     currentCommentTaskId = null;
   }
   document.getElementById('m-project').onchange = (e)=>{
-    populateStatusSelect('m-status', colunasDe(e.target.value || null)[0].key, e.target.value || null);
+    // Mantém o status se a coluna existe do outro lado; senão cai na primeira.
+    populateStatusSelect('m-status', document.getElementById('m-status').value, e.target.value || null);
     populateAssigneeSelect(e.target.value || null, null);
     // Rotina é só pra tarefa pessoal — escolher um projeto desliga e some com a opção.
     resetRepeatField(!id && !e.target.value);
     aplicarTipoItem();
   };
   aplicarTipoItem();
+  // O rascunho de comentário de uma tarefa aparecia na seguinte, a um Enter de
+  // ir para o lugar errado.
+  document.getElementById('comment-input').value = '';
+  retratoModal = retratarModal();
   modal.classList.add('open');
-  setTimeout(()=>document.getElementById('m-title').focus(), 50);
+  // Antes de 50 ms o que se digitava logo depois do atalho N se perdia.
+  setTimeout(()=>document.getElementById('m-title').focus(), 0);
 }
 
 // Disponível só ao criar uma tarefa pessoal nova (rotina não existe pra
@@ -6978,7 +7352,7 @@ function resetRepeatField(available){
   const checkbox = document.getElementById('m-repeat');
   field.style.display = available ? '' : 'none';
   checkbox.checked = false;
-  document.querySelectorAll('#m-repeat-days .weekday-btn').forEach(b=>b.classList.remove('selected'));
+  document.querySelectorAll('#m-repeat-days .weekday-btn').forEach(b=>{ b.classList.remove('selected'); b.setAttribute('aria-pressed', 'false'); });
   toggleRepeatField();
 }
 
@@ -6986,12 +7360,16 @@ function toggleRepeatField(){
   const checked = document.getElementById('m-repeat').checked;
   document.getElementById('m-repeat-days').style.display = checked ? 'flex' : 'none';
   document.getElementById('m-repeat-hint').style.display = checked ? '' : 'none';
-  document.getElementById('m-date-field').style.opacity = checked ? '0.4' : '';
+  // Só o dia sai de cena: o horário vale para a rotina.
+  document.getElementById('m-date').style.opacity = checked ? '0.4' : '';
   document.getElementById('m-date').disabled = checked;
+  // A rotina não guarda notas, tags nem cor. Deixar preencher era perder em
+  // silêncio, com "Rotina criada" na tela.
+  document.querySelector('#modal .tk-modal').classList.toggle('com-rotina', checked);
 }
 
 function toggleWeekdayBtn(el){
-  el.classList.toggle('selected');
+  el.setAttribute('aria-pressed', String(el.classList.toggle('selected')));
 }
 
 // #m-repeat-days (tarefa nova) e #rt-days (rotina em Configurações) têm
@@ -7036,8 +7414,10 @@ function hideClientSuggestions(){
   if(wrap){wrap.classList.remove('open');wrap.innerHTML = '';}
 }
 
-function populateProjectSelect(){
-  const editableProjects = state.projects.filter(p=>mexeEmTarefas(p.id));
+// atual: o projeto da tarefa aberta entra mesmo para quem só visualiza; sem ele
+// o campo aparecia vazio.
+function populateProjectSelect(atual){
+  const editableProjects = state.projects.filter(p=>mexeEmTarefas(p.id) || p.id === atual);
   const field = document.getElementById('m-project-field');
   const sel = document.getElementById('m-project');
   if(editableProjects.length === 0){
@@ -7069,7 +7449,40 @@ function populateAssigneeSelect(projectId, currentAssignee){
   sel.value = currentAssignee || '';
 }
 
-function closeModal(){document.getElementById('modal').classList.remove('open');state.editingId = null;currentCommentTaskId = null;}
+// Retrato dos campos ao abrir. Esc, clicar fora, X e Cancelar descartavam o que
+// foi digitado sem perguntar.
+let retratoModal = null;
+function retratarModal(){
+  const v = id=>{ const el = document.getElementById(id); return el.type === 'checkbox' ? el.checked : el.value; };
+  return JSON.stringify([
+    ['m-title', 'm-client', 'm-status', 'm-date', 'm-time', 'm-priority', 'm-project', 'm-assignee', 'm-notes', 'm-tag-input', 'm-repeat', 'comment-input'].map(v),
+    selectedTaskColor, selectedTaskTags, tipoItemModal
+  ]);
+}
+
+async function podeDescartarModal(){
+  if(!document.getElementById('modal').classList.contains('open')) return true;
+  if(salvandoTarefa) return false;
+  if(retratoModal === null || retratarModal() === retratoModal) return true;
+  return confirmar('O que você mudou aqui se perde.', {title: 'Descartar as alterações?', okLabel: 'Descartar'});
+}
+
+async function closeModal(){
+  if(await podeDescartarModal()) fecharModalTarefa();
+}
+
+function fecharModalTarefa(){
+  document.getElementById('modal').classList.remove('open');
+  state.editingId = null;
+  currentCommentTaskId = null;
+  retratoModal = null;
+}
+
+async function abrirTarefaDoAlarme(id){
+  if(!await podeDescartarModal()) return;
+  closeAlarmBanner();
+  openModal(id);
+}
 
 // Enter duas vezes rápido (ou clique duplo no Salvar) criava a tarefa duas vezes.
 let salvandoTarefa = false;
@@ -7110,7 +7523,7 @@ async function salvarTarefaDoModal(title){
     // Falhou: o modal fica aberto com o que foi digitado (createRoutine já
     // mostrou o erro). Antes fechava e a pessoa perdia tudo.
     if(!routine) return;
-    closeModal();render();
+    fecharModalTarefa();render();
     showToast('Rotina criada');
     return;
   }
@@ -7176,7 +7589,7 @@ async function salvarTarefaDoModal(title){
   // Falhou: mantém o modal aberto com o que foi digitado. Antes ele fechava e
   // o "Tarefa criada" cobria o toast de erro — falha com cara de sucesso.
   if(!savedTask) return;
-  closeModal();render();
+  fecharModalTarefa();render();
   showToast(isNew ? (kind === 'evento' ? 'Evento criado' : 'Tarefa criada') : 'Alterações salvas');
   // Desmarcar o interruptor tem que limpar o evento que ficou para trás —
   // syncTaskToGoogle já ignora a tarefa daqui em diante. Vale a mesma regra de
@@ -7193,7 +7606,7 @@ async function deleteTask(){
   const ok = await deleteTaskRemote(state.editingId);
   if(ok){
     state.tasks = state.tasks.filter(x=>x.id !== state.editingId);
-    closeModal();render();
+    fecharModalTarefa();render();
     showToast('Tarefa excluída');
   }
 }
@@ -7555,7 +7968,8 @@ function desafioPctDia(iso){
 }
 
 function desafioSequencia(){
-  const hoje = todayIso();
+  // Depois do fim, a sequência conquistada fica: contar de hoje zerava ela.
+  const hoje = todayIso() > DESAFIO_FIM ? DESAFIO_FIM : todayIso();
   let iso = desafioPctDia(hoje) === 1 ? hoje : desafioAddDays(hoje, -1);
   let n = 0;
   while(iso >= DESAFIO_INICIO && desafioPctDia(iso) === 1){
@@ -7642,6 +8056,14 @@ async function inserirDesafio(linha){
   return e;
 }
 
+// "1.500,50", "1500,50" e "1.500" são do jeito brasileiro; em "1500.50" o ponto
+// é decimal. Tirar todo ponto transformava R$ 1.500,50 em R$ 150.050.
+function valorEmReais(v){
+  const b = String(v || '').replace(/[R$\s]/g, '');
+  const milhar = b.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(b);
+  return parseFloat(milhar ? b.replace(/\./g, '').replace(',', '.') : b);
+}
+
 async function addDesafioEntry(kind){
   const linha = {kind, date: todayIso()};
   if(kind === 'peso'){
@@ -7657,7 +8079,7 @@ async function addDesafioEntry(kind){
   } else if(kind === 'freela'){
     const cli = document.getElementById('desafio-freela-cliente');
     const val = document.getElementById('desafio-freela-valor');
-    const v = parseFloat(String(val.value).replace(/\./g, '').replace(',', '.'));
+    const v = valorEmReais(val.value);
     if(!cli.value.trim()){ showToast('Coloca o nome do cliente', 'erro'); cli.focus(); return; }
     if(!v || v <= 0){ showToast('Coloca o valor recebido', 'erro'); val.focus(); return; }
     linha.label = cli.value.trim();
@@ -8353,7 +8775,7 @@ function renderDesafio(){
     <div class="desafio-topo">
       <h1>${dia === 0 ? 'Começa amanhã' : `Dia ${dia} de ${total}`}</h1>
       <p class="desafio-resumo">
-        ${faltam > 0 ? `faltam ${faltam} dias` : 'desafio encerrado'}
+        ${todayIso() > DESAFIO_FIM ? 'desafio encerrado' : faltam === 0 ? 'último dia' : faltam === 1 ? 'falta 1 dia' : `faltam ${faltam} dias`}
         <span aria-hidden="true">·</span> sequência de ${seq} ${seq === 1 ? 'dia' : 'dias'}
       </p>
       ${proxima ? `<button class="desafio-proxima" onclick="setDesafioAba('metas')"><span class="desafio-proxima-rotulo">Próxima meta</span><span class="desafio-proxima-txt">${esc(proxima.label)}</span><span class="desafio-prazo ${desafioPrazo(proxima.date).cls}">${desafioPrazo(proxima.date).txt}</span></button>` : ''}
@@ -9318,8 +9740,22 @@ function metaNoAlvo(g){
 }
 
 // Metas que já estavam no alvo antes de existir a conclusão automática.
+function metasReabertas(){
+  try{
+    const l = JSON.parse(localStorage.getItem('metasReabertas') || '[]');
+    return Array.isArray(l) ? l : [];
+  }catch(e){ return []; }
+}
+function lembrarReaberta(id, reaberta){
+  const l = metasReabertas().filter(x=>x !== id);
+  if(reaberta) l.push(id);
+  try{ localStorage.setItem('metasReabertas', JSON.stringify(l.slice(-50))); }catch(e){}
+}
+
 async function concluirMetasNoAlvo(){
-  const prontas = state.metas.lista.filter(metaNoAlvo);
+  // A reaberta de propósito não se conclui de novo a cada vez que o app abre.
+  const reabertas = metasReabertas();
+  const prontas = state.metas.lista.filter(g=>metaNoAlvo(g) && !reabertas.includes(g.id));
   if(!prontas.length) return;
   const agora = new Date().toISOString();
   const {error} = await sb.from('goals').update({status: 'concluida', completed_at: agora, updated_at: agora}).in('id', prontas.map(g=>g.id));
@@ -9479,7 +9915,9 @@ function metaSequencia(g){
 }
 
 function metaProgresso(g){
-  if(g.status === 'concluida') return {pct: 1, curto: 'feita', longo: 'Concluída'};
+  // Número e etapas mostram o que foi feito de verdade: encerrar em 5 de 12
+  // dizia "100%, alvo alcançado".
+  if(g.status === 'concluida' && g.kind !== 'numero' && g.kind !== 'etapas') return {pct: 1, curto: 'feita', longo: 'Concluída'};
   if(g.kind === 'numero'){
     const atual = metaValorAtual(g);
     const ini = g.start ?? 0;
@@ -9940,6 +10378,8 @@ function validarPassoMeta(passo){
     if(r.kind === 'etapas' && !r.steps.some(s=>s.t.trim())) return ['Escreva pelo menos uma etapa.', '.meta-etapas-edit input'];
   }
   if(passo === 'prazo' && r.prazo === 'data' && !r.due) return ['Escolha a data do prazo.', '#meta-data'];
+  // Editar uma meta que já venceu continua podendo manter o prazo dela.
+  if(passo === 'prazo' && r.prazo === 'data' && r.due < todayIso() && (metaPorId(metaEditandoId) || {}).due !== r.due) return ['Escolha uma data de hoje em diante.', '#meta-data'];
   return null;
 }
 
@@ -10104,8 +10544,24 @@ async function concluirMeta(id, automatico){
   if(!await gravarMeta(g, {status: 'concluida', completed_at: agora}, 'Não deu para concluir a meta. Tente de novo em instantes.')) return;
   g.status = 'concluida';
   g.completedAt = agora;
+  lembrarReaberta(id, false);
+  const tinhaRotina = state.routines.some(r=>r.id === g.routineId && r.active);
+  const rotinaOk = await ligarRotinaDaMeta(g, false);
   metaRerender();
-  showToast(automatico ? 'Chegou a 100%: meta concluída e guardada no histórico' : 'Meta concluída');
+  if(!rotinaOk){ showToast('Meta concluída, mas a rotina dela não parou. Pause em Configurações, na seção Rotinas.', 'erro'); return; }
+  showToast(automatico ? 'Chegou a 100%: meta concluída e guardada no histórico' : tinhaRotina ? 'Meta concluída, e a rotina dela parou' : 'Meta concluída');
+}
+
+// A rotina do hábito acompanha a meta: concluída, para de criar tarefas;
+// reaberta, volta.
+async function ligarRotinaDaMeta(g, ativa){
+  const r = g.routineId && state.routines.find(x=>x.id === g.routineId);
+  if(!r || r.active === ativa) return true;
+  const {error} = await sb.from('routines').update({active: ativa}).eq('id', r.id);
+  if(error){ console.error(error); return false; }
+  r.active = ativa;
+  if(ativa) await generateRoutineInstances();
+  return true;
 }
 
 async function reabrirMeta(id){
@@ -10114,7 +10570,10 @@ async function reabrirMeta(id){
   if(!await gravarMeta(g, {status: 'ativa', completed_at: null}, 'Não deu para reabrir a meta. Tente de novo em instantes.')) return;
   g.status = 'ativa';
   g.completedAt = null;
+  lembrarReaberta(id, true);
+  const rotinaOk = await ligarRotinaDaMeta(g, true);
   metaRerender();
+  if(!rotinaOk){ showToast('Meta reaberta, mas a rotina dela segue pausada. Reative em Configurações, na seção Rotinas.', 'erro'); return; }
   showToast('Meta reaberta');
 }
 
@@ -10126,7 +10585,8 @@ async function excluirMeta(id){
   // banco zera o routine_id delas (on delete set null) e o vínculo se perde.
   const daRotina = g.routineId ? state.tasks.filter(t=>t.routine_id === g.routineId) : [];
   const texto = g.routineId
-    ? `Os registros dela, a rotina ligada e ${daRotina.length === 1 ? 'a tarefa que ela criou somem' : `as ${daRotina.length} tarefas que ela criou somem`} junto. Não tem como desfazer.`
+    ? daRotina.length === 0 ? 'Os registros dela e a rotina ligada somem junto. Não tem como desfazer.'
+    : `Os registros dela, a rotina ligada e ${daRotina.length === 1 ? 'a tarefa que ela criou somem' : `as ${daRotina.length} tarefas que ela criou somem`} junto. Não tem como desfazer.`
     : 'Os registros dela somem junto. Não tem como desfazer.';
   if(!await confirmar(texto, {title: 'Excluir esta meta?', okLabel: 'Excluir meta'})) return;
   for(const t of daRotina){
@@ -10291,6 +10751,7 @@ function renderMetaNumero(g, p){
   const falta = Math.max(0, (g.target ?? 0) > (g.start ?? 0) ? alvo - atual : atual - alvo);
   let ritmo;
   if(p.pct >= 1) ritmo = 'Alvo alcançado.';
+  else if(g.status === 'concluida') ritmo = 'Encerrada antes do alvo.';
   else if(g.due){
     const dias = diasAte(g.due);
     if(dias > 0){
@@ -10980,6 +11441,11 @@ async function salvarNotaProjeto(el){
   const title = tituloEl ? tituloEl.value.slice(0, 160) : nota.title;
   const body = sanitizeNotesHtml(el.innerHTML);
   const agora = new Date().toISOString();
+  // Na memória antes do banco: durante a espera a nota ainda parecia vazia, e
+  // "Nova nota" reaproveitava ela por cima do que tinha acabado de ser escrito.
+  // E, se não salvar, o texto continua na tela ao voltar para a aba.
+  nota.title = title;
+  nota.body = body;
   const {error} = await sb.from('project_notes').update({title, body, updated_at: agora}).eq('id', nota.id);
   const indicator = document.getElementById('notes-save-indicator');
   if(error){
@@ -10988,8 +11454,6 @@ async function salvarNotaProjeto(el){
     showToast('A nota não foi salva. Confira a conexão e edite de novo.', 'erro');
     return;
   }
-  nota.title = title;
-  nota.body = body;
   nota.updated = agora;
   // A lista ao lado acompanha o título e a prévia sem redesenhar o editor.
   const item = document.querySelector(`.pn-item[data-nota="${nota.id}"]`);
@@ -11399,12 +11863,12 @@ async function enviarImagemChat(idCampo, arquivo){
       else showToast('A foto não foi enviada. Tente de novo.', 'erro');
       return;
     }
-    c.rascunho = '';
+    if((c.rascunho || '').trim() === legenda) c.rascunho = '';
     if(idCampo === 'ch-chat-input') c.doFimChamada = 0; else c.doFim = 0;
     const atual = document.getElementById(idCampo);
-    if(atual){ atual.value = ''; ajustarAlturaChat(atual); atual.focus({preventScroll: true}); }
+    if(atual && atual.value.trim() === legenda){ atual.value = ''; ajustarAlturaChat(atual); atual.focus({preventScroll: true}); }
     const botao = document.getElementById(idCampo === 'ch-chat-input' ? 'ch-chat-enviar' : 'chat-enviar');
-    if(botao) botao.disabled = true;
+    if(botao) botao.disabled = !(atual && atual.value.trim());
     receberMensagemChat(mensagemChatLinha(data));
     marcarChatLido();
     marcarLidoNaChamada();
@@ -11898,6 +12362,10 @@ function abrirCanal(id){
   if(!canalDeMensagens(canal)) return;
   guardarCanalAberto(pid, id);
   lendoCanal[pid] = true;
+  // Com mensagem nova, abre no fim: antes abria onde estava e dava por lida uma
+  // mensagem fora da tela.
+  const conversa = state.chatProjeto[id];
+  if(conversa && chatNaoLidasCanal[id]) conversa.doFim = 0;
   skipEntranceOnce = true;
   render();
   // No computador o foco vai para o campo, para já escrever.
@@ -12482,9 +12950,19 @@ function atualizarListaChat(canalId, manterTopo){
   if(!lista || !p || !c || !canal) return;
   const alturaAntes = lista.scrollHeight;
   const topoAntes = lista.scrollTop;
+  const quantasAntes = lista.querySelectorAll('.chat-msg').length;
   lista.innerHTML = renderListaChat(p, c, canal);
   if(manterTopo) lista.scrollTop = topoAntes + (lista.scrollHeight - alturaAntes);
-  else lista.scrollTop = lista.scrollHeight - lista.clientHeight - c.doFim;
+  else if(c.doFim){
+    // Lendo o histórico: a mensagem nova entra lá embaixo e a leitura não pula.
+    lista.scrollTop = topoAntes;
+    rolagemChat(lista);
+  }else{
+    lista.scrollTop = lista.scrollHeight - lista.clientHeight;
+    const msgs = lista.querySelectorAll('.chat-msg');
+    const nova = msgs.length > quantasAntes && msgs[msgs.length - 1];
+    if(nova && !semMovimento()) nova.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220, easing: MOV_CURVA});
+  }
 }
 
 function conversaAberta(){
@@ -12552,10 +13030,14 @@ async function enviarNoCanal(pid, canal, c, idCampo, idBotao){
     else showToast('A mensagem não foi enviada. Confira a conexão e tente de novo.', 'erro');
     return;
   }
-  c.rascunho = '';
+  // Só limpa o que foi enviado: quem já digitava a próxima mensagem (ou tinha
+  // trocado de canal) perdia o texto quando a resposta chegava.
+  if((c.rascunho || '').trim() === texto) c.rascunho = '';
   c.doFim = 0;
   const atual = document.getElementById(idCampo);
-  if(atual){ atual.value = ''; ajustarAlturaChat(atual); atual.focus(); }
+  const mesmoCanal = idCampo !== 'chat-input' || canalNaTela(canal.id);
+  if(atual && mesmoCanal && atual.value.trim() === texto){ atual.value = ''; ajustarAlturaChat(atual); atual.focus(); }
+  else if(botao && atual) botao.disabled = !atual.value.trim();
   receberMensagemChat(mensagemChatLinha(data));
   marcarChatLido();
   marcarLidoNaChamada();
