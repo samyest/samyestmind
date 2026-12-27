@@ -20,12 +20,12 @@
      atualizar: trocar a versão e recalcular o integrity (ver CLAUDE.md). -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1/dist/umd/supabase.js" integrity="sha384-K1nraABOP/zFehpLIUksXebbs7jMpB8gYMlb+uhVKZcWT/9Vkq1+qhv6ndC+1Yuz" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="styles.css">
-<!-- daisyUI com prefixo d-, servido daqui mesmo (RFC 0007). Vem depois do
+<!-- daisyUI com prefixo d-, servido daqui mesmo (RFC 0008). Vem depois do
      styles.css de propósito: a primeira linha dele fixa a ordem das camadas. -->
 <link rel="stylesheet" href="vendor/daisyui-5.7.50.css">
 </head>
 <body class="theme-vidro">
-<a class="skip-link" href="#main">Pular para o conteudo</a>
+<a class="skip-link" href="#main">Pular para o conteúdo</a>
 <div class="app" id="app" style="display:none;">
   <div class="mobile-topbar">
     <div class="mobile-topbar-brand">
@@ -35,6 +35,9 @@
     <div style="display:flex;gap:8px;">
       <button id="desafio-btn-mobile" class="mobile-topbar-settings" onclick="goDesafio()" title="Desafio" aria-label="Desafio" hidden>
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>
+      </button>
+      <button id="saude-btn-mobile" class="mobile-topbar-settings" onclick="goSaude()" title="Saúde" aria-label="Saúde" hidden>
+        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M20.8 5.6a5.5 5.5 0 00-7.8 0L12 6.7l-1-1.1a5.5 5.5 0 00-7.8 7.8L12 22l8.8-8.6a5.5 5.5 0 000-7.8z"/><path d="M4 13h4l2-3 3 5 2-2h5"/></svg>
       </button>
       <button id="refresh-btn-mobile" class="mobile-topbar-settings refresh-btn" onclick="refreshAll()" title="Atualizar agora" aria-label="Atualizar agora">
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
@@ -77,6 +80,10 @@
         <button class="nav-item" id="desafio-nav-item" data-view="desafio" hidden>
           <svg aria-hidden="true" focusable="false" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>
           Desafio
+        </button>
+        <button class="nav-item" id="saude-nav-item" data-view="saude" hidden>
+          <svg aria-hidden="true" focusable="false" class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20.8 5.6a5.5 5.5 0 00-7.8 0L12 6.7l-1-1.1a5.5 5.5 0 00-7.8 7.8L12 22l8.8-8.6a5.5 5.5 0 000-7.8z"/><path d="M4 13h4l2-3 3 5 2-2h5"/></svg>
+          Saúde
         </button>
         <div id="sidebar-metas"></div>
       </div>
@@ -132,6 +139,7 @@
       <span class="loading-dots"><span></span><span></span><span></span></span>
     </div>
   </main>
+  <div class="foto-flutuante" id="foto-flutuante" role="status" hidden></div>
 </div>
 
 <div class="auth-screen" id="onboarding-screen">
@@ -483,13 +491,13 @@
       <div class="field">
         <label>Dias da semana</label>
         <div id="rt-days" class="weekday-picker" role="group" aria-label="Dias da semana">
-          <button type="button" class="weekday-btn" data-day="0" onclick="toggleWeekdayBtn(this)">D</button>
-          <button type="button" class="weekday-btn" data-day="1" onclick="toggleWeekdayBtn(this)">S</button>
-          <button type="button" class="weekday-btn" data-day="2" onclick="toggleWeekdayBtn(this)">T</button>
-          <button type="button" class="weekday-btn" data-day="3" onclick="toggleWeekdayBtn(this)">Q</button>
-          <button type="button" class="weekday-btn" data-day="4" onclick="toggleWeekdayBtn(this)">Q</button>
-          <button type="button" class="weekday-btn" data-day="5" onclick="toggleWeekdayBtn(this)">S</button>
-          <button type="button" class="weekday-btn" data-day="6" onclick="toggleWeekdayBtn(this)">S</button>
+          <button type="button" class="weekday-btn" data-day="0" onclick="toggleWeekdayBtn(this)" aria-label="Domingo" aria-pressed="false">D</button>
+          <button type="button" class="weekday-btn" data-day="1" onclick="toggleWeekdayBtn(this)" aria-label="Segunda" aria-pressed="false">S</button>
+          <button type="button" class="weekday-btn" data-day="2" onclick="toggleWeekdayBtn(this)" aria-label="Terça" aria-pressed="false">T</button>
+          <button type="button" class="weekday-btn" data-day="3" onclick="toggleWeekdayBtn(this)" aria-label="Quarta" aria-pressed="false">Q</button>
+          <button type="button" class="weekday-btn" data-day="4" onclick="toggleWeekdayBtn(this)" aria-label="Quinta" aria-pressed="false">Q</button>
+          <button type="button" class="weekday-btn" data-day="5" onclick="toggleWeekdayBtn(this)" aria-label="Sexta" aria-pressed="false">S</button>
+          <button type="button" class="weekday-btn" data-day="6" onclick="toggleWeekdayBtn(this)" aria-label="Sábado" aria-pressed="false">S</button>
         </div>
       </div>
       <div class="field-row">
@@ -657,7 +665,7 @@
             <button type="button" class="d-btn d-btn-sm d-btn-circle" data-day="5" onclick="toggleWeekdayBtn(this)" aria-pressed="false" aria-label="Sexta">S</button>
             <button type="button" class="d-btn d-btn-sm d-btn-circle" data-day="6" onclick="toggleWeekdayBtn(this)" aria-pressed="false" aria-label="Sábado">S</button>
           </div>
-          <p id="m-repeat-hint" class="tk-dica" style="display:none;">Concluir ou apagar a de hoje não mexe nos próximos dias. A rotina se pausa ou edita em Configurações.</p>
+          <p id="m-repeat-hint" class="tk-dica" style="display:none;">Concluir ou apagar a de hoje não mexe nos próximos dias. A rotina se pausa ou edita em Configurações. Ela não guarda notas, tags nem cor.</p>
         </div>
         <div class="tk-opcao" id="m-gcal-field" style="display:none;">
           <div class="set-linha">

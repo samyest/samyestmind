@@ -1,4 +1,4 @@
-# RFC 0007 — Base de componentes: daisyUI com prefixo
+# RFC 0008 — Base de componentes: daisyUI com prefixo
 
 - **Status:** piloto (modal de tarefa), aguardando aprovação para seguir
 - **Autor:** samyest

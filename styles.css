@@ -1,4 +1,4 @@
-/* Ordem das camadas. O daisyUI (vendor/daisyui-*.css, RFC 0007) vem todo em
+/* Ordem das camadas. O daisyUI (vendor/daisyui-*.css, RFC 0008) vem todo em
    camadas e carrega depois deste arquivo; esta é a primeira linha que cita os
    nomes, então é ela que fixa a ordem. O reset do app fica na camada mais
    baixa: fora de camada, o `*{padding:0}` e o `button{background:none}`
@@ -24,8 +24,8 @@
 
     --text: #3B4A5A;
     --text-strong: #2A3644;
-    --text-muted: #7D9AB3;
-    --text-soft: #9AAFC2;
+    --text-muted: #576C80;
+    --text-soft: #758798;
 
     --accent: #5B7A94;
     --accent-hover: #4A6680;
@@ -38,7 +38,7 @@
     --waiting: #C9A868;
     --doing: #5B7A94;
     --done: #8FA88C;
-    --danger: #C48577;
+    --danger: #A34F3F;
 
     --radius: 20px;
     --shadow: 0 8px 32px rgba(90,110,130,0.10);
@@ -320,7 +320,9 @@
     .proj-aba-realce{transition:none;}
   }
 
-  .priority-badge.urgent{animation:urgentPulse 2.2s ease-in-out infinite;}
+  /* Duas batidas ao chegar na tela e para. Sem fim, a sombra repintava o vidro
+     inteiro o tempo todo: 28 quadros em 2 s com o Kanban parado, contra 120. */
+  main:not(.no-entrance) .priority-badge.urgent{animation:urgentPulse 2.2s ease-in-out .4s 2;}
 
   .toast{
     position:fixed;
@@ -338,9 +340,22 @@
     display:flex;
     align-items:center;
     gap:8px;
-    animation:toastIn .3s cubic-bezier(0.22,0.9,0.35,1) both;
+    /* backwards, e não both: o both segurava a opacidade em 1 e o aviso sumia
+       de uma vez em vez de esmaecer. */
+    animation:toastIn .3s cubic-bezier(0.22,0.9,0.35,1) backwards;
     pointer-events:none;
   }
+  .toast.com-acao{pointer-events:auto;padding:8px 8px 8px 18px;width:max-content;max-width:calc(100vw - 24px);}
+  .toast-acao{
+    padding:5px 12px;
+    border-radius:999px;
+    color:inherit;
+    font-weight:600;
+    background:color-mix(in srgb, currentColor 16%, transparent);
+    transition:background-color .15s ease;
+  }
+  .toast-acao:hover{background:color-mix(in srgb, currentColor 28%, transparent);}
+  .toast-acao:focus-visible{outline-color:currentColor;}
   .toast-dot{width:6px;height:6px;border-radius:50%;background:var(--done);flex-shrink:0;}
 
   .alarm-banner{
@@ -463,9 +478,11 @@
     flex-direction:column;
     padding:32px 20px;
     overflow:hidden;
-    transition:opacity .18s ease, padding .22s ease;
+    transition:opacity .18s ease, padding .22s ease, visibility .18s;
   }
-  .app.sidebar-collapsed aside{padding-left:0;padding-right:0;opacity:0;pointer-events:none;}
+  /* visibility tira a barra recolhida do Tab: antes o foco caía em botões que
+     ninguém via. */
+  .app.sidebar-collapsed aside{padding-left:0;padding-right:0;opacity:0;visibility:hidden;pointer-events:none;}
 
   .sidebar-toggle{
     position:absolute;
@@ -546,6 +563,7 @@
     color:var(--text);
     transition:background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease, opacity .18s ease;
     text-align:left;
+    white-space:nowrap;
   }
   .nav-item:hover{background:var(--glass-strong);}
   /* O item ativo é uma pílula quase opaca que sobe do vidro. A cor vem do
@@ -664,7 +682,7 @@
     padding:14px 6px 0;
     font-family:'JetBrains Mono',monospace;
     font-size:10.5px;
-    color:var(--text-soft);
+    color:var(--text-muted);
     line-height:1.6;
   }
   .side-footer div:first-child{color:var(--text);font-size:11.5px;}
@@ -1139,7 +1157,7 @@
     gap:8px;
     white-space:nowrap;
   }
-  .kb-col.drag-over{border-color:var(--accent);background:var(--glass-hover);}
+  .kb-col.drag-over{border-color:var(--accent);background:var(--glass-hover);box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent), var(--shadow);}
   .kb-col-lifted{
     transition:border-color .15s, box-shadow .15s ease;
     animation:none;
@@ -1232,11 +1250,27 @@
     box-shadow:0 6px 20px rgba(90,110,130,0.10);
   }
   .kb-card:active{cursor:grabbing;}
+  /* Erguido é o clone que segue o mouse; na origem fica só o lugar vago. */
   .kb-card.dragging{
-    opacity:0.4;
-    transform:scale(1.04) rotate(1.5deg);
-    box-shadow:0 12px 30px rgba(43,54,68,0.25);
+    opacity:.45;
+    transform:none;
+    box-shadow:none;
+    background:transparent;
+    border:1px dashed var(--line-strong);
   }
+  .kb-fantasma{
+    position:fixed;
+    top:-2000px;left:0;
+    padding:24px;
+    pointer-events:none;
+  }
+  .kb-fantasma .kb-card{
+    transform:rotate(2.5deg);
+    background:var(--bg-base);
+    box-shadow:0 14px 28px rgba(43,54,68,.28);
+  }
+  /* Enquanto o cartão chega, a coluna dele passa por cima das vizinhas. */
+  .kb-col.recebendo{position:relative;z-index:3;}
   .kb-col.drag-over{transition:background .15s ease, border-color .15s ease;}
   .kb-card-client{
     font-family:'JetBrains Mono',monospace;
@@ -1251,6 +1285,7 @@
     line-height:1.4;
     color:var(--text-strong);
     margin-bottom:8px;
+    overflow-wrap:anywhere;
   }
   .kb-card-meta{
     display:flex;
@@ -1396,7 +1431,6 @@
     font-weight:500;
     font-size:20px;
     color:var(--text-strong);
-    text-transform:capitalize;
     letter-spacing:-0.015em;
   }
   .day-panel-actions{display:flex;gap:8px;}
@@ -1503,7 +1537,11 @@
     padding:18px 22px;
     border-bottom:1px solid var(--line);
   }
-  .table-filters .search{flex:1;}
+  /* O select crescia até o nome de cliente mais longo e espremia a busca até
+     ela não caber uma palavra. */
+  .table-filters{flex-wrap:wrap;}
+  .table-filters .search{flex:1 1 240px;}
+  .table-filters .select{max-width:190px;}
   .kanban-filter-row{
     display:flex;
     gap:10px;
@@ -2090,7 +2128,7 @@
     /* Cinco abas em 375px: menos folga lateral, e o contador do Chat vira
        um selo no canto da aba em vez de empurrar o texto para outra linha. */
     .proj-view-aba{padding:7px 4px;white-space:nowrap;}
-    .proj-view-aba .chat-selo{position:absolute;top:-4px;right:-2px;margin:0;}
+    .proj-view-aba .chat-selo{position:absolute;top:-9px;right:-4px;margin:0;}
     .proj-chat{padding:0;height:calc(100dvh - 380px);min-height:340px;}
     .chat-lista{padding:12px 12px 14px;}
     .chat-topo{padding:8px 10px 8px 14px;}
@@ -2206,6 +2244,9 @@
   .cn-nome{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .cn-canal .chat-selo{margin-left:0;}
   .cn-editar{position:absolute;top:4px;right:4px;opacity:0;}
+  /* Na categoria o lápis fica na própria linha: absoluto, o de todas caía no
+     mesmo ponto e editar uma abria outra. */
+  .cn-cat-cab .cn-editar{position:static;}
   .cn-linha:hover > .cn-editar, .cn-editar:focus-visible{opacity:1;}
   /* Sala de voz: o alto-falante fica verde com gente dentro, e quem está
      nela aparece embaixo, com o anel verde de quem fala, como na chamada. */
@@ -3245,10 +3286,14 @@
     border-bottom:1px solid var(--line);
     font-size:13.5px;
     color:var(--text);
+    overflow-wrap:anywhere;
   }
   .task-table tr{cursor:pointer;transition:background .1s;}
   .task-table tr:hover td{background:var(--glass-strong);}
   .task-table tr:last-child td{border-bottom:none;}
+  .task-table :is(th, td:last-child, .badge){white-space:nowrap;}
+  .task-table .prazo-vencido{color:var(--danger);}
+  .task-table .project-badge{margin-right:8px;}
   .badge{
     display:inline-flex;
     align-items:center;
@@ -3274,9 +3319,12 @@
     opacity:0;
     visibility:hidden;
     pointer-events:none;
-    transition:opacity .22s ease, visibility .22s;
+    /* Sai mais rápido do que entra. */
+    transition:opacity .16s ease-in, visibility .16s;
   }
-  .modal-bg.open{opacity:1;visibility:visible;pointer-events:auto;}
+  /* Sem transição de visibility ao abrir: com ela o modal ainda estava
+     escondido quando recebia o foco, e o foco ficava atrás dele. */
+  .modal-bg.open{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .22s ease;}
   /* Mesmo vidro das colunas do Kanban (.glass): o modal era um painel quase
      opaco e mais claro, e parecia de outro app por cima do quadro. Nos temas
      claros o vidro fino, sobre o fundo escurecido do modal, ficava cinza e
@@ -3294,10 +3342,10 @@
     display:flex;
     flex-direction:column;
     overflow:hidden;
-    transform:scale(0.94) translateY(14px);
-    transition:transform .28s cubic-bezier(0.34, 1.4, 0.64, 1);
+    transform:scale(0.96) translateY(12px);
+    transition:transform .16s ease-in;
   }
-  .modal-bg.open .modal{transform:scale(1) translateY(0);}
+  .modal-bg.open .modal{transform:scale(1) translateY(0);transition:transform .32s var(--mov-curva);}
   .modal-head{
     padding:22px 28px 16px;
     border-bottom:1px solid var(--line);
@@ -3375,6 +3423,8 @@
     justify-content:space-between;
     gap:10px;
   }
+  /* Sem o Excluir (tarefa nova), Salvar pulava para a esquerda. */
+  .modal-foot > :last-child{margin-left:auto;}
   /* Criar projeto e entrar com código: um campo só, sem a moldura de
      cabeçalho e rodapé do modal comum. O título diz o que é; a linha de baixo,
      o que acontece. */
@@ -3598,7 +3648,7 @@
   /* Mesmo elemento serve para avisar sucesso, como o email de confirmação. */
   .auth-error.is-success{
     background:rgba(143,168,140,0.16);
-    color:var(--done);
+    color:#4F7350;
   }
 
   .auth-btn{
@@ -3999,6 +4049,7 @@
     box-shadow:var(--shadow-soft);
     animation:fadeSlideUp .38s cubic-bezier(0.22,0.9,0.35,1) both;
   }
+  .no-entrance .gcal-banner{animation:none;}
   .gcal-banner-icon{width:22px;height:22px;color:var(--accent);flex-shrink:0;}
   .gcal-banner-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;}
   .gcal-banner-text strong{font-size:13.5px;color:var(--text-strong);font-weight:500;}
@@ -4508,7 +4559,8 @@
     .kb-col{flex-basis:220px;max-width:280px;}
     .view-header h1{font-size:32px;}
     .status-row{width:100%;overflow-x:auto;}
-    .status-item{padding:12px 16px;}
+    /* A faixa ocupa a largura toda, então os contadores dividem ela. */
+    .status-item{padding:12px 16px;flex:1 0 auto;}
   }
 
   @media (max-width:1180px){
@@ -4521,7 +4573,7 @@
     /* Sem linhas explicitas, o grid de 100vh repartia a sobra entre a barra do
        topo e o conteudo: numa tela curta (Projetos, Kanban vazio) a barra
        crescia ate um terco da altura. */
-    .app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;}
+    .app, .app.sidebar-collapsed{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr;}
     aside{display:none;}
     .sidebar-toggle{display:none;}
     .mobile-topbar{display:flex;}
@@ -4580,6 +4632,7 @@
       overflow-x:auto;
       touch-action:pan-x;
       scroll-snap-type:x mandatory;
+      scroll-padding-inline:16px;
       -webkit-overflow-scrolling:touch;
       padding-bottom:8px;
       margin:0 -16px;
@@ -4644,7 +4697,8 @@
     .cal-empty-mobile{display:block;}
     .cal-task{
       flex-shrink:0;
-      max-width:none;
+      min-width:0;
+      max-width:100%;
     }
 
     .bulk-bar{flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;}
@@ -4652,8 +4706,11 @@
     .bulk-bar-actions .select{flex:1;min-width:0;}
     .gcal-banner{flex-wrap:wrap;gap:10px;padding:14px;}
     .gcal-banner-text{flex-basis:100%;order:2;}
-    .gcal-banner .btn-primary{width:100%;order:3;}
-    .table-filters{flex-direction:column;}
+    .gcal-banner .btn-primary{width:100%;order:3;justify-content:center;}
+    .status-item.overdue:nth-child(odd){grid-column:1 / -1;}
+    .table-filters{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));padding:14px;}
+    .table-filters .search{grid-column:1 / -1;}
+    .table-filters .select{width:100% !important;max-width:none;}
     /* Celular: a busca numa linha e os filtros lado a lado, e o "+ Nova
        tarefa" do topo sai, porque o + da barra de baixo faz o mesmo. Antes o
        quadro só começava na metade da tela. */
@@ -4661,16 +4718,29 @@
     .kanban-filter-row .search-box{grid-column:1 / -1;min-width:0;}
     .kanban-filter-row .select{width:100% !important;min-width:0;}
     .kanban-header-actions .kb-nova-tarefa{display:none;}
-    .task-table th:nth-child(3), .task-table td:nth-child(3){display:none;}
-    .task-table th, .task-table td{padding:12px 14px;}
+    .task-table .col-extra{display:none;}
+    .task-table th, .task-table td{padding:12px 8px;}
+    .task-table :is(th, td):first-child{padding-left:14px;}
+    .task-table :is(th, td):last-child{padding-right:14px;}
+    .task-table .badge{padding:3px 8px;font-size:10.5px;}
 
     .modal-bg{padding:0;align-items:flex-end;}
+    /* No celular o modal é uma folha: sobe da borda de baixo e volta para lá. */
     .modal{
       max-width:100%;
       max-height:92vh;
+      max-height:92dvh;
       border-radius:20px 20px 0 0;
       padding-bottom:env(safe-area-inset-bottom);
+      transform:translateY(100%);
+      transition:transform .2s ease-in;
     }
+    .modal-bg{transition:opacity .2s ease-in, visibility .2s;}
+    .modal-bg.open .modal{transform:none;transition:transform .38s var(--mov-curva);}
+    .modal-close, .mobile-topbar-settings{min-width:44px;min-height:44px;}
+    .kb-col-edit, .kb-col-open-btn, .kb-col-collapse-btn{position:relative;}
+    .kb-col-edit::after, .kb-col-open-btn::after, .kb-col-collapse-btn::after{content:'';position:absolute;inset:-11px;}
+    .dash-link{padding:10px 4px;}
     .field-row{grid-template-columns:1fr;}
     .theme-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
   }
@@ -5137,6 +5207,235 @@
     .desafio-proxima-txt{white-space:normal;flex-basis:100%;order:2;}
     .desafio-proxima .desafio-prazo{order:1;margin-left:auto;}
     .desafio-check small{display:none;}
+  }
+
+  /* Saúde ------------------------------------------------------------------- */
+  /* Herda os painéis, listas e barras do Desafio; aqui só o que é novo. */
+  #saude-nav-item[hidden], #saude-btn-mobile[hidden]{display:none !important;}
+  .saude-hoje{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);}
+  .saude-coluna{display:grid;gap:22px;min-width:0;}
+  .saude-larga{grid-column:1 / -1;}
+  .saude-rotulo{display:block;margin-bottom:6px;font-size:12px;color:var(--text-muted);}
+  .saude-texto{margin-bottom:14px;font-size:13px;line-height:1.55;color:var(--text);}
+  .saude-texto a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
+  .saude-aviso{margin:0 0 12px;}
+
+  /* Entrada da foto: um prato vazio esperando a comida. */
+  .saude-foto-btn{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:14px;
+    margin-bottom:12px;
+    padding:12px 16px 12px 12px;
+    border:1.5px dashed var(--line-strong);
+    border-radius:16px;
+    color:var(--text);
+    cursor:pointer;
+    transition:border-color .2s ease, background-color .2s ease;
+  }
+  .saude-foto-btn:hover, .saude-foto-btn.sobre{border-color:var(--accent);background:var(--glass);}
+  .saude-foto-btn:focus-within{outline:2px solid var(--accent);outline-offset:2px;}
+  .saude-foto-btn-icone{display:grid;place-items:center;flex-shrink:0;width:48px;height:48px;border-radius:50%;background:var(--glass-strong);box-shadow:inset 0 0 0 1px var(--line-strong), inset 0 0 0 6px var(--glass);color:var(--accent);transition:transform .45s cubic-bezier(.16,1,.3,1);}
+  .saude-foto-btn:hover .saude-foto-btn-icone, .saude-foto-btn.sobre .saude-foto-btn-icone{transform:scale(1.08);}
+  .saude-foto-btn strong{display:block;font-size:14px;font-weight:600;color:var(--text-strong);}
+  .saude-foto-btn small{display:block;font-size:12.5px;color:var(--text-muted);}
+  .saude-foto-btn .com-toque{display:none;}
+  @media (hover:none){
+    .saude-foto-btn .com-mouse{display:none;}
+    .saude-foto-btn .com-toque{display:block;}
+  }
+  .saude-foto-btn.menor{padding:7px 14px 7px 8px;}
+  .saude-foto-btn.menor .saude-foto-btn-icone{width:34px;height:34px;}
+  .saude-foto-btn.menor svg{width:16px;height:16px;}
+  .saude-foto-btn.menor strong{font-size:13px;font-weight:500;}
+
+  .saude-fotos .saude-foto{position:relative;isolation:isolate;overflow:hidden;margin-bottom:12px;padding:16px;border-radius:18px;}
+  .saude-foto-luz{
+    position:absolute;
+    z-index:-1;
+    inset:0;
+    pointer-events:none;
+    background:
+      radial-gradient(300px 220px at 90px 90px, color-mix(in srgb, var(--accent) 26%, transparent), transparent),
+      linear-gradient(100deg, color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 4%, transparent));
+  }
+  /* Com lista embaixo, a luz fica só no topo: tingir as linhas tira o contraste. */
+  .saude-foto[data-estado="pronta"] .saude-foto-luz, .saude-foto[data-estado="erro"] .saude-foto-luz{bottom:auto;height:240px;-webkit-mask:linear-gradient(#000 45%, transparent);mask:linear-gradient(#000 45%, transparent);}
+  .saude-foto .saude-item-valor, .saude-foto .saude-item-gramas{color:var(--text);}
+  .saude-palco{position:relative;margin-bottom:14px;}
+  .saude-palco img{display:block;width:100%;height:clamp(180px, 24vw, 280px);object-fit:cover;border-radius:14px;}
+  .saude-palco.abrindo{display:grid;place-items:center;height:clamp(180px, 24vw, 280px);margin:0;border-radius:14px;overflow:hidden;background:var(--line);font-size:13px;color:var(--text-muted);}
+  .saude-palco.abrindo::before{content:'';position:absolute;inset:0;background:linear-gradient(100deg, transparent 30%, var(--glass-strong) 50%, transparent 70%);animation:palcoAbre 1.3s ease-in-out infinite;}
+  .saude-palco.abrindo span{position:relative;}
+  @keyframes palcoAbre{from{transform:translateX(-100%);}to{transform:translateX(100%);}}
+  .saude-palco-fechar{position:absolute;top:10px;right:10px;width:34px;height:34px;border-radius:50%;background:rgba(20,28,36,.55);color:#fff;font-size:19px;line-height:1;cursor:pointer;transition:background-color .2s ease;}
+  .saude-palco-fechar:hover{background:rgba(20,28,36,.78);}
+  .saude-palco-fechar:focus-visible, .saude-foto-cancelar:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
+
+  .saude-foto-topo{display:flex;align-items:center;gap:24px;}
+  .saude-foto-lado{flex:1;min-width:0;}
+  .saude-foto-lado p{font-size:13px;line-height:1.45;color:var(--text);}
+  .saude-foto-fase{display:block;margin-bottom:3px;font-family:'Space Grotesk',sans-serif;font-size:19px;font-weight:500;line-height:1.25;color:var(--text-strong);}
+  .saude-foto-cancelar{margin-top:10px;font-size:13px;color:var(--text);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-strong);cursor:pointer;}
+  .saude-foto-cancelar:hover{text-decoration-color:currentColor;}
+  .saude-total{display:flex;align-items:baseline;gap:7px;color:var(--text-strong);}
+  .saude-total strong{font-family:'Space Grotesk',sans-serif;font-size:44px;font-weight:500;line-height:1.05;letter-spacing:-.03em;font-variant-numeric:tabular-nums;}
+  .saude-total span{font-size:16px;color:var(--text);}
+  .saude-total-prot{margin:2px 0 6px;font-size:15px;font-weight:500;color:var(--text-strong);}
+  .saude-foto[data-estado="pronta"] .desafio-preview-itens{margin:16px 0 14px;}
+  .saude-foto[data-estado="erro"] .saude-foto-topo{margin-bottom:14px;}
+  .saude-foto-obs{display:flex;gap:8px;}
+  .saude-foto-obs .input{flex:1;min-width:0;}
+  .saude-foto-obs button{flex-shrink:0;}
+
+  /* O prato na balança. As marcas de baixo são o mostrador apagado; as de cima
+     acendem por uma máscara cônica, atrás do ponteiro ou até a parte da meta. */
+  @property --pesa{syntax:'<angle>';inherits:true;initial-value:0deg;}
+  @property --cheio{syntax:'<angle>';inherits:true;initial-value:0deg;}
+  .prato{--prato-lado:148px;position:relative;display:block;flex-shrink:0;width:var(--prato-lado);height:var(--prato-lado);}
+  .prato img{position:absolute;inset:13.5%;width:73%;height:73%;object-fit:cover;border-radius:50%;box-shadow:0 0 0 3px var(--bg-base), 0 8px 22px rgba(30,42,54,.28);}
+  .prato svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+  .prato-marca, .prato-marca-maior{fill:none;stroke:var(--text-soft);}
+  .prato-marca{stroke-width:3.2;stroke-dasharray:.7 2.3;stroke-dashoffset:.35;}
+  .prato-marca-maior{stroke-width:5.6;stroke-dasharray:1 14;stroke-dashoffset:.5;}
+  .prato-mostrador{opacity:.6;}
+  .prato-aceso circle{stroke:var(--accent);}
+  .prato-aceso{opacity:0;}
+  .prato-ponteiro{transform:rotate(var(--cheio));}
+  .prato-ponteiro line{stroke:var(--accent);stroke-width:3.4;stroke-linecap:round;}
+  .prato[data-estado="calculando"]{animation:pratoPesa 3.6s linear var(--prato-andou, 0ms) infinite;}
+  .prato[data-estado="calculando"] .prato-ponteiro{transform:rotate(var(--pesa));}
+  .prato[data-estado="calculando"] .prato-aceso{
+    opacity:1;
+    -webkit-mask:conic-gradient(from calc(var(--pesa) - 150deg), transparent 0deg, #000 150deg, transparent 151deg);
+    mask:conic-gradient(from calc(var(--pesa) - 150deg), transparent 0deg, #000 150deg, transparent 151deg);
+  }
+  .prato[data-estado="pronta"] .prato-aceso{
+    opacity:1;
+    -webkit-mask:conic-gradient(#000 var(--cheio), transparent 0deg);
+    mask:conic-gradient(#000 var(--cheio), transparent 0deg);
+  }
+  .prato[data-estado="pronta"]{transition:--cheio .5s cubic-bezier(.16,1,.3,1);}
+  .prato[data-estado="erro"] .prato-marca, .prato[data-estado="erro"] .prato-marca-maior, .prato[data-estado="erro"] .prato-ponteiro line{stroke:var(--danger);}
+  /* Acelera e quase para, como balança procurando o peso. */
+  @keyframes pratoPesa{
+    0%{--pesa:0deg;animation-timing-function:cubic-bezier(.5,0,.2,1);}
+    38%{--pesa:140deg;animation-timing-function:cubic-bezier(.5,0,.2,1);}
+    70%{--pesa:255deg;animation-timing-function:cubic-bezier(.5,0,.2,1);}
+    100%{--pesa:360deg;}
+  }
+  /* O mostrador se abre em volta da foto depois que ela pousa. */
+  .prato.entra svg{animation:mostradorAbre .6s cubic-bezier(.16,1,.3,1) .3s backwards;}
+  @keyframes mostradorAbre{from{opacity:0;transform:scale(.78);}}
+  .prato.entra .prato-ponteiro{animation-name:ponteiroAbre;}
+  .prato.entra + .saude-foto-lado{animation:ladoEntra .45s cubic-bezier(.16,1,.3,1) .26s backwards;}
+  @keyframes ladoEntra{from{opacity:0;transform:translateX(-10px);}}
+  @keyframes ponteiroAbre{from{opacity:0;}}
+
+  .saude-foto.revela .prato, .foto-flutuante[data-estado="pronta"] .prato{animation:pratoEnche 1.1s cubic-bezier(.16,1,.3,1);}
+  @keyframes pratoEnche{from{--cheio:0deg;}}
+  .saude-foto.revela .saude-item{animation:itemEntra .5s cubic-bezier(.16,1,.3,1) calc(.25s + var(--n) * 70ms) backwards;}
+  @keyframes itemEntra{from{opacity:0;transform:translateY(8px);}}
+
+  .foto-voando{position:fixed;z-index:85;margin:0;object-fit:cover;pointer-events:none;box-shadow:0 14px 40px rgba(30,42,54,.3);}
+
+  /* Aviso que acompanha a pessoa nas outras telas. No topo, porque embaixo
+     ficam o campo do chat, o toast e a chamada. */
+  .foto-flutuante{
+    position:fixed;
+    z-index:80;
+    top:14px;
+    left:calc(50% + var(--sidebar-w) / 2);
+    translate:-50% 0;
+    display:flex;
+    align-items:center;
+    overflow:hidden;
+    max-width:min(400px, calc(100vw - 24px));
+    padding:6px;
+    border-radius:40px;
+    background:var(--bg-base);
+    border:1px solid var(--line-strong);
+    box-shadow:0 12px 36px rgba(30,42,54,.22);
+  }
+  .foto-flutuante[hidden]{display:none;}
+  .foto-flutuante .prato{--prato-lado:54px;}
+  .foto-flutuante .prato-marca{stroke-width:4.4;stroke-dasharray:1.2 4.8;stroke-dashoffset:.6;}
+  .foto-flutuante .prato-marca-maior{display:none;}
+  .foto-flutuante .prato-ponteiro line{stroke-width:5;}
+  .foto-flutuante .prato img{box-shadow:none;}
+  .foto-flutuante-abrir{display:flex;align-items:center;gap:12px;flex:1;min-width:0;padding-right:18px;border-radius:34px;text-align:left;white-space:nowrap;cursor:pointer;}
+  .foto-flutuante-abrir:focus-visible, .foto-flutuante-fechar:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;}
+  .foto-flutuante-texto{display:block;min-width:0;}
+  .foto-flutuante-texto strong{display:block;font-family:'Space Grotesk',sans-serif;font-size:15px;font-weight:500;line-height:1.3;color:var(--text-strong);}
+  .foto-flutuante-texto small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:12px;line-height:1.35;color:var(--text);}
+  .foto-flutuante-fechar{flex-shrink:0;width:36px;height:36px;margin-right:6px;border-radius:50%;font-size:18px;color:var(--text);cursor:pointer;}
+  .foto-flutuante-fechar:hover{background:var(--line);}
+  @media (max-width:900px){
+    /* No celular, enquanto calcula é só o prato no canto; o texto entra quando
+       há resultado para ver. */
+    .foto-flutuante{top:calc(72px + env(safe-area-inset-top));left:auto;right:12px;translate:none;}
+    .foto-flutuante[data-estado="calculando"] .foto-flutuante-texto{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+    .foto-flutuante[data-estado="calculando"] .foto-flutuante-abrir{padding-right:0;}
+    .saude-fotos .saude-foto{padding:14px;}
+    .saude-foto-topo{gap:16px;}
+    .saude-fotos .prato{--prato-lado:116px;}
+    .saude-total strong{font-size:36px;}
+    .saude-foto-fase{font-size:17px;}
+    .saude-foto[data-estado="pronta"] .saude-foto-obs{flex-wrap:wrap;}
+    .saude-foto[data-estado="pronta"] .saude-foto-obs .input{flex-basis:100%;}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .prato, .prato svg, .prato.entra + .saude-foto-lado, .saude-item, .saude-palco.abrindo::before{animation:none !important;}
+    .prato[data-estado="calculando"] .prato-aceso{-webkit-mask:none;mask:none;opacity:.5;}
+  }
+  .saude-item{
+    display:grid;
+    grid-template-columns:minmax(0,1fr) auto 128px 26px;
+    align-items:center;
+    gap:10px;
+    padding:7px 0;
+    border-top:1px solid var(--line);
+    font-size:13px;
+    color:var(--text);
+  }
+  .saude-item-nome small{color:var(--danger);}
+  .saude-item-gramas{display:flex;align-items:center;gap:4px;color:var(--text-muted);}
+  .saude-item-gramas .input{width:66px;padding:6px 8px;text-align:right;}
+  .saude-item-valor{text-align:right;white-space:nowrap;color:var(--text-muted);font-variant-numeric:tabular-nums;}
+
+  .saude-dado{display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-top:1px solid var(--line);font-size:13px;}
+  .saude-dado dt{color:var(--text-muted);}
+  .saude-dado dd{font-weight:500;color:var(--text-strong);font-variant-numeric:tabular-nums;}
+
+  .saude-treino summary{cursor:pointer;list-style:none;}
+  .saude-treino summary::-webkit-details-marker{display:none;}
+  .saude-treino summary:hover{background:var(--glass-strong);}
+  .saude-treino ul{list-style:none;padding:2px 4px 12px 56px;font-size:12.5px;color:var(--text-muted);}
+  .saude-treino li{display:flex;justify-content:space-between;gap:12px;padding:3px 0;}
+  .saude-treino li span:last-child{white-space:nowrap;}
+
+  .saude-form-medida{margin-top:12px;}
+  .saude-metas-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+  .saude-tabela-wrap{overflow-x:auto;}
+  .saude-tabela{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums;}
+  .saude-tabela th, .saude-tabela td{padding:9px 6px;text-align:right;color:var(--text);border-top:1px solid var(--line);}
+  .saude-tabela thead th{border-top:none;font-size:12px;font-weight:500;color:var(--text-muted);}
+  .saude-tabela th:first-child{text-align:left;font-weight:500;white-space:nowrap;}
+  .saude-tabela .hoje th, .saude-tabela .hoje td{color:var(--text-strong);font-weight:600;}
+  .saude-leitura{display:grid;gap:6px;margin:16px 0 8px;padding-left:18px;font-size:13.5px;line-height:1.5;color:var(--text);}
+
+  @media (max-width:1180px){
+    .saude-hoje{grid-template-columns:minmax(0,1fr);}
+  }
+  @media (max-width:900px){
+    .saude-metas-form{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .saude-item{grid-template-columns:minmax(0,1fr) auto 26px;}
+    .saude-item-nome{grid-column:1 / 3;}
+    .saude-item .desafio-del{grid-column:3;grid-row:1;}
+    .saude-item-gramas{grid-column:1;grid-row:2;}
+    .saude-item-valor{grid-column:2 / 4;grid-row:2;}
+    .saude-treino ul{padding-left:4px;}
   }
 
   /* Metas ------------------------------------------------------------------ */
@@ -5859,6 +6158,7 @@
     background:var(--glass-strong);
   }
   .dash-prazo button{
+    position:relative;
     padding:6px 11px;
     border-radius:8px;
     font-size:12.5px;
@@ -5867,7 +6167,16 @@
     transition:background-color .15s ease, color .15s ease;
   }
   .dash-prazo button:hover{color:var(--text-strong);}
-  .dash-prazo button.active{background:var(--glass-hover);color:var(--text-strong);font-weight:500;box-shadow:0 1px 3px rgba(43,54,68,0.10);}
+  .dash-prazo button.active{color:var(--text-strong);font-weight:500;}
+  .dash-prazo button > span{position:relative;}
+  .dash-prazo button > i{
+    position:absolute;
+    inset:0;
+    border-radius:8px;
+    background:var(--glass-hover);
+    box-shadow:0 1px 3px rgba(43,54,68,0.10);
+    transform-origin:0 50%;
+  }
   .dash-grupo + .dash-grupo{margin-top:6px;}
   .dash-grupo-titulo{
     display:flex;
@@ -5912,9 +6221,9 @@
     text-transform:none;
     animation:none;
   }
-  .dash-acoes .task-client, .dash-acoes .project-badge{color:var(--text-soft);}
+  .dash-acoes .task-client, .dash-acoes .project-badge{color:var(--text-muted);}
   .dash-acoes .priority-badge.urgent{color:var(--danger);}
-  .dash-acoes .priority-badge.high{color:var(--waiting);}
+  .dash-acoes .priority-badge.high{color:#80602B;}
   .dash-acoes .task-date{min-width:40px;font-variant-numeric:tabular-nums;}
   .dash-acoes .task-check{width:7px;height:7px;}
   .dash-grupo-titulo{padding:18px 12px 4px;font-size:12px;font-weight:500;}
@@ -5991,7 +6300,7 @@
   }
   .tk-prop-nome svg{width:16px;height:16px;flex-shrink:0;color:var(--text-soft);}
   .tk-prop-valor{position:relative;min-width:0;}
-  /* Os campos são do daisyUI (d-input, d-select, RFC 0007); aqui só a medida:
+  /* Os campos são do daisyUI (d-input, d-select, RFC 0008); aqui só a medida:
      ocupam a coluna toda, no corpo de texto das propriedades. */
   .tk-props .d-input,
   .tk-props .d-select{width:100%;font-size:13.5px;}
@@ -6051,7 +6360,7 @@
   .tk-modal .tk-opcao + .tk-opcao,
   .tk-modal .tk-notas{border-color:color-mix(in srgb, var(--text) 12%, transparent);}
 
-  /* daisyUI no modal de tarefa (piloto da RFC 0007) ------------------------- */
+  /* daisyUI no modal de tarefa (piloto da RFC 0008) ------------------------- */
   /* Sobre o vidro, o base-100 global (o próprio vidro) sumiria: o campo usa o
      mesmo --tk-campo de antes, e o texto digitado fica no tom mais forte. */
   .tk-modal{
@@ -7186,7 +7495,87 @@
   @media (prefers-reduced-motion: reduce){ .ch-ptt{transition:none;} }
 
   /* ======================================================================
-     daisyUI vestido com os tokens do tema (RFC 0007)
+     Concluir direto da lista e movimento das tarefas
+     O deslize dos cartões e das linhas está em moverTarefas(), no script.js.
+     ====================================================================== */
+
+  body.theme-escuro{--danger:#D9998B;}
+  body.theme-escuro .auth-error.is-success{color:var(--done);}
+  body.theme-escuro .dash-acoes .priority-badge.high{color:var(--waiting);}
+
+  .com-rotina .tk-prop:has(#m-tags),
+  .com-rotina .tk-prop:has(#m-color-swatches),
+  .com-rotina .tk-notas{display:none;}
+
+  .empty-acao{display:block;width:fit-content;margin:14px auto 0;}
+
+  /* O título é o botão que abre a tarefa, e o ::after dele cobre a linha. O
+     círculo fica por cima, com a própria área de toque. */
+  .task-row.com-concluir{position:relative;}
+  .com-concluir .task-title{text-align:left;line-height:inherit;}
+  .com-concluir .task-title::after{content:'';position:absolute;inset:0;border-radius:inherit;}
+  .com-concluir .task-title:focus-visible{outline:none;}
+  .com-concluir:has(.task-title:focus-visible){outline:2px solid var(--accent);outline-offset:-2px;}
+  /* O risco cresce da esquerda; text-decoration não anima. */
+  .com-concluir .task-title > span{
+    background:linear-gradient(currentColor, currentColor) 0 58% / 0 1.5px no-repeat;
+  }
+  .task-concluir{
+    position:relative;
+    z-index:1;
+    order:0;
+    flex-shrink:0;
+    width:18px;height:18px;
+    margin-left:-5px;
+    display:grid;place-items:center;
+    border:1.5px solid var(--col-color, var(--todo));
+    border-radius:50%;
+    color:var(--text-muted);
+    transition:background-color .15s ease, border-color .15s ease, transform .15s ease;
+  }
+  .task-concluir::before{content:'';position:absolute;inset:-11px;border-radius:50%;}
+  .task-concluir:focus-visible{border-radius:50%;}
+  .task-concluir svg{width:12px;height:12px;opacity:0;transition:opacity .15s ease;}
+  .task-concluir polyline{stroke-dasharray:20;}
+  .task-concluir:active{transform:scale(.86);}
+  @media (hover:hover){
+    .task-concluir:hover{background:color-mix(in srgb, var(--col-color, var(--todo)) 18%, transparent);}
+    .task-concluir:hover svg{opacity:.8;}
+  }
+
+  .task-row.concluindo{pointer-events:none;animation:linhaConcluida .2s ease-in .34s both;}
+  .concluindo .task-concluir{
+    background:#5B8159;
+    border-color:#5B8159;
+    color:#fff;
+    animation:circuloFecha .34s var(--mov-curva);
+  }
+  .concluindo .task-concluir svg{opacity:1;}
+  .concluindo .task-concluir polyline{animation:checkDesenha .24s ease-out .05s both;}
+  .concluindo .task-title{color:var(--text-muted);transition:color .2s ease;}
+  .concluindo .task-title > span{background-size:100% 1.5px;transition:background-size .3s var(--mov-curva) .04s;}
+  @keyframes circuloFecha{0%{transform:scale(.8);}45%{transform:scale(1.16);}}
+  @keyframes checkDesenha{from{stroke-dashoffset:20;}to{stroke-dashoffset:0;}}
+  @keyframes linhaConcluida{to{opacity:0;transform:translateX(14px);}}
+
+  /* As metas do Início enchem ao chegar na tela, e só nessa hora. */
+  main:not(.no-entrance) .dash-meta-barra > span{
+    transform-origin:0 50%;
+    animation:barraEnche .7s var(--mov-curva) .22s backwards;
+  }
+  @keyframes barraEnche{from{transform:scaleX(0);}}
+
+  @media (max-width:900px){
+    .dash-acoes .task-row.com-concluir{padding-left:38px;}
+    .dash-acoes .task-concluir{position:absolute;left:8px;top:9px;margin:0;width:20px;height:20px;}
+  }
+  @media (max-width:360px){
+    .proj-view-abas{gap:0;}
+    .proj-view-aba{padding:7px 1px;font-size:12px;}
+  }
+
+  /* ======================================================================
+     daisyUI vestido com os tokens do tema (RFC 0008)
      ======================================================================
      O daisyUI vem de vendor/daisyui-*.css, com prefixo d- (d-btn, d-input…),
      em camadas: qualquer regra deste arquivo ganha dele. As cores dele saem

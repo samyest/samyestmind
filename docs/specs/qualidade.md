@@ -36,7 +36,7 @@ em 8 s. **Por quê:** sem prazo, um serviço que trava segura a função até a 
 matá-la, e o app recebe um erro genérico em vez do 503 de "tente de novo".
 **Verificação:** auto (falha) — `fetch(` direto em `api/` fora do `buscar()`.
 
-### QUA-009 — Componente do daisyUI só com prefixo `d-` e com as cores do tema *(RFC 0007)*
+### QUA-009 — Componente do daisyUI só com prefixo `d-` e com as cores do tema *(RFC 0008)*
 Classe do daisyUI sempre com `d-` (`d-btn`, nunca `btn`). Cor de componente sai dos
 tokens do tema (o mapeamento no fim do `styles.css`), nunca de um tema do daisyUI nem
 de cor fixa. Ajuste de componente vai no `styles.css`, fora de camada; o
@@ -71,7 +71,7 @@ Login, cadastro e redefinição de senha aparecem e validam campos vazios.
 ### QUA-042 — Layout sem rolagem horizontal em 375px
 **Verificação:** navegador.
 
-### QUA-044 — Modal de tarefa nos temas *(RFC 0007)*
+### QUA-044 — Modal de tarefa nos temas *(RFC 0008)*
 O modal de tarefa abre sem erro no Vidro, num tema claro e no Grafite: campos,
 seletor Tarefa/Evento, tags, interruptores, dias da rotina e rodapé legíveis, foco
 visível no teclado e sem rolagem lateral em 375px. Fora do modal, nada muda de

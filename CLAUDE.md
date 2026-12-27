@@ -12,7 +12,7 @@ Sem framework e sem build step. Não existe `package.json`; nada é compilado.
   em HTML/CSS/JS puro. Todo o app vive nesses três arquivos.
 - **Componentes** — daisyUI com prefixo `d-` (`d-btn`, `d-input`…), em
   `vendor/daisyui-<versão>.css`. O arquivo é gerado e versionado; o deploy continua
-  sem build. Ver a RFC 0007 e a regra abaixo.
+  sem build. Ver a RFC 0008 e a regra abaixo.
 - **Back** — funções serverless da Vercel em `api/` (ESM, `.mjs`), mais Supabase
   (Postgres com RLS) para persistência.
 - **SQL** — versionado em `supabase/*.sql` e aplicado à mão no SQL Editor do Supabase.
@@ -23,8 +23,8 @@ Sem framework e sem build step. Não existe `package.json`; nada é compilado.
 
 ## Regras do projeto
 
-- `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_CLIENT_SECRET`, `OAUTH_STATE_SECRET` e
-  `TURN_KEY_API_TOKEN` nunca vão para o repositório nem para o navegador — só
+- `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_CLIENT_SECRET`, `OAUTH_STATE_SECRET`,
+  `TURN_KEY_API_TOKEN` e `GEMINI_API_KEY` nunca vão para o repositório nem para o navegador — só
   variáveis de ambiente da Vercel. A service role key ignora todo o RLS; o refresh
   token do Google e o token TURN da Cloudflare só são tocados pelas funções em `api/`.
 - `styles.css` e `script.js` são grandes e sem módulos. Antes de adicionar código novo,
@@ -37,7 +37,7 @@ Sem framework e sem build step. Não existe `package.json`; nada é compilado.
   app no mesmo dia. Para atualizar, escolha uma versão publicada há pelo menos duas
   semanas, troque o número na URL e recalcule o hash:
   `curl -s https://cdn.jsdelivr.net/npm/@supabase/supabase-js@X.Y.Z/dist/umd/supabase.js | openssl dgst -sha384 -binary | openssl base64 -A`
-- daisyUI (RFC 0007): classe sempre com o prefixo `d-`; cor de componente sai dos
+- daisyUI (RFC 0008): classe sempre com o prefixo `d-`; cor de componente sai dos
   tokens do tema (o mapeamento no fim do `styles.css`), nunca de um tema do daisyUI.
   Ajuste vai no `styles.css`, fora de camada, e reset global novo vai em
   `@layer app-reset`. O `vendor/daisyui-*.css` nunca se edita à mão: para trocar a

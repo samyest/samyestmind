@@ -58,7 +58,7 @@ Todo `<script src="https://...">` tem versão exata, `integrity` e
 `crossorigin="anonymous"`. **Por quê:** release nova ou CDN comprometida entraria
 no app no mesmo dia. **Verificação:** auto.
 
-### SEC-021 — CSS de terceiro servido daqui, sem endereço de fora *(RFC 0007)*
+### SEC-021 — CSS de terceiro servido daqui, sem endereço de fora *(RFC 0008)*
 Folha de estilo de biblioteca fica em `vendor/`, gerada por script com versão fixa
 (`scripts/daisyui/gerar.sh`), nunca editada à mão nem carregada de CDN. O arquivo não
 tem `@import` nem `url()` que aponte para fora (só `data:` e `#`). No HTML, a única
@@ -72,7 +72,7 @@ digita, e a CSP aceita `img-src https:`. **Verificação:** auto (cabeçalho do 
 ### SEC-030 — Identidade sempre derivada do token
 Toda rota que age em nome de alguém chama `userFromRequest()` e responde 401 sem
 usuário. `user_id` vindo do cliente nunca é usado. **Verificação:** auto (rota sem
-`userFromRequest` exceto `callback`) + revisão.
+`userFromRequest` exceto `callback` e a entrada do iPhone, SEC-094) + revisão.
 
 ### SEC-031 — Métodos permitidos explícitos
 Toda rota, exceto `callback`, chama `allowMethods()`. **Verificação:** auto.
@@ -424,6 +424,38 @@ quem está na lista, **nem ao dono do projeto**; criar, alterar e apagar pelas p
 comuns é recusado. **Por quê:** é a conversa privada que a pessoa espera; o atalho de
 "o dono vê todo canal privado" (SEC-088) não pode valer aqui. **Verificação:** revisão +
 teste do SQL (dono, terceiro e conta de fora não leem; criar direto na tabela recusado).
+
+## Saúde
+
+Requisitos da [RFC 0007](../rfc/0007-saude-apple-watch-hevy-e-foto.md).
+
+### SEC-092 — Chaves do Hevy e do iPhone não voltam para o navegador *(atendido em `supabase/saude.sql` e `api/saude/conexoes.mjs`; falta aplicar no Supabase)*
+`saude_conexoes` tem RLS ligado, nenhuma policy e nenhum grant para
+`anon`/`authenticated`. As respostas só dizem se cada conexão existe e quando rodou.
+Do iPhone o banco guarda só o SHA-256 da chave, e ela aparece uma única vez, na
+resposta que a cria. `GEMINI_API_KEY` segue o SEC-001. **Por quê:** a chave do Hevy
+lê e altera a conta inteira da pessoa. **Verificação:** revisão + última linha do SQL.
+
+### SEC-093 — Área de Saúde só da conta dona *(atendido em `supabase/saude.sql` e `api/saude/`; falta aplicar no Supabase)*
+As policies e as rotas com sessão decidem pela mesma função, `saude_liberada()`. O
+navegador só lê `saude_dias` e `saude_treinos`; quem grava é a service role.
+**Por quê:** é dado sensível pela LGPD, e o cadastro do app é aberto: sem a checagem
+no servidor, qualquer conta gastaria a cota da IA. **Verificação:** auto (rota de
+`api/saude/` sem `saudeLiberada()`) + revisão.
+
+### SEC-094 — Entrada do iPhone só com chave própria, e só grava *(atendido em `api/saude/apple.mjs`)*
+É a única rota sem `userFromRequest()` além do `callback`. O dono sai da chave (256
+bits, comparada por hash), nunca do corpo. A chave não lê nada e não abre outra rota.
+Cada campo tem teto, e um envio leva no máximo 400 dias e 500 treinos. **Por quê:** o
+iPhone envia sozinho, sem sessão do Supabase; se a chave vazar, o estrago é dado falso
+nessa área, e gerar outra resolve. **Verificação:** auto + revisão.
+
+### SEC-095 — Foto da refeição não é guardada, e a resposta da IA é validada *(atendido em `script.js` e `api/saude/foto.mjs`)*
+O app redesenha a foto no canvas antes de enviar (tira EXIF e localização). A rota
+aceita só JPEG de até 2,5 milhões de caracteres em base64, no máximo 30 por dia por
+pessoa, e não grava nem registra a foto. Da resposta só passam nome curto e números
+dentro de faixa; o nome vai para a tela por `esc()`. **Por quê:** a foto vai para um
+terceiro, e texto escrito nela pode tentar dirigir o modelo. **Verificação:** revisão.
 
 ## Fonte do nome
 

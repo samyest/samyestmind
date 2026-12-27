@@ -7,7 +7,7 @@
 # Este script só roda quando a versão do daisyUI muda. Para atualizar, troque
 # DAISYUI por uma versão publicada há pelo menos duas semanas (a mesma regra do
 # supabase-js no CLAUDE.md), rode, troque o <link> no index.html e apague o
-# arquivo da versão anterior. Por que o prefixo: docs/rfc/0007-daisyui.md.
+# arquivo da versão anterior. Por que o prefixo: docs/rfc/0008-daisyui.md.
 set -euo pipefail
 
 DAISYUI=5.7.50
