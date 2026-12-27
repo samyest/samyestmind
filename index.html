@@ -22,7 +22,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="theme-vidro">
-<a class="skip-link" href="#main">Pular para o conteudo</a>
+<a class="skip-link" href="#main">Pular para o conteúdo</a>
 <div class="app" id="app" style="display:none;">
   <div class="mobile-topbar">
     <div class="mobile-topbar-brand">
@@ -488,13 +488,13 @@
       <div class="field">
         <label>Dias da semana</label>
         <div id="rt-days" class="weekday-picker" role="group" aria-label="Dias da semana">
-          <button type="button" class="weekday-btn" data-day="0" onclick="toggleWeekdayBtn(this)">D</button>
-          <button type="button" class="weekday-btn" data-day="1" onclick="toggleWeekdayBtn(this)">S</button>
-          <button type="button" class="weekday-btn" data-day="2" onclick="toggleWeekdayBtn(this)">T</button>
-          <button type="button" class="weekday-btn" data-day="3" onclick="toggleWeekdayBtn(this)">Q</button>
-          <button type="button" class="weekday-btn" data-day="4" onclick="toggleWeekdayBtn(this)">Q</button>
-          <button type="button" class="weekday-btn" data-day="5" onclick="toggleWeekdayBtn(this)">S</button>
-          <button type="button" class="weekday-btn" data-day="6" onclick="toggleWeekdayBtn(this)">S</button>
+          <button type="button" class="weekday-btn" data-day="0" onclick="toggleWeekdayBtn(this)" aria-label="Domingo" aria-pressed="false">D</button>
+          <button type="button" class="weekday-btn" data-day="1" onclick="toggleWeekdayBtn(this)" aria-label="Segunda" aria-pressed="false">S</button>
+          <button type="button" class="weekday-btn" data-day="2" onclick="toggleWeekdayBtn(this)" aria-label="Terça" aria-pressed="false">T</button>
+          <button type="button" class="weekday-btn" data-day="3" onclick="toggleWeekdayBtn(this)" aria-label="Quarta" aria-pressed="false">Q</button>
+          <button type="button" class="weekday-btn" data-day="4" onclick="toggleWeekdayBtn(this)" aria-label="Quinta" aria-pressed="false">Q</button>
+          <button type="button" class="weekday-btn" data-day="5" onclick="toggleWeekdayBtn(this)" aria-label="Sexta" aria-pressed="false">S</button>
+          <button type="button" class="weekday-btn" data-day="6" onclick="toggleWeekdayBtn(this)" aria-label="Sábado" aria-pressed="false">S</button>
         </div>
       </div>
       <div class="field-row">
@@ -665,7 +665,7 @@
             <button type="button" class="weekday-btn" data-day="5" onclick="toggleWeekdayBtn(this)" aria-label="Sexta">S</button>
             <button type="button" class="weekday-btn" data-day="6" onclick="toggleWeekdayBtn(this)" aria-label="Sábado">S</button>
           </div>
-          <p id="m-repeat-hint" class="tk-dica" style="display:none;">Concluir ou apagar a de hoje não mexe nos próximos dias. A rotina se pausa ou edita em Configurações.</p>
+          <p id="m-repeat-hint" class="tk-dica" style="display:none;">Concluir ou apagar a de hoje não mexe nos próximos dias. A rotina se pausa ou edita em Configurações. Ela não guarda notas, tags nem cor.</p>
         </div>
         <div class="tk-opcao" id="m-gcal-field" style="display:none;">
           <div class="set-linha">
