@@ -9644,8 +9644,8 @@ function desenharIntegracoes(){
       </div>
       ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
     </div>`;
-  wrap.innerHTML = bloco('iPhone e Apple Watch', c && c.iphone && c.iphone_recebido_em, ()=>`
-      <p class="set-painel-desc">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Um site não consegue ler o app Saúde. O iPhone manda os dados pra cá, com uma chave que só ele tem.'}</p>
+  wrap.innerHTML = bloco('Saúde da Apple', c && c.iphone && c.iphone_recebido_em, ()=>`
+      <p class="set-painel-desc">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Traz os dados do iPhone e do Apple Watch. Um site não consegue ler o app Saúde, então o iPhone manda pra cá, com uma chave que só ele tem.'}</p>
       ${state.saude.chaveNova ? `
         ${copiavel('saude-url', 'Endereço (URL)', url)}
         ${copiavel('saude-cabecalho', 'Cabeçalho Authorization', `Bearer ${state.saude.chaveNova}`)}
@@ -9678,7 +9678,7 @@ function renderSaudeMetas(){
         </div>
         <div class="desafio-preview-acoes"><button class="btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
       </div>
-      <p class="saude-texto saude-larga">iPhone, Apple Watch e Hevy ficam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
+      <p class="saude-texto saude-larga">Saúde da Apple e Hevy ficam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
     </div>`;
 }
 
