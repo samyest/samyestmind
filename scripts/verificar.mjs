@@ -38,7 +38,7 @@ const SEGREDOS = [
   [/sb_secret_[A-Za-z0-9_-]{10,}/, 'chave secreta do Supabase'],
   [/GOCSPX-[A-Za-z0-9_-]{10,}/, 'client secret do Google'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'chave privada'],
-  [/(OAUTH_STATE_SECRET|SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|TURN_KEY_API_TOKEN)\s*[=:]\s*['"][^'"]{8,}/, 'segredo atribuído em código']
+  [/(OAUTH_STATE_SECRET|SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|TURN_KEY_API_TOKEN|GEMINI_API_KEY)\s*[=:]\s*['"][^'"]{8,}/, 'segredo atribuído em código']
 ];
 for(const f of deTipo(/\.(js|mjs|html|json|sql|md|css|txt|ya?ml)$/)){
   if(f.startsWith('.claude/skills/')) continue;
@@ -63,7 +63,13 @@ for(const f of deTipo(/^api\/.*\.mjs$/)){
   if(nome.startsWith('_')) continue;
   const src = ler(f);
   const ehCallback = nome === 'callback.mjs';
-  if(!ehCallback && !src.includes('userFromRequest(')) falha('SEC-030', f, 0, 'rota sem userFromRequest()');
+  // SEC-094: o iPhone manda os dados sem sessão, só com a chave gerada no app.
+  // É a única rota assim; outra igual começa pela spec.
+  const ehIphone = f === 'api/saude/apple.mjs';
+  if(ehIphone){
+    if(!/const userId = await usuarioPorChaveSaude\(req\);\s*\n\s*if\(!userId\) return json\(res, 401/.test(src)) falha('SEC-094', f, 0, 'entrada do iPhone sem usuarioPorChaveSaude() e 401');
+  }else if(!ehCallback && !src.includes('userFromRequest(')) falha('SEC-030', f, 0, 'rota sem userFromRequest()');
+  if(f.startsWith('api/saude/') && !ehIphone && !src.includes('saudeLiberada(')) falha('SEC-093', f, 0, 'rota de saúde sem saudeLiberada()');
   if(!ehCallback && !src.includes('allowMethods(')) falha('SEC-031', f, 0, 'rota sem allowMethods()');
   src.split('\n').forEach((l, i)=>{
     if(/\bjson\(/.test(l) && /refresh_token/.test(l)) falha('SEC-003', f, i + 1, 'refresh_token numa resposta');
