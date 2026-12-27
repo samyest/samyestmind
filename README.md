@@ -193,7 +193,9 @@ Rode `supabase/saude.sql` (depois do `desafio_v2.sql`). A última linha deve vir
   - o **Atalhos**, de graça: buscar as amostras de hoje no app Saúde, somar, e
     **Obter Conteúdo de URL** com método POST, o mesmo cabeçalho e um JSON com
     `passos`, `kcal_ativas`, `kcal_repouso`, `exercicio_min`, `sono_horas` e
-    `fc_repouso` (todos opcionais). Sem `dia`, vale hoje.
+    `fc_repouso` (todos opcionais). Sem `dia`, vale hoje; com ele, `2026-12-31` ou
+    `31/12/2026`. Se as amostras forem sem somar, uma por linha, o app soma. Quando
+    algo é recusado, a resposta diz qual campo corrigir.
 
 ### Como funciona
 

@@ -8862,6 +8862,8 @@ async function loadSaude(){
   ]);
   state.saude.carregando = false;
   state.saude.carregado = true;
+  saudeDiasEm = Date.now();
+  if(!saudeTimer) saudeTimer = setInterval(()=>{ if(state.view === 'saude') atualizarDiasSaude(); }, SAUDE_DIAS_A_CADA);
   state.saude.precisaSql = !!(metas.error || dias.error || treinos.error);
   if(!state.saude.precisaSql){
     state.saude.metas = metas.data || null;
@@ -8874,6 +8876,33 @@ async function loadSaude(){
   const c = state.saude.conexoes;
   if(c && c.hevy && Date.now() - new Date(c.hevy_sync_em || 0).getTime() > SAUDE_HEVY_A_CADA) sincronizarHevy(true);
 }
+
+// O iPhone envia quando quer, e a tela só mostrava o que já existia ao abrir.
+// Busca de novo a cada minuto com a Saúde aberta, ao voltar para a aba e ao
+// entrar na tela. Troca só o cartão: um render() apagaria a comida ou o peso
+// que a pessoa está digitando.
+const SAUDE_DIAS_A_CADA = 60 * 1000;
+let saudeTimer = null;
+let saudeDiasEm = 0;
+async function atualizarDiasSaude(){
+  if(!session || !isDesafioOwner() || !state.saude.carregado || state.saude.carregando || state.saude.precisaSql || document.hidden) return;
+  saudeDiasEm = Date.now();
+  const {data, error} = await sb.from('saude_dias').select('*').gte('day', desafioAddDays(todayIso(), -1));
+  if(error){ console.error(error); return; }
+  (data || []).forEach(d=>{ state.saude.dias[d.day] = d; });
+  const cartao = document.getElementById('saude-movimento');
+  if(!cartao) return;
+  const novo = document.createElement('div');
+  novo.innerHTML = renderSaudeMovimento();
+  const el = novo.firstElementChild;
+  if(el.dataset.versao === cartao.dataset.versao) return;
+  cartao.replaceWith(el);
+  if(!semMovimento()) el.animate([{opacity: .4}, {opacity: 1}], {duration: 260, easing: MOV_CURVA});
+}
+
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState === 'visible' && state.view === 'saude') atualizarDiasSaude();
+});
 
 async function sincronizarHevy(silencioso){
   if(state.saude.sincronizando) return;
@@ -9435,7 +9464,7 @@ function renderSaudeMovimento(){
   const minutos = (v)=>`${Math.floor(v / 60)}h${String(Math.round(v % 60)).padStart(2, '0')}`;
   const dado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
   return `
-    <div class="glass panel">
+    <div class="glass panel" id="saude-movimento" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : hoje)}">
       <div class="panel-head">
         <div class="panel-title">Movimento</div>
         <div class="panel-hint">Apple Watch</div>
@@ -9599,6 +9628,7 @@ function renderSaudeConexoes(){
 
 function renderSaude(){
   if(!state.saude.carregado && !state.saude.carregando) loadSaude();
+  else if(Date.now() - saudeDiasEm > 15000) atualizarDiasSaude();
   if(!state.saude.carregado || !state.desafio.loaded){
     return `
       <div class="view-header"><div><h1>Saúde</h1></div></div>
