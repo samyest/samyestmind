@@ -249,8 +249,14 @@ function openSettings(){
   renderSettingsColumnsList();
   renderSettingsRoutinesList();
   updateGoogleStatusUI();
+  desenharIntegracoes();
   abrirSecaoConfig(secaoConfig, false);
   document.getElementById('settings-modal').classList.add('open');
+}
+
+function abrirIntegracoes(){
+  secaoConfig = 'integracoes';
+  openSettings();
 }
 
 // Seção aberta nas Configurações; volta na mesma ao reabrir na mesma visita.
@@ -271,6 +277,7 @@ function abrirSecaoConfig(secao, focar){
   if(ativa && ativa.scrollIntoView) ativa.scrollIntoView({block: 'nearest', inline: 'nearest'});
   const paineis = document.querySelector('#settings-modal .set-paineis');
   if(paineis) paineis.scrollTop = 0;
+  if(secao === 'integracoes') carregarConexoesSaude();
 }
 
 // Setas trocam de seção, como numa lista de abas de verdade.
@@ -489,6 +496,7 @@ function closeSettings(){
   const original = state.savedTheme || 'vidro';
   if(currentTheme !== original) applyTheme(original);
   document.getElementById('settings-modal').classList.remove('open');
+  esquecerChaveIphone();
 }
 
 function selectTheme(name){
@@ -533,6 +541,7 @@ async function saveSettings(){
   state.soundEnabled = soundEnabled;
   const fonteOk = await salvarFonteNome();
   document.getElementById('settings-modal').classList.remove('open');
+  esquecerChaveIphone();
   render();
   if(fonteOk) showToast('Configurações salvas');
   if(chamada) desenharChamada();
@@ -8804,7 +8813,7 @@ const SAUDE_PADRAO = {kcal: 2350, proteina: 140, passos: 8000};
 const SAUDE_ABAS = [
   {key:'hoje', label:'Hoje'},
   {key:'evolucao', label:'Evolução'},
-  {key:'conexoes', label:'Conexões'}
+  {key:'metas', label:'Metas'}
 ];
 const FOTO_LADO_MAX = 1280;
 
@@ -8830,7 +8839,6 @@ function goSaude(){
 
 function setSaudeAba(aba){
   state.saude.aba = aba;
-  state.saude.chaveNova = null;
   render();
   window.scrollTo(0,0);
 }
@@ -8873,7 +8881,7 @@ async function loadSaude(){
   }
   state.saude.conexoes = conexoes.dados || null;
   state.saude.erroConexoes = conexoes.erro || '';
-  if(state.view === 'saude') desafioRerender();
+  redesenharConexoes();
   const c = state.saude.conexoes;
   if(c && c.hevy && Date.now() - new Date(c.hevy_sync_em || 0).getTime() > SAUDE_HEVY_A_CADA) sincronizarHevy(true);
 }
@@ -8908,11 +8916,11 @@ document.addEventListener('visibilitychange', ()=>{
 async function sincronizarHevy(silencioso){
   if(state.saude.sincronizando) return;
   state.saude.sincronizando = true;
-  if(state.view === 'saude') desafioRerender();
+  redesenharConexoes();
   const {dados, erro} = await apiSaude('hevy', {});
   state.saude.sincronizando = false;
   if(erro){
-    if(state.view === 'saude') desafioRerender();
+    redesenharConexoes();
     if(!silencioso) showToast(erro, 'erro');
     return;
   }
@@ -9333,12 +9341,43 @@ function contarAte(el){
 
 /* ---------- Conexões e metas ---------- */
 
+// As conexões ficam em Configurações → Integrações, mas os cartões da Saúde
+// também mudam conforme o que está ligado.
+function redesenharConexoes(){
+  if(state.view === 'saude') desafioRerender();
+  desenharIntegracoes();
+}
+
+// Relê a situação ao abrir a seção: o último envio do iPhone muda sozinho.
+// O número evita que esta leitura desfaça o que a pessoa ligou no meio dela.
+let conexoesSaudeVersao = 0;
+async function carregarConexoesSaude(){
+  if(!isDesafioOwner() || state.saude.carregando) return;
+  const versao = conexoesSaudeVersao;
+  const {dados, erro} = await apiSaude('conexoes');
+  if(versao !== conexoesSaudeVersao) return;
+  if(dados) state.saude.conexoes = dados;
+  state.saude.erroConexoes = erro || '';
+  desenharIntegracoes();
+}
+
+// A chave aparece uma vez só: fechou as Configurações, sai da memória e da tela.
+function esquecerChaveIphone(){
+  if(!state.saude.chaveNova) return;
+  state.saude.chaveNova = null;
+  desenharIntegracoes();
+}
+
 async function acaoConexaoSaude(corpo, aviso){
+  conexoesSaudeVersao++;
   const {dados, erro} = await apiSaude('conexoes', corpo);
   if(erro){ showToast(erro, 'erro'); return null; }
+  conexoesSaudeVersao++;
   state.saude.conexoes = dados;
   state.saude.chaveNova = dados.chave_iphone || null;
-  desafioRerender();
+  const campo = document.getElementById('saude-hevy-chave');
+  if(campo && dados.hevy) campo.value = '';
+  redesenharConexoes();
   if(aviso) showToast(aviso);
   return dados;
 }
@@ -9351,8 +9390,8 @@ async function ligarHevy(){
 }
 
 async function desligarHevy(){
-  if(!await confirmar('Os treinos que já vieram continuam aqui.', {title: 'Desligar o Hevy?', okLabel: 'Desligar'})) return;
-  acaoConexaoSaude({acao: 'desligar_hevy'}, 'Hevy desligado');
+  if(!await confirmar('Os treinos que já vieram continuam aqui.', {title: 'Desconectar o Hevy?', okLabel: 'Desconectar'})) return;
+  acaoConexaoSaude({acao: 'desligar_hevy'}, 'Hevy desconectado');
 }
 
 async function gerarChaveIphone(){
@@ -9362,8 +9401,8 @@ async function gerarChaveIphone(){
 }
 
 async function desligarIphone(){
-  if(!await confirmar('O iPhone para de conseguir enviar. O que já veio continua aqui.', {title: 'Desligar o iPhone?', okLabel: 'Desligar'})) return;
-  acaoConexaoSaude({acao: 'desligar_iphone'}, 'iPhone desligado');
+  if(!await confirmar('O iPhone para de conseguir enviar. O que já veio continua aqui.', {title: 'Desconectar o iPhone?', okLabel: 'Desconectar'})) return;
+  acaoConexaoSaude({acao: 'desligar_iphone'}, 'iPhone desconectado');
 }
 
 async function copiarSaude(id){
@@ -9481,7 +9520,7 @@ function renderSaudeMovimento(){
           ${d.fc_repouso !== null ? dado('Coração em repouso', `${desafioNum(d.fc_repouso)} bpm`) : ''}
         </dl>` : `
         <div class="desafio-empty">${c && c.iphone ? 'O iPhone ainda não mandou os dados de hoje.' : 'Liga o iPhone pra ver passos, calorias gastas e sono.'}</div>
-        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="setSaudeAba('conexoes')">Ligar o iPhone</button>`}`}
+        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o iPhone</button>`}`}
     </div>`;
 }
 
@@ -9505,7 +9544,7 @@ function renderSaudeTreinos(limite){
             <ul>${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
           </details>` : `<div class="desafio-row">${linha}</div>`;
       }).join('')}</div>` : `<div class="desafio-empty">${c && c.hevy ? 'Nenhum treino nos últimos meses.' : 'Liga o Hevy pra trazer seus treinos.'}</div>`}
-      ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : ''}
+      ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : '<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o Hevy</button>'}
     </div>`;
 }
 
@@ -9583,37 +9622,52 @@ function renderSaudeSemana(){
     </div>`;
 }
 
-function renderSaudeConexoes(){
+// Hevy e iPhone dentro de Configurações → Integrações. Só a conta dona vê.
+function desenharIntegracoes(){
+  const wrap = document.getElementById('integracoes-saude');
+  if(!wrap) return;
+  if(!isDesafioOwner()){ wrap.innerHTML = ''; return; }
   const c = state.saude.conexoes;
-  const m = state.saude.metas;
+  const digitada = document.getElementById('saude-hevy-chave');
+  const chaveHevy = digitada ? digitada.value : '';
+  const comFoco = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.id : '';
   const quando = (v)=>v ? new Date(v).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
   const url = `${location.origin}/api/saude/apple`;
   const copiavel = (id, rotulo, valor)=>`
-    <label class="saude-rotulo" for="${id}">${rotulo}</label>
+    <label class="set-rotulo" for="${id}">${rotulo}</label>
     <div class="desafio-form"><input class="input" id="${id}" value="${esc(valor)}" readonly onclick="this.select()"><button class="btn-secondary" onclick="copiarSaude('${id}')">Copiar</button></div>`;
+  const bloco = (nome, ligado, corpo, espera)=>`
+    <div class="set-integracao">
+      <div class="set-integracao-topo">
+        <h4 class="set-sub-titulo">${nome}</h4>
+        ${c ? `<div class="set-linha-desc"><span class="set-status ${ligado ? 'ligado' : ''}">${ligado ? 'Conectado' : espera || 'Não conectado'}</span></div>` : ''}
+      </div>
+      ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
+    </div>`;
+  wrap.innerHTML = bloco('iPhone e Apple Watch', c && c.iphone && c.iphone_recebido_em, ()=>`
+      <p class="set-painel-desc">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Um site não consegue ler o app Saúde. O iPhone manda os dados pra cá, com uma chave que só ele tem.'}</p>
+      ${state.saude.chaveNova ? `
+        ${copiavel('saude-url', 'Endereço (URL)', url)}
+        ${copiavel('saude-cabecalho', 'Cabeçalho Authorization', `Bearer ${state.saude.chaveNova}`)}
+        <p class="desafio-aviso">Copie agora: a chave aparece só esta vez.</p>` : ''}
+      <div class="set-integracao-acoes"><button class="btn-secondary" id="iphone-gerar" onclick="gerarChaveIphone()">${c.iphone ? 'Gerar outra chave' : 'Gerar chave'}</button>${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
+  + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
+      <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
+      <div class="set-integracao-acoes"><button class="btn-secondary" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="btn-secondary" onclick="desligarHevy()">Desconectar</button></div>` : `
+      <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo iPhone, sem as séries.</p>
+      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-secondary" onclick="ligarHevy()">Conectar</button></div>`);
+  // A situação chega depois de abrir: não pode apagar a chave que está sendo colada.
+  const campoHevy = document.getElementById('saude-hevy-chave');
+  if(campoHevy) campoHevy.value = chaveHevy;
+  const focar = comFoco && document.getElementById(comFoco);
+  if(focar) focar.focus();
+}
+
+function renderSaudeMetas(){
+  const m = state.saude.metas;
   const campo = (id, rotulo, valor)=>`<div><label class="saude-rotulo" for="${id}">${rotulo}</label><input class="input" id="${id}" inputmode="numeric" autocomplete="off" value="${valor}"></div>`;
   return `
     <div class="desafio-progresso">
-      <div class="glass panel">
-        <div class="panel-head"><div class="panel-title">Hevy</div><div class="panel-hint">${c && c.hevy ? 'ligado' : 'desligado'}</div></div>
-        ${!c ? `<div class="desafio-empty">${esc(state.saude.erroConexoes || 'Carregando…')}</div>` : c.hevy ? `
-          <p class="saude-texto">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
-          <div class="desafio-preview-acoes"><button class="btn-secondary" onclick="desligarHevy()">Desligar</button><button class="btn-primary" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button></div>` : `
-          <p class="saude-texto">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo iPhone, sem as séries.</p>
-          <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-primary" onclick="ligarHevy()">Ligar</button></div>`}
-      </div>
-
-      <div class="glass panel">
-        <div class="panel-head"><div class="panel-title">iPhone e Apple Watch</div><div class="panel-hint">${c && c.iphone ? 'ligado' : 'desligado'}</div></div>
-        ${!c ? `<div class="desafio-empty">${esc(state.saude.erroConexoes || 'Carregando…')}</div>` : `
-          <p class="saude-texto">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Um site não consegue ler o app Saúde. O iPhone manda os dados pra cá, com uma chave que só ele tem.'}</p>
-          ${state.saude.chaveNova ? `
-            ${copiavel('saude-url', 'Endereço (URL)', url)}
-            ${copiavel('saude-cabecalho', 'Cabeçalho Authorization', `Bearer ${state.saude.chaveNova}`)}
-            <p class="desafio-aviso saude-aviso">Copia agora: a chave aparece só esta vez.</p>` : ''}
-          <div class="desafio-preview-acoes">${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desligar</button>' : ''}<button class="${c.iphone ? 'btn-secondary' : 'btn-primary'}" onclick="gerarChaveIphone()">${c.iphone ? 'Gerar outra chave' : 'Gerar chave'}</button></div>`}
-      </div>
-
       <div class="glass panel saude-larga">
         <div class="panel-head"><div class="panel-title">Metas do dia</div><div class="panel-hint">${m ? 'salvas' : 'sugestão, ainda não salva'}</div></div>
         <div class="saude-metas-form">
@@ -9624,6 +9678,7 @@ function renderSaudeConexoes(){
         </div>
         <div class="desafio-preview-acoes"><button class="btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
       </div>
+      <p class="saude-texto saude-larga">iPhone, Apple Watch e Hevy ficam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
     </div>`;
 }
 
@@ -9639,7 +9694,7 @@ function renderSaude(){
   const alvo = metasComida();
   const hoje = comidaDoDia(todayIso());
   const resta = alvo.kcal - hoje.kcal;
-  const corpo = aba === 'conexoes' ? renderSaudeConexoes()
+  const corpo = aba === 'metas' ? renderSaudeMetas()
     : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
     : `<div class="desafio-hoje saude-hoje">${renderDesafioComida()}<div class="saude-coluna">${renderSaudeMovimento()}${renderSaudeTreinos(5)}</div></div>`;
   return `

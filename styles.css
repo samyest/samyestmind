@@ -5260,7 +5260,7 @@
   .saude-rotulo{display:block;margin-bottom:6px;font-size:12px;color:var(--text-muted);}
   .saude-texto{margin-bottom:14px;font-size:13px;line-height:1.55;color:var(--text);}
   .saude-texto a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
-  .saude-aviso{margin:0 0 12px;}
+  .saude-link{font-size:inherit;color:var(--accent);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
 
   /* Entrada da foto: um prato vazio esperando a comida. */
   .saude-foto-btn{
@@ -6162,6 +6162,14 @@
   .set-btn-largo{width:100%;margin-top:4px;}
   .set-lista{border-top:1px solid var(--line);}
   .set-lista .settings-col-item{padding:11px 4px;}
+  .set-integracao{padding:18px 0;border-top:1px solid var(--line);}
+  .set-painel-titulo + .set-integracao{margin-top:14px;}
+  .set-integracao-topo{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 16px;margin-bottom:6px;}
+  .set-integracao-topo .set-linha-desc{margin:0;}
+  .set-integracao .set-painel-desc:last-child{margin-bottom:0;}
+  .set-integracao .set-painel-desc a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
+  .set-integracao .desafio-aviso{margin:0 0 14px;}
+  .set-integracao-acoes{display:flex;flex-wrap:wrap;gap:8px;}
   .set-status{display:inline-flex;align-items:center;gap:7px;}
   .set-status::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--text-soft);}
   .set-status.ligado{color:var(--text-strong);}
@@ -6471,6 +6479,7 @@
   }
   .set-modal .btn-danger:hover{background:color-mix(in srgb, var(--danger) 20%, transparent);}
   .set-modal .set-linha,
+  .set-modal .set-integracao,
   .set-modal .set-lista,
   .set-modal .set-nav{border-color:color-mix(in srgb, var(--text) 12%, transparent);}
 
