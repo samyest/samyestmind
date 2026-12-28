@@ -214,7 +214,7 @@
   <div class="modal set-modal">
     <div class="modal-head">
       <h2 class="set-titulo" id="settings-modal-title">Configurações</h2>
-      <button class="modal-close" onclick="closeSettings()" aria-label="Fechar configurações">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="closeSettings()" aria-label="Fechar configurações">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -293,20 +293,14 @@
               <label class="set-linha-titulo" for="s-sound">Alarme sonoro</label>
               <div class="set-linha-desc">Toca um som quando uma tarefa com horário chega na hora marcada. Só funciona com o app aberto.</div>
             </div>
-            <label class="sound-toggle">
-              <input type="checkbox" id="s-sound" checked>
-              <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
-            </label>
+            <input type="checkbox" class="d-toggle" id="s-sound" checked>
           </div>
           <div class="set-linha">
             <div class="set-linha-texto">
               <label class="set-linha-titulo" for="s-hide-date-done">Ocultar data nos concluídos</label>
               <div class="set-linha-desc">Esconde o prazo nos cartões que já estão na coluna de concluídos.</div>
             </div>
-            <label class="sound-toggle">
-              <input type="checkbox" id="s-hide-date-done">
-              <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
-            </label>
+            <input type="checkbox" class="d-toggle" id="s-hide-date-done">
           </div>
           <div class="set-sub-head">
             <h4 class="set-sub-titulo">Colunas do Kanban</h4>
@@ -376,10 +370,10 @@
     <div class="modal-head">
       <div class="modal-head-title" id="status-modal-title">Pendências</div>
       <div style="display:flex;gap:6px;align-items:center;">
-        <button class="modal-close" id="status-modal-add-btn" style="display:none;" title="Nova tarefa nesse dia" aria-label="Nova tarefa nesse dia">
+        <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square" id="status-modal-add-btn" style="display:none;" title="Nova tarefa nesse dia" aria-label="Nova tarefa nesse dia">
           <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
         </button>
-        <button class="modal-close" onclick="closeStatusModal()" aria-label="Fechar">
+        <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="closeStatusModal()" aria-label="Fechar">
           <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
@@ -392,7 +386,7 @@
   <div class="modal">
     <div class="modal-head">
       <div class="modal-head-title" id="projects-modal-title">Projetos compartilhados</div>
-      <button class="modal-close" onclick="closeProjectsModal()" aria-label="Fechar projetos">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="closeProjectsModal()" aria-label="Fechar projetos">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -416,7 +410,7 @@
           <p class="cp-subtitulo" id="config-projeto-sub"></p>
         </div>
       </div>
-      <button class="modal-close" onclick="fecharConfigProjeto()" aria-label="Fechar configurações do projeto">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="fecharConfigProjeto()" aria-label="Fechar configurações do projeto">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -431,7 +425,7 @@
   <div class="modal">
     <div class="modal-head">
       <div class="modal-head-title" id="column-modal-title">Nova coluna</div>
-      <button class="modal-close" onclick="closeColumnModal()" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="closeColumnModal()" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -461,10 +455,7 @@
       <div class="field">
         <div class="field-label-row">
           <label for="col-hidden">🙈 Ocultar coluna por padrão</label>
-          <label class="sound-toggle">
-            <input type="checkbox" id="col-hidden">
-            <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
-          </label>
+          <input type="checkbox" class="d-toggle" id="col-hidden">
         </div>
         <p style="font-size:12px;color:var(--text-muted);line-height:1.5;">Fica recolhida numa faixa fina no Kanban — boa pra anotar algo sem prioridade sem competir com o resto do quadro. Toque nela pra abrir quando precisar.</p>
       </div>
@@ -483,7 +474,7 @@
   <div class="modal">
     <div class="modal-head">
       <div class="modal-head-title" id="routine-modal-title">Nova rotina</div>
-      <button class="modal-close" onclick="closeRoutineModal()" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="closeRoutineModal()" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -536,10 +527,7 @@
       <div class="field" id="rt-active-field" style="display:none;">
         <div class="field-label-row">
           <label for="rt-active">Ativa</label>
-          <label class="sound-toggle">
-            <input type="checkbox" id="rt-active">
-            <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
-          </label>
+          <input type="checkbox" class="d-toggle" id="rt-active">
         </div>
         <p style="font-size:12px;color:var(--text-muted);line-height:1.5;">Pausada, ela para de gerar tarefa nova sem precisar excluir.</p>
       </div>
@@ -558,7 +546,7 @@
   <div class="modal tk-modal">
     <div class="modal-head">
       <h2 class="set-titulo" id="modal-title">Nova tarefa</h2>
-      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square tk-fechar" onclick="closeModal()" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="closeModal()" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -658,7 +646,7 @@
               <label class="set-linha-titulo" for="m-repeat">Repetir toda semana</label>
               <div class="set-linha-desc">Vira uma rotina: a tarefa aparece sozinha nos dias marcados.</div>
             </div>
-            <input type="checkbox" class="d-toggle d-toggle-sm" id="m-repeat" onchange="toggleRepeatField()">
+            <input type="checkbox" class="d-toggle" id="m-repeat" onchange="toggleRepeatField()">
           </div>
           <div id="m-repeat-days" class="tk-dias" style="display:none;" role="group" aria-label="Dias em que repete">
             <button type="button" class="d-btn d-btn-sm d-btn-circle" data-day="0" onclick="toggleWeekdayBtn(this)" aria-pressed="false" aria-label="Domingo">D</button>
@@ -677,7 +665,7 @@
               <label class="set-linha-titulo" for="m-gcal">Google Agenda</label>
               <div class="set-linha-desc" id="m-gcal-hint">Cria o evento na sua agenda.</div>
             </div>
-            <input type="checkbox" class="d-toggle d-toggle-sm" id="m-gcal" checked onchange="updateGcalHint()">
+            <input type="checkbox" class="d-toggle" id="m-gcal" checked onchange="updateGcalHint()">
           </div>
         </div>
       </div>
@@ -716,7 +704,7 @@
         <div class="modal-head-title" id="meta-modal-title">Nova meta</div>
         <div class="meta-dots" id="meta-dots" role="img" aria-label="Passo 1 de 5"></div>
       </div>
-      <button class="modal-close" onclick="fecharNovaMeta()" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="fecharNovaMeta()" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -732,7 +720,7 @@
   <div class="modal modal-narrow">
     <div class="modal-head">
       <div class="modal-head-title" id="metas-historico-title">Metas concluídas</div>
-      <button class="modal-close" onclick="fecharHistoricoMetas()" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="fecharHistoricoMetas()" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -748,7 +736,7 @@
   <div class="modal metas-intro">
     <div class="modal-head">
       <div class="modal-head-title" id="metas-intro-title" tabindex="-1">Agora dá pra criar metas</div>
-      <button class="modal-close" onclick="fecharApresentacaoMetas()" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="fecharApresentacaoMetas()" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -773,7 +761,7 @@
   <div class="modal chamada-previa-modal">
     <div class="modal-head">
       <div class="modal-head-title" id="chamada-previa-titulo">Entrar na chamada</div>
-      <button class="modal-close" onclick="fecharPreviaChamada()" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="fecharPreviaChamada()" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -805,7 +793,7 @@
       <button type="button" class="btn-secondary" onclick="fecharProjetoRapido()">Cancelar</button>
       <button type="submit" class="btn-primary" id="projeto-rapido-ok" disabled>Criar projeto</button>
     </div>
-    <button type="button" class="modal-close modal-rapido-fechar" onclick="fecharProjetoRapido()" aria-label="Fechar">
+    <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar modal-rapido-fechar" onclick="fecharProjetoRapido()" aria-label="Fechar">
       <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
   </form>
@@ -863,10 +851,7 @@
             <span class="cr-privado-titulo" id="canal-rapido-privado-titulo">Privado</span>
             <span class="cr-dica" id="canal-rapido-privado-dica">Só o dono, quem criou e as pessoas marcadas veem e entram.</span>
           </div>
-          <label class="sound-toggle">
-            <input type="checkbox" id="canal-rapido-privado" onchange="privadoCanalRapido()" aria-labelledby="canal-rapido-privado-titulo" aria-describedby="canal-rapido-privado-dica">
-            <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
-          </label>
+          <input type="checkbox" class="d-toggle" id="canal-rapido-privado" onchange="privadoCanalRapido()" aria-labelledby="canal-rapido-privado-titulo" aria-describedby="canal-rapido-privado-dica">
         </div>
         <fieldset class="cr-pessoas" id="canal-rapido-pessoas" hidden>
           <legend class="cr-rotulo">Quem vê</legend>
@@ -879,7 +864,7 @@
       <button type="button" class="btn-secondary" onclick="fecharCanalRapido()">Cancelar</button>
       <button type="submit" class="btn-primary" id="canal-rapido-ok" disabled>Criar canal</button>
     </div>
-    <button type="button" class="modal-close modal-rapido-fechar" onclick="fecharCanalRapido()" aria-label="Fechar">
+    <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar modal-rapido-fechar" onclick="fecharCanalRapido()" aria-label="Fechar">
       <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
   </form>
@@ -911,7 +896,7 @@
       <button type="button" class="btn-secondary" onclick="fecharIconeProjeto()">Cancelar</button>
       <button type="submit" class="btn-primary" id="icone-projeto-ok">Salvar</button>
     </div>
-    <button type="button" class="modal-close modal-rapido-fechar" onclick="fecharIconeProjeto()" aria-label="Fechar">
+    <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar modal-rapido-fechar" onclick="fecharIconeProjeto()" aria-label="Fechar">
       <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
   </form>
@@ -921,7 +906,7 @@
   <div class="modal modal-narrow">
     <div class="modal-head">
       <div class="modal-head-title" id="confirm-modal-title">Confirmar</div>
-      <button class="modal-close" onclick="resolveDialog(null)" aria-label="Fechar">
+      <button type="button" class="d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar" onclick="resolveDialog(null)" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>

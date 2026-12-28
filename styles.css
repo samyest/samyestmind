@@ -769,7 +769,7 @@
   .mini-cal-day:active{transform:scale(0.88);}
   .theme-card, .date-pill, .color-swatch-btn{transition:background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease, opacity .15s ease;}
   .date-pill:active{transform:scale(0.94);}
-  .kb-col-edit:active, .settings-col-edit:active, .modal-close:active, .day-panel-close:active{transform:scale(0.88);}
+  .kb-col-edit:active, .settings-col-edit:active, .day-panel-close:active{transform:scale(0.88);}
 
   .header-cta{
     background:var(--glass);
@@ -3413,14 +3413,10 @@
     letter-spacing:0.12em;
     color:var(--text-muted);
   }
-  .modal-close{
-    width:30px;height:30px;
-    display:grid;place-items:center;
-    color:var(--text-muted);
-    border-radius:8px;
-    transition:background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease, opacity .15s ease;
-  }
-  .modal-close:hover{color:var(--danger);background:rgba(196,133,119,0.12);}
+  /* Fechar de modal: d-btn fantasma quadrado (RFC 0008), com o vermelho do
+     app no hover. */
+  .modal-fechar{color:var(--text-muted);}
+  .modal-fechar:hover:not(:disabled){color:var(--danger);background-color:color-mix(in srgb, var(--danger) 12%, transparent);}
   .modal-body{
     padding:22px 28px;
     overflow-y:auto;
@@ -3571,29 +3567,6 @@
     height:38px;
   }
   .btn-back.refresh-btn svg{width:15px;height:15px;}
-
-  .sound-toggle{position:relative;display:inline-block;cursor:pointer;}
-  .sound-toggle input{position:absolute;opacity:0;width:0;height:0;}
-  .sound-toggle-track{
-    display:block;
-    width:40px;height:22px;
-    background:var(--line-strong);
-    border-radius:20px;
-    transition:background .2s ease;
-    position:relative;
-  }
-  .sound-toggle-thumb{
-    position:absolute;
-    top:2px;left:2px;
-    width:18px;height:18px;
-    background:white;
-    border-radius:50%;
-    box-shadow:0 1px 3px rgba(0,0,0,0.25);
-    transition:transform .2s ease;
-  }
-  .sound-toggle input:checked + .sound-toggle-track{background:var(--accent);}
-  .sound-toggle input:checked + .sound-toggle-track .sound-toggle-thumb{transform:translateX(18px);}
-  .sound-toggle input:disabled + .sound-toggle-track{opacity:0.45;cursor:not-allowed;}
 
   .field-label-row{
     display:flex;
@@ -4795,7 +4768,7 @@
     }
     .modal-bg{transition:opacity .2s ease-in, visibility .2s;}
     .modal-bg.open .modal{transform:none;transition:transform .38s var(--mov-curva);}
-    .modal-close, .mobile-topbar-settings{min-width:44px;min-height:44px;}
+    .modal-fechar, .mobile-topbar-settings{min-width:44px;min-height:44px;}
     .kb-col-edit, .kb-col-open-btn, .kb-col-collapse-btn, .kb-col-drag-handle{position:relative;}
     .kb-col-drag-handle::after, .kb-col-edit::after, .kb-col-open-btn::after, .kb-col-collapse-btn::after{content:'';position:absolute;inset:-11px;}
     .dash-link{padding:10px 4px;}
@@ -4843,7 +4816,7 @@
   }
 
   /* Alvo de toque minimo nos botoes de icone. */
-  .settings-col-edit, .time-clear-btn, .modal-close{
+  .settings-col-edit, .time-clear-btn{
     min-width:32px;
     min-height:32px;
   }
@@ -6639,10 +6612,6 @@
   .tk-dias .d-btn:hover{border-color:var(--accent);color:var(--accent);}
   .tk-dias .d-btn[aria-pressed="true"]{background-color:var(--accent);border-color:var(--accent);color:var(--accent-text);}
 
-  /* Interruptores: d-toggle no accent quando ligado. Desligado, o trilho fica
-     no tom do campo e a bolinha no de apoio, legível nos temas claros. */
-  .tk-modal .d-toggle{--d-input-color:var(--tk-apoio);background-color:var(--tk-campo);}
-  .tk-modal .d-toggle:checked{--d-input-color:var(--accent);background-color:color-mix(in srgb, var(--accent) 14%, transparent);}
 
   /* Rodapé. Salvar leva o atalho em d-kbd (como os botões do AlignUI e do
      coss) e, salvando, troca o atalho pelo d-loading (o isLoading do HeroUI). */
@@ -6686,8 +6655,6 @@
   .set-modal .input::placeholder{color:var(--tk-apoio);}
   .set-modal .theme-card-name{color:var(--tk-rotulo);}
   .set-modal .theme-card.selected .theme-card-name{color:var(--text-strong);}
-  .set-modal .sound-toggle-track{background:color-mix(in srgb, var(--text) 20%, transparent);}
-  .set-modal .sound-toggle input:checked + .sound-toggle-track{background:var(--accent);}
   .set-modal .settings-col-name{color:var(--text-strong);}
   /* Letras dos dias da rotina vêm com cor inline (--text-muted). */
   #settings-routines-list .settings-col-name div{color:var(--tk-apoio) !important;}
@@ -7844,6 +7811,21 @@
   /* O retorno de toque do HeroUI: o botão afunda um pouco ao apertar, como
      os botões do app (.btn-primary:active). */
   .d-btn:active:not(:disabled){transform:scale(.96);}
+  /* Interruptores (d-toggle), em todo o app. Desligado: trilho numa tinta do
+     texto, bolinha no tom de apoio (o 50% de base-content do daisyUI sumia no
+     vidro claro). Ligado: trilho cheio no accent e bolinha clara, como o
+     interruptor antigo do app. Com o trilho só tingido, a bolinha do ligado
+     (accent) e a do desligado (apoio) eram dois azuis-acinzentados no Vidro, e
+     ligado e desligado se distinguiam só pela posição. */
+  .d-toggle{
+    --d-input-color:color-mix(in srgb, var(--text) 74%, var(--text-muted));
+    background-color:color-mix(in srgb, var(--text) 6%, transparent);
+  }
+  .d-toggle:checked{
+    --d-input-color:var(--accent-text);
+    background-color:var(--accent);
+    border-color:var(--accent);
+  }
   /* O foco do app (:focus-visible lá no topo) traz border-radius:6px, que
      achataria o canto dos componentes. revert-layer devolve o raio do daisyUI. */
   :is(.d-btn, .d-input, .d-select, .d-textarea, .d-toggle, .d-tab, .d-checkbox, .d-radio):focus-visible{border-radius:revert-layer;}

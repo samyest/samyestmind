@@ -4975,10 +4975,7 @@ function painelCargosProjeto(p){
             <span class="cp-perm-nome" id="cp-perm-${cargo}-${k}">${esc(perm.nome)}</span>
             <span class="cp-perm-desc">${esc(perm.desc)}</span>
           </div>
-          <label class="sound-toggle">
-            <input type="checkbox" data-foco="perm-${cargo}-${k}" ${ligado ? 'checked' : ''} ${travado ? 'disabled' : ''} aria-labelledby="cp-cargo-nome-${cargo} cp-perm-${cargo}-${k}" onchange="alternarRegraCargo('${cargo}', '${k}', this.checked, this)">
-            <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
-          </label>
+          <input type="checkbox" class="d-toggle" data-foco="perm-${cargo}-${k}" ${ligado ? 'checked' : ''} ${travado ? 'disabled' : ''} aria-labelledby="cp-cargo-nome-${cargo} cp-perm-${cargo}-${k}" onchange="alternarRegraCargo('${cargo}', '${k}', this.checked, this)">
         </div>`;
     }).join('');
     return `
@@ -11275,10 +11272,7 @@ function passoMedidaMeta(r){
       <div class="field meta-rotina">
         <div class="field-label-row">
           <label for="meta-rotina">Aparecer como tarefa nesses dias</label>
-          <label class="sound-toggle">
-            <input type="checkbox" id="meta-rotina" ${r.virarRotina ? 'checked' : ''} onchange="metaRascunho.virarRotina=this.checked">
-            <span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span>
-          </label>
+          <input type="checkbox" class="d-toggle" id="meta-rotina" ${r.virarRotina ? 'checked' : ''} onchange="metaRascunho.virarRotina=this.checked">
         </div>
         <p class="meta-dica">Cria uma rotina: a tarefa aparece no Kanban nos dias marcados, e concluí-la marca o dia aqui.</p>
       </div>`;
