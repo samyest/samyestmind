@@ -15313,6 +15313,21 @@ function tocarAudioRemoto(par, tipo, track){
   el.play().catch(()=>{});
 }
 
+// Uma ligação ou o áudio de outro app pode pausar o som no Android, e o
+// navegador não retoma sozinho: a chamada seguia muda até a pessoa sair. A
+// vigia confere a cada 3 s; o toque na tela libera quando o navegador exige.
+function retomarSomChamada(){
+  if(!chamada) return;
+  let reforcado = false;
+  for(const par of chamada.pares.values()){
+    for(const el of Object.values(par.audio)) if(el.paused && el.srcObject) el.play().catch(()=>{});
+    if(Object.keys(par.reforcos || {}).length) reforcado = true;
+  }
+  if(reforcado) contextoReforcoChamada();
+}
+document.addEventListener('pointerdown', retomarSomChamada, true);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) retomarSomChamada(); });
+
 // Volume que cada um escolhe para os outros, só neste aparelho. A chave é o
 // id da pessoa (voz) ou `<id>:tela` (som da transmissão), e o valor vai de 0
 // a 2 (200%), com "silenciado para mim" à parte, para o volume voltar igual.
@@ -15445,6 +15460,7 @@ function estadoConexaoChamada(par){
 function vigiarConexoesChamada(){
   const c = chamada;
   if(!c) return;
+  retomarSomChamada();
   const agora = Date.now();
   const eu = session.user.id;
   for(const p of c.participantes.values()){
@@ -15949,10 +15965,14 @@ function mensagemErroMidia(e, oque){
   return `Não deu para ligar ${oque}.`;
 }
 
+// No Android não há lista de saídas: o som sai pelo aparelho do microfone
+// escolhido, e o Chrome mostra os nomes em inglês.
+const NOMES_AUDIO_ANDROID = {'Speakerphone': 'Alto-falante', 'Headset earpiece': 'Fone do aparelho (som baixo, no ouvido)', 'Wired headset': 'Fone com fio', 'Bluetooth headset': 'Fone Bluetooth', 'USB audio': 'Áudio USB'};
+
 async function carregarDispositivosChamada(){
   try{
     const lista = await navigator.mediaDevices.enumerateDevices();
-    const rotulo = (d, i, base)=>d.label || `${base} ${i + 1}`;
+    const rotulo = (d, i, base)=>(noAndroid() && NOMES_AUDIO_ANDROID[d.label]) || d.label || `${base} ${i + 1}`;
     const doTipo = (kind, base)=>lista.filter(d=>d.kind === kind && d.deviceId).map((d, i)=>({deviceId: d.deviceId, label: rotulo(d, i, base)}));
     dispositivosChamada = {
       mic: doTipo('audioinput', 'Microfone'),
@@ -15971,7 +15991,7 @@ function seletoresDispositivo(atual, acao){
       <select class="select" onchange="${acao}('${tipo}', this.value)">
         ${sel ? '' : '<option value="" selected>Padrão do sistema</option>'}
         ${lista.map(d=>`<option value="${esc(d.deviceId)}" ${d.deviceId === sel ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}
-      </select></label>`;
+      </select>${tipo === 'mic' && noAndroid() ? '<small>O som da chamada também sai por aqui. Não está ouvindo? Escolha Alto-falante.</small>' : ''}</label>`;
   };
   const ruido = `<label class="ch-disp-ruido">
       <span class="ch-disp-ruido-texto"><span>Supressão de ruído</span><small>Tira o barulho de fundo, como teclado e ventilador. Desligue para tocar música.</small></span>
@@ -15986,7 +16006,7 @@ function seletoresDispositivo(atual, acao){
       </label>
       ${ptt.ativo ? `<div class="ch-disp-tecla"><span>Tecla</span><button type="button" class="ch-tecla" id="${idTecla}" onclick="capturarTeclaPtt(this)" title="Clique e aperte a tecla que quer usar">${esc(ptt.nome)}</button></div>` : ''}
     </div>`;
-  return campo('mic', 'Microfone') + campo('cam', 'Câmera') + campo('saida', 'Saída de áudio') + ruido + aperteParaFalar;
+  return campo('mic', noAndroid() ? 'Microfone e som' : 'Microfone') + campo('cam', 'Câmera') + campo('saida', 'Saída de áudio') + ruido + aperteParaFalar;
 }
 
 /* --- prévia (Q22) --- */
@@ -17975,7 +17995,9 @@ function ladrilhoChamadaHtml(l, opts){
   // transmissão no ladrilho da tela, quando ela vem com som.
   const chaveVol = eu || o.mini ? null : tela ? (l.p.telaSom ? `${l.uid}:tela` : null) : l.uid;
   const aVol = chaveVol ? ajusteDeVolume(chaveVol) : null;
-  const silenciado = chaveVol && aVol.mudo ? `<span class="ch-rotulo-icone" title="Silenciado para você">${iconeChamada('volumeOff', 14)}</span>` : '';
+  // Volume em 0% é o mesmo que silenciado: sem o ícone, parecia defeito.
+  const semSom = !!chaveVol && (aVol.mudo || aVol.v === 0);
+  const silenciado = semSom ? `<span class="ch-rotulo-icone" title="Silenciado para você">${iconeChamada('volumeOff', 14)}</span>` : '';
   // Silenciado por um moderador (ou sem poder falar na sala de silêncio):
   // aparece assim mesmo que o app da pessoa diga que o microfone está aberto.
   const semVoz = !tela && !podeFalarNaSala(c.pid, c.sala, l.uid);
@@ -17984,7 +18006,7 @@ function ladrilhoChamadaHtml(l, opts){
   const volAberto = !!chaveVol && c.volumeAberto === chaveVol;
   const rotuloVol = tela ? 'Som da tela' : 'Volume';
   const volume = chaveVol ? `
-      <button type="button" class="ch-acao ${aVol.mudo ? 'silenciado' : ''}" id="ch-vol-btn-${idVolume(chaveVol)}" data-volume-botao onclick="chamadaAbrirVolume('${chaveVol}', event)" aria-expanded="${volAberto}" aria-label="${rotuloVol} de ${esc(nome)}: ${textoVolume(aVol)}"${volAberto ? '' : ` title="${rotuloVol}"`}>${iconeChamada(aVol.mudo ? 'volumeOff' : 'volume', 15)}</button>` : '';
+      <button type="button" class="ch-acao ${semSom ? 'silenciado' : ''}" id="ch-vol-btn-${idVolume(chaveVol)}" data-volume-botao onclick="chamadaAbrirVolume('${chaveVol}', event)" aria-expanded="${volAberto}" aria-label="${rotuloVol} de ${esc(nome)}: ${textoVolume(aVol)}"${volAberto ? '' : ` title="${rotuloVol}"`}>${iconeChamada(semSom ? 'volumeOff' : 'volume', 15)}</button>` : '';
   let painelVolume = '';
   if(volAberto){
     const id = idVolume(chaveVol);
