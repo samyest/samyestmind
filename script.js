@@ -9511,33 +9511,15 @@ async function gerarChaveIphone(){
   return !!await acaoConexaoSaude({acao: 'gerar_chave_iphone'});
 }
 
-/* Saúde da Apple em um toque ---------------------------------------------- */
+/* Saúde da Apple pelo app grátis ------------------------------------------- */
 
 const noIphone = ()=>/iPhone/.test(navigator.userAgent);
 
-// Link oficial do Health Auto Export: abre o app com a automação pronta. Sem
-// `period` ele manda ontem inteiro e hoje até agora; "desde o último envio"
-// mandaria só um pedaço do dia, e o total ficaria menor. Os nomes dos dados são
-// os da documentação dele, letra por letra. O tipo e o formato vêm antes das
-// opções deles.
-function linkHealthExport(tipo){
-  const opcoes = tipo === 'treinos'
-    ? ['datatype=workouts', 'format=json', 'exportversion=v2', 'includeroutes=false', 'includeworkoutmetadata=false']
-    : ['datatype=healthMetrics', 'format=json', 'exportversion=v2',
-      `metrics=${['Step Count', 'Active Energy', 'Basal Energy Burned', 'Apple Exercise Time', 'Sleep Analysis', 'Resting Heart Rate'].map(encodeURIComponent).join(',')}`,
-      'aggregatedata=true', 'interval=days', 'aggregatesleep=true'];
-  return `com.HealthExport://automation?${[
-    `url=${encodeURIComponent(`${location.origin}/api/saude/apple`)}`,
-    `name=${encodeURIComponent(tipo === 'treinos' ? 'samyest.mind treinos' : 'samyest.mind')}`,
-    ...opcoes,
-    `headers=Authorization,${encodeURIComponent(`Bearer ${state.saude.chaveNova}`)}`,
-    'syncinterval=hours', 'syncquantity=1', 'notifyonupdate=false', 'notifywhenrun=false', 'enabled=true'
-  ].join('&')}`;
-}
-
-// No computador a chave não serve para nada: quem precisa dela é o iPhone.
+// No computador a chave não serve para nada: quem precisa dela é o iPhone. Quem
+// já criou uma e voltou para ver se chegou não pode perdê-la só por abrir a tela.
 async function conectarIphone(){
-  if(noIphone() && !state.saude.chaveNova && !await gerarChaveIphone()) return;
+  const c = state.saude.conexoes;
+  if(noIphone() && !state.saude.chaveNova && !(c && c.iphone) && !await gerarChaveIphone()) return;
   abrirTutorialIphone({modo: 'app', passo: 0, de: null});
 }
 
@@ -9556,18 +9538,21 @@ function renderEnvioIphone(){
 }
 
 function renderConectarIphone(){
-  const passo = (titulo, texto, botoes)=>`<li><strong>${titulo}</strong><p>${texto}</p>${botoes ? `<div class="set-integracao-acoes">${botoes}</div>` : ''}</li>`;
-  const link = (classe, href, texto, extra)=>`<a class="${classe}" href="${esc(href)}"${extra || ''}>${texto}</a>`;
+  const passo = (titulo, texto, botoes, resto)=>`<li><strong>${titulo}</strong><p>${texto}</p>${botoes ? `<div class="set-integracao-acoes">${botoes}</div>` : ''}${resto || ''}</li>`;
+  const chave = state.saude.chaveNova;
   const passos = !noIphone() ? [
     passo('Abra este site no iPhone', 'É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
     passo('Vá em Configurações → Integrações', 'É esta mesma tela.'),
-    passo('Toque em Conectar', 'O iPhone faz o resto quase sozinho.')
+    passo('Toque em Conectar', 'São três passos, tudo grátis.')
   ] : [
-    passo('Instale o Health Auto Export', 'Dá para testar por 7 dias. Depois, o envio automático é pago.', link('btn-secondary', 'https://apps.apple.com/app/id1115567069', 'Abrir na App Store', ' target="_blank" rel="noopener noreferrer"')),
-    state.saude.chaveNova
-      ? passo('Volte aqui e toque em Configurar', 'O endereço e a chave já vão preenchidos. No app, é só salvar.', link('btn-primary', linkHealthExport('dados'), 'Configurar') + link('btn-secondary', linkHealthExport('treinos'), 'Incluir treinos'))
-      : passo('Prepare a configuração', 'Esta tela foi fechada, então a chave precisa ser criada de novo.', '<button class="btn-primary" onclick="conectarIphone()">Preparar</button>'),
-    passo('Mande a primeira vez', 'No app, abra a automação samyest.mind, toque em <b>Run Now</b> e libere o acesso à Saúde.')
+    passo('Instale o app grátis', 'É o <b>Actually Free Health Data</b>, em inglês. Sem assinatura, conta ou anúncio.', '<a class="btn-primary" href="https://apps.apple.com/br/app/id6847408042" target="_blank" rel="noopener noreferrer">Abrir na App Store</a>'),
+    passo('Libere os dados', 'No app, toque em <b>Get started</b>. Desligue <b>Heart rate</b>, <b>Heart rate variability</b> e <b>Body weight</b>, que não usamos. Toque em <b>Allow Health access</b> e ative tudo no aviso da Apple.'),
+    passo('Cole o endereço e a chave', 'Abra <b>Destinations</b>, toque em <b>Webhook</b> e preencha estes dois campos:', '', `
+      ${acaoTut('url', 'var(--palette-8)', 'Webhook', [
+        ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="btn-secondary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
+        ['Value', `<input class="tut-copia" id="saude-cabecalho" aria-label="Chave (Value)" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" id="iphone-chave" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '<button class="btn-secondary" id="iphone-chave" onclick="gerarChaveIphone()">Criar chave</button>']
+      ])}
+      <p>${chave ? 'Copie a chave antes de fechar esta tela. ' : ''}Toque em <b>Send test</b>: ficou verde, toque em <b>Save</b>. Daí em diante ele envia sozinho.</p>`)
   ];
   return `
     <div class="tut" id="tut-iphone" role="group" aria-label="Conectar a Saúde da Apple">
@@ -9575,7 +9560,7 @@ function renderConectarIphone(){
       <ol class="tut-lista">${passos.join('')}</ol>
       ${renderEnvioIphone()}
     </div>
-    <p class="tut-outro">Não quer pagar? Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, que é grátis e mais demorado.</p>`;
+    <p class="tut-outro">Prefere não instalar nada? Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, também grátis e mais demorado.</p>`;
 }
 
 /* Tutorial da Saúde da Apple ---------------------------------------------- */
@@ -9668,7 +9653,7 @@ function tutorialIphone(){
         ${ultimo ? '<button class="btn-primary" onclick="fecharTutorialIphone()">Concluir</button>' : `<button class="btn-primary" onclick="irPassoIphone(${t.passo + 1})">Próximo</button>`}
       </div>
     </div>
-    <p class="tut-outro">Muito passo? <button class="saude-link" onclick="abrirTutorialIphone({modo: 'app', passo: 0, de: null})">Conectar com o Health Auto Export</button> leva um toque, mas o envio automático dele é pago.</p>`;
+    <p class="tut-outro">Muito passo? <button class="saude-link" onclick="abrirTutorialIphone({modo: 'app', passo: 0, de: null})">Conectar com o app grátis</button> é mais rápido.</p>`;
 }
 
 function irPassoIphone(passo){

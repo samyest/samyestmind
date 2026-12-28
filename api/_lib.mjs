@@ -258,8 +258,10 @@ function hashChaveSaude(chave){
 // Única entrada sem sessão do Supabase: o iPhone manda os dados sozinho e só
 // tem a chave gerada no app. Devolve o dono da chave ou null (SEC-094).
 export async function usuarioPorChaveSaude(req){
-  const chave = bearerToken(req);
-  if(!chave || !/^sm_[A-Za-z0-9_-]{43}$/.test(chave)) return null;
+  // O app do iPhone já traz "Bearer " escrito: colar a chave por cima ou ao lado dá no mesmo.
+  const m = String(req.headers.authorization || '').match(/^(?:Bearer\s*){0,2}(sm_[A-Za-z0-9_-]{43})\s*$/i);
+  const chave = m && m[1];
+  if(!chave) return null;
   const linhas = await adminRest(`saude_conexoes?apple_token_hash=eq.${hashChaveSaude(chave)}&select=user_id`);
   return linhas[0] ? linhas[0].user_id : null;
 }

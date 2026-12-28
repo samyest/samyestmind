@@ -6224,6 +6224,7 @@
   .tut-lista strong{font-size:14px;font-weight:600;color:var(--text-strong);}
   .tut-lista p{margin:0;}
   .tut-lista .set-integracao-acoes{margin-top:10px;}
+  .tut-lista .tut-acao{margin:10px 0;}
   .tut-lista a{display:inline-flex;align-items:center;text-decoration:none;}
   @media (max-width:640px){
     .tut{padding:14px;}
