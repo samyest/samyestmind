@@ -367,7 +367,7 @@ function closeRoutineModal(){
 let salvandoRotina = false;
 async function saveRoutineModal(){
   if(salvandoRotina) return;
-  const btn = document.querySelector('#routine-modal .btn-primary');
+  const btn = document.querySelector('#routine-modal .d-btn-primary');
   salvandoRotina = true;
   btn.disabled = true;
   btn.textContent = 'Salvando…';
@@ -1097,7 +1097,7 @@ function renderBulkBar(){
           <option value="">Mover para…</option>
           ${getColumns().map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('')}
         </select>
-        <button class="btn-danger" ${n===0?'disabled':''} onclick="bulkDelete()">Excluir</button>
+        <button class="d-btn d-btn-soft d-btn-error" ${n===0?'disabled':''} onclick="bulkDelete()">Excluir</button>
       </div>
     </div>`;
 }
@@ -2455,7 +2455,7 @@ function showAlarmBanner(task){
       ${task.client ? `<div class="alarm-banner-sub">${esc(task.client)}</div>` : ''}
     </div>
     <div class="alarm-banner-actions">
-      <button class="btn-primary" onclick="abrirTarefaDoAlarme('${task.id}')">Ver tarefa</button>
+      <button class="d-btn d-btn-sm d-btn-primary" onclick="abrirTarefaDoAlarme('${task.id}')">Ver tarefa</button>
       <button class="alarm-banner-stop" id="alarm-stop-sound-btn" style="${showStopBtn ? '' : 'display:none;'}" onclick="stopAlarmSoundLoop()">🔇 Parar som</button>
       <button class="alarm-banner-dismiss" onclick="closeAlarmBanner();" title="Fechar">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -4339,7 +4339,7 @@ function renderProjectNotes(p, canEdit){
   }
   // Sem a tabela nova (SQL ainda não rodou), continua a nota única de antes.
   if(n.semTabela) return renderNotaUnicaProjeto(p, canEdit);
-  if(n.erro) return `<div class="glass proj-surface proj-vazio"><strong>Não deu para carregar as notas.</strong>${esc(n.erro)}<button class="btn-secondary" style="margin-top:12px;" onclick="delete state.notasProjeto['${p.id}'];render()">Tentar de novo</button></div>`;
+  if(n.erro) return `<div class="glass proj-surface proj-vazio"><strong>Não deu para carregar as notas.</strong>${esc(n.erro)}<button class="d-btn" style="margin-top:12px;" onclick="delete state.notasProjeto['${p.id}'];render()">Tentar de novo</button></div>`;
   return renderNotasProjeto(p, canEdit, n);
 }
 
@@ -4378,7 +4378,7 @@ function renderProjectPage(){
   const p = state.projects.find(x=>x.id===state.currentProjectId);
   if(!p){
     return `<div class="view-header"><div><h1>Projeto não encontrado</h1></div></div>
-      <div class="empty"><strong>Esse projeto não existe mais ou você não tem acesso.</strong><button class="btn-secondary" style="margin-top:12px;" onclick="voltarDoProjeto()">Voltar</button></div>`;
+      <div class="empty"><strong>Esse projeto não existe mais ou você não tem acesso.</strong><button class="d-btn" style="margin-top:12px;" onclick="voltarDoProjeto()">Voltar</button></div>`;
   }
   const isOwner = p.myRole === 'owner';
   const role = myRoleInProject(p.id);
@@ -4543,8 +4543,8 @@ function renderProjectPage(){
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
         </button>
         <button class="btn-back proj-config-btn" onclick="abrirConfigProjeto('${p.id}')" title="Configurações do projeto" aria-label="Configurações do projeto">${ICONE_ENGRENAGEM}</button>
-        ${podeConvidar(p.id) ? `<button class="btn-secondary btn-com-icone" onclick="convidarNoProjeto('${p.id}')"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>Convidar</button>` : ''}
-        ${canEdit && visao === 'kanban' ? `<button class="btn-secondary" onclick="openColumnModal(null, '${p.id}')">+ Nova coluna</button>` : ''}
+        ${podeConvidar(p.id) ? `<button class="d-btn btn-com-icone" onclick="convidarNoProjeto('${p.id}')"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="16" y1="11" x2="22" y2="11"/></svg>Convidar</button>` : ''}
+        ${canEdit && visao === 'kanban' ? `<button class="d-btn" onclick="openColumnModal(null, '${p.id}')">+ Nova coluna</button>` : ''}
         ${mexe ? renderMenuNovo(canEdit) : ''}
       </div>
     </header>
@@ -4776,7 +4776,7 @@ function painelGeralProjeto(p){
         <label class="set-rotulo" for="cp-nome">Nome do projeto</label>
         <div class="cp-nome-linha">
           <input type="text" class="input" id="cp-nome" maxlength="80" autocomplete="off" value="${esc(p.name)}" ${pode ? '' : 'readonly aria-readonly="true"'} oninput="this.dataset.mexido='1';atualizarNomeConfig()" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarNomeProjeto();}">
-          ${pode ? '<button type="button" class="btn-primary" id="cp-nome-salvar" onclick="salvarNomeProjeto()" disabled>Salvar</button>' : ''}
+          ${pode ? '<button type="button" class="d-btn d-btn-primary" id="cp-nome-salvar" onclick="salvarNomeProjeto()" disabled>Salvar</button>' : ''}
         </div>
         ${pode && podeIcone ? '' : `<p class="cp-nota">${!pode && !podeIcone ? 'Seu cargo não muda o nome nem o ícone.' : !pode ? 'Seu cargo muda o ícone, mas não o nome.' : 'Seu cargo muda o nome, mas não o ícone.'} Quem decide é o dono, em Cargos.</p>`}
       </div>
@@ -4786,14 +4786,14 @@ function painelGeralProjeto(p){
         <div class="set-linha-titulo">Seu cargo: ${esc(nomeDoCargo(meu, p))}</div>
         <div class="set-linha-desc">${esc(CARGOS[meu].desc)}</div>
       </div>
-      <button type="button" class="btn-secondary" data-foco="cp-ver-cargos" onclick="abrirSecaoProjeto('cargos')">Ver cargos</button>
+      <button type="button" class="d-btn" data-foco="cp-ver-cargos" onclick="abrirSecaoProjeto('cargos')">Ver cargos</button>
     </div>
     <div class="set-linha">
       <div class="set-linha-texto">
         <div class="set-linha-titulo">${dono ? 'Excluir o projeto' : 'Sair do projeto'}</div>
         <div class="set-linha-desc">${dono ? 'Some para todo mundo, com canais e mensagens. As tarefas voltam a ser privadas.' : 'Você perde o acesso às tarefas, aos canais e às salas dele.'}</div>
       </div>
-      <button type="button" class="btn-danger" onclick="${dono ? `excluirProjetoDaConfig('${p.id}')` : `sairDoProjetoDaConfig('${p.id}')`}">${dono ? 'Excluir' : 'Sair'}</button>
+      <button type="button" class="d-btn d-btn-soft d-btn-error" onclick="${dono ? `excluirProjetoDaConfig('${p.id}')` : `sairDoProjetoDaConfig('${p.id}')`}">${dono ? 'Excluir' : 'Sair'}</button>
     </div>`;
 }
 
@@ -5099,7 +5099,7 @@ function painelMembrosProjeto(p){
   return `
     <div class="set-sub-head">
       <h3 class="set-painel-titulo">Membros</h3>
-      ${podeConvidar(p.id) ? `<button type="button" class="btn-secondary btn-com-icone set-btn-pequeno" onclick="fecharConfigProjeto();convidarNoProjeto('${p.id}')">${ICONE_MAIS}Convidar</button>` : ''}
+      ${podeConvidar(p.id) ? `<button type="button" class="d-btn btn-com-icone d-btn-sm" onclick="fecharConfigProjeto();convidarNoProjeto('${p.id}')">${ICONE_MAIS}Convidar</button>` : ''}
     </div>
     <p class="set-painel-desc">${dono ? 'Mude o cargo de cada pessoa. Vale na hora, inclusive para quem está com o projeto aberto.'
       : temPermissaoVoz(p.id, 'cargos') ? 'Você muda o cargo de quem está igual ou abaixo do seu. Vale na hora.'
@@ -5138,8 +5138,8 @@ function renderProjectsList(){
             <div style="font-size:11.5px;color:var(--text-muted);">Convite como ${nomeDoCargo(inv.role).toLowerCase()}</div>
           </div>
           <div style="display:flex;gap:6px;">
-            <button class="btn-secondary" style="padding:7px 12px;font-size:12px;" onclick="declineInvite('${inv.id}')">Recusar</button>
-            <button class="btn-primary" style="padding:7px 12px;font-size:12px;" onclick="acceptInvite('${inv.id}')">Aceitar</button>
+            <button class="d-btn d-btn-sm" onclick="declineInvite('${inv.id}')">Recusar</button>
+            <button class="d-btn d-btn-sm d-btn-primary" onclick="acceptInvite('${inv.id}')">Aceitar</button>
           </div>
         </div>
       `).join('')}
@@ -5163,9 +5163,9 @@ function renderProjectsList(){
 
   const acoesProjetos = `
       <div class="projects-list-acoes">
-        <button class="btn-secondary" onclick="openProjectsModal()">Gerenciar</button>
+        <button class="d-btn" onclick="openProjectsModal()">Gerenciar</button>
         <div class="novo-menu">
-          <button class="btn-primary btn-com-icone novo-menu-btn" aria-haspopup="menu" aria-expanded="false" onclick="alternarMenuNovo(this)">${ICONE_MAIS}Novo projeto</button>
+          <button class="d-btn d-btn-primary btn-com-icone novo-menu-btn" aria-haspopup="menu" aria-expanded="false" onclick="alternarMenuNovo(this)">${ICONE_MAIS}Novo projeto</button>
           <div class="novo-menu-lista" role="menu" hidden>${itensNovoProjeto()}</div>
         </div>
       </div>`;
@@ -5365,8 +5365,8 @@ function renderProjectsModal(){
           <div style="font-size:11.5px;color:var(--text-muted);">Convite como ${nomeDoCargo(inv.role).toLowerCase()}</div>
         </div>
         <div style="display:flex;gap:6px;">
-          <button class="btn-secondary" style="padding:7px 12px;font-size:12px;" onclick="declineInvite('${inv.id}')">Recusar</button>
-          <button class="btn-primary" style="padding:7px 12px;font-size:12px;" onclick="acceptInvite('${inv.id}')">Aceitar</button>
+          <button class="d-btn d-btn-sm" onclick="declineInvite('${inv.id}')">Recusar</button>
+          <button class="d-btn d-btn-sm d-btn-primary" onclick="acceptInvite('${inv.id}')">Aceitar</button>
         </div>
       </div>
     `).join('');
@@ -5377,7 +5377,7 @@ function renderProjectsModal(){
       <label for="join-code-input">Entrar com código de convite</label>
       <div class="invite-row">
         <input type="text" class="input" id="join-code-input" placeholder="Código ou link, ex: 7F3K2A" autocomplete="off" spellcheck="false" autocapitalize="characters" onkeypress="if(event.key==='Enter')joinByCode()">
-        <button class="btn-primary" style="flex-shrink:0;padding:0 16px;" onclick="joinByCode()">Entrar</button>
+        <button class="d-btn d-btn-primary" onclick="joinByCode()">Entrar</button>
       </div>
       <div class="invite-conta">Convites por email chegam para <strong>${esc(session.user.email || '')}</strong>. Se esperava um convite e ele não aparece, confira se entrou com a conta certa.</div>
     </div>
@@ -5388,7 +5388,7 @@ function renderProjectsModal(){
       <label>Criar novo projeto</label>
       <div class="invite-row">
         <input type="text" class="input" id="new-project-name" placeholder="Nome do projeto" onkeypress="if(event.key==='Enter')createProject()">
-        <button class="btn-primary" style="flex-shrink:0;padding:0 16px;" onclick="createProject()">Criar</button>
+        <button class="d-btn d-btn-primary" onclick="createProject()">Criar</button>
       </div>
     </div>
   `;
@@ -5431,7 +5431,7 @@ function renderProjectsModal(){
             <div class="project-card-name">${projetoIconeHtml(p, 'm')}<span class="project-card-nome">${esc(p.name)}</span>${seloNaoLidas(p.id)}</div>
             <div style="display:flex;align-items:center;gap:8px;">
               <div class="project-card-role">${esc(nomeDoCargo(myRoleInProject(p.id), p))}</div>
-              <button class="btn-secondary" style="padding:6px 12px;font-size:12px;" onclick="closeProjectsModal();openProjectView('${p.id}');">Abrir quadro</button>
+              <button class="d-btn d-btn-sm" onclick="closeProjectsModal();openProjectView('${p.id}');">Abrir quadro</button>
             </div>
           </div>
           ${ownerRow}
@@ -5442,7 +5442,7 @@ function renderProjectsModal(){
               <select id="invite-role-${p.id}" aria-label="Cargo de quem for convidado">
                 ${opcoesDeConvite(p.id)}
               </select>
-              <button class="btn-secondary" style="flex-shrink:0;padding:0 14px;" onclick="inviteToProject('${p.id}')">Convidar</button>
+              <button class="d-btn" onclick="inviteToProject('${p.id}')">Convidar</button>
             </div>
             <div class="invite-ou"><span>ou</span></div>
             <div class="invite-code-row">
@@ -5453,12 +5453,12 @@ function renderProjectsModal(){
               <select id="code-role-${p.id}" aria-label="Cargo de quem entrar pelo código">
                 ${opcoesDeConvite(p.id)}
               </select>
-              <button class="btn-secondary" style="flex-shrink:0;padding:0 14px;" onclick="generateInviteCode('${p.id}')">Gerar código</button>
+              <button class="d-btn" onclick="generateInviteCode('${p.id}')">Gerar código</button>
             </div>
           ` : ''}
           ${isOwner
-            ? `<button class="btn-danger" style="width:100%;margin-top:10px;" onclick="deleteProject('${p.id}')">Excluir projeto</button>`
-            : `<button class="btn-danger" style="width:100%;margin-top:12px;" onclick="leaveProject('${p.id}')">Sair do projeto</button>`}
+            ? `<button class="d-btn d-btn-block d-btn-soft d-btn-error" style="margin-top:10px;" onclick="deleteProject('${p.id}')">Excluir projeto</button>`
+            : `<button class="d-btn d-btn-block d-btn-soft d-btn-error" style="margin-top:12px;" onclick="leaveProject('${p.id}')">Sair do projeto</button>`}
         </div>
       `;
     }).join('');
@@ -5648,8 +5648,11 @@ function askDialog(opts){
   document.getElementById('confirm-modal-text').textContent = o.text || '';
   const okBtn = document.getElementById('confirm-modal-ok');
   okBtn.textContent = o.okLabel || 'Confirmar';
-  okBtn.classList.toggle('btn-danger', !!o.danger);
-  okBtn.classList.toggle('btn-primary', !o.danger);
+  // Ação que apaga: o vermelho suave do daisyUI (o mesmo Excluir do modal de
+  // tarefa); as outras, o botão primário.
+  okBtn.classList.toggle('d-btn-soft', !!o.danger);
+  okBtn.classList.toggle('d-btn-error', !!o.danger);
+  okBtn.classList.toggle('d-btn-primary', !o.danger);
 
   const field = document.getElementById('confirm-modal-field');
   const input = document.getElementById('confirm-modal-input');
@@ -6205,7 +6208,7 @@ function renderAcoesAgrupadas(acoes, linha){
 function renderMetasPainel(){
   const ativas = state.metas.lista.filter(g=>g.status === 'ativa');
   if(!ativas.length){
-    return `<div class="empty dash-metas-vazio"><strong>Nenhuma meta em andamento.</strong>Uma meta junta o que você quer alcançar e mostra o caminho até lá.<button class="btn-secondary btn-com-icone" onclick="abrirNovaMeta()">${ICONE_MAIS}Criar meta</button></div>`;
+    return `<div class="empty dash-metas-vazio"><strong>Nenhuma meta em andamento.</strong>Uma meta junta o que você quer alcançar e mostra o caminho até lá.<button class="d-btn btn-com-icone" onclick="abrirNovaMeta()">${ICONE_MAIS}Criar meta</button></div>`;
   }
   return ativas.slice(0, 6).map(g=>{
     const p = metaProgresso(g);
@@ -6460,11 +6463,11 @@ function renderKanban(){
     <div class="view-header">
       <div><div class="eyebrow">Fluxo de trabalho</div><h1>Kanban</h1></div>
       <div class="kanban-header-actions" style="display:flex;gap:10px;">
-        <button class="btn-secondary ${state.selecting?'is-active':''}" onclick="toggleSelectMode()" title="Selecionar várias tarefas">
+        <button class="d-btn ${state.selecting?'d-btn-primary':''}" aria-pressed="${!!state.selecting}" onclick="toggleSelectMode()" title="Selecionar várias tarefas">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:5px;"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>${state.selecting?'Cancelar':'Selecionar'}
         </button>
-        <button class="btn-secondary" onclick="openColumnModal()">+ Nova coluna</button>
-        <button class="btn-primary kb-nova-tarefa" onclick="openModal()">+ Nova tarefa</button>
+        <button class="d-btn" onclick="openColumnModal()">+ Nova coluna</button>
+        <button class="d-btn d-btn-primary kb-nova-tarefa" onclick="openModal()">+ Nova tarefa</button>
       </div>
     </div>
     ${renderBulkBar()}
@@ -6826,7 +6829,7 @@ function renderCalendar(){
         <strong>Sua conexão com o Google vai expirar em breve</strong>
         <span>Conta em modo teste no Google — a conexão dura só 7 dias e depois precisa reconectar. Clique para renovar agora e não perder sincronizações.</span>
       </div>
-      <button class="btn-primary" onclick="connectGoogleCalendar()">Reconectar</button>
+      <button class="d-btn d-btn-primary" onclick="connectGoogleCalendar()">Reconectar</button>
     </div>` : '') : `
     <div class="gcal-banner">
       <svg class="gcal-banner-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -6834,17 +6837,17 @@ function renderCalendar(){
         <strong>Conecte seu Google Calendar</strong>
         <span>Suas tarefas viram eventos na agenda, e os compromissos da agenda viram tarefas aqui.</span>
       </div>
-      <button class="btn-primary" onclick="connectGoogleCalendar()">Conectar</button>
+      <button class="d-btn d-btn-primary" onclick="connectGoogleCalendar()">Conectar</button>
     </div>`;
 
   return `
     <div class="view-header">
       <div><div class="eyebrow">Prazos e agenda</div><h1>Calendário</h1></div>
       <div style="display:flex;gap:10px;align-items:center;">
-        ${connected ? `<button class="btn-secondary" id="cal-sync-btn" onclick="syncCalendarNow()" title="Buscar novidades no Google Calendar">
+        ${connected ? `<button class="d-btn" id="cal-sync-btn" onclick="syncCalendarNow()" title="Buscar novidades no Google Calendar">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:-2px;margin-right:5px;"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>Sincronizar
         </button>` : ''}
-        <button class="btn-primary" onclick="openModal()">+ Nova tarefa</button>
+        <button class="d-btn d-btn-primary" onclick="openModal()">+ Nova tarefa</button>
       </div>
     </div>
     ${gcalBanner}
@@ -6878,7 +6881,7 @@ function renderDayPanel(iso, tasks, opts){
       <div class="day-panel-head">
         <div class="day-panel-date">${dateLabel}</div>
         <div class="day-panel-actions">
-          ${canAdd ? `<button class="btn-primary" onclick="openModal(null,'${iso}'${o.projectId ? `,'${o.projectId}','evento'` : ''})">+ Adicionar neste dia</button>` : ''}
+          ${canAdd ? `<button class="d-btn d-btn-primary" onclick="openModal(null,'${iso}'${o.projectId ? `,'${o.projectId}','evento'` : ''})">+ Adicionar neste dia</button>` : ''}
           <button class="day-panel-close" onclick="selectCalDay(null)" title="Fechar">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
@@ -7000,7 +7003,7 @@ function renderTable(){
   return `
     <div class="view-header">
       <div><div class="eyebrow">Visão completa</div><h1>Todas as tarefas</h1></div>
-      <button class="btn-primary" onclick="openModal()">+ Nova tarefa</button>
+      <button class="d-btn d-btn-primary" onclick="openModal()">+ Nova tarefa</button>
     </div>
     <div class="glass table-view">
       <div class="table-filters">
@@ -7032,8 +7035,8 @@ function renderTable(){
       </div>
       ${filtered.length===0
         ? `<div class="empty" style="margin:28px;"><strong>Nenhuma tarefa encontrada</strong>${temFiltroNaTabela()
-            ? 'Nada bate com esses filtros.<button class="btn-secondary empty-acao" onclick="limparFiltrosDaTabela();render();">Limpar filtros</button>'
-            : 'Crie a primeira e ela aparece aqui.<button class="btn-secondary empty-acao" onclick="openModal()">Nova tarefa</button>'}</div>`
+            ? 'Nada bate com esses filtros.<button class="d-btn empty-acao" onclick="limparFiltrosDaTabela();render();">Limpar filtros</button>'
+            : 'Crie a primeira e ela aparece aqui.<button class="d-btn empty-acao" onclick="openModal()">Nova tarefa</button>'}</div>`
         : `<div class="table-scroll"><table class="task-table">
             <thead><tr><th>Tarefa</th><th class="col-extra">Cliente</th>${selectedProject ? '<th>Atribuída a</th>' : ''}<th>Status</th><th>Prazo</th></tr></thead>
             <tbody>
@@ -8780,10 +8783,10 @@ function renderDesafioComida(){
             <input class="input" id="desafio-alim-nome" value="${esc(state.desafio.cadastro)}" placeholder="Nome" autocomplete="off">
             <input class="input" id="desafio-alim-kcal" placeholder="kcal por porção" inputmode="decimal" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarAlimentoProprio();}">
             <input class="input" id="desafio-alim-prot" placeholder="proteína (g)" inputmode="decimal" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarAlimentoProprio();}">
-            <button class="btn-primary" onclick="salvarAlimentoProprio()">Salvar</button>
+            <button class="d-btn d-btn-primary" onclick="salvarAlimentoProprio()">Salvar</button>
           </div>
           <div class="desafio-empty">Olha no rótulo ou no app do mercado. Na próxima vez ele já reconhece.</div>` : ''}
-        ${p.itens.length ? `<div class="desafio-preview-acoes"><button class="btn-secondary" onclick="state.desafio.comidaPreview=null;state.desafio.comidaTexto='';desafioRerender()">Limpar</button><button class="btn-primary" onclick="addDesafioComida()">Adicionar ao dia</button></div>` : ''}
+        ${p.itens.length ? `<div class="desafio-preview-acoes"><button class="d-btn" onclick="state.desafio.comidaPreview=null;state.desafio.comidaTexto='';desafioRerender()">Limpar</button><button class="d-btn d-btn-primary" onclick="addDesafioComida()">Adicionar ao dia</button></div>` : ''}
       </div>`;
   }
 
@@ -8806,7 +8809,7 @@ function renderDesafioComida(){
       ${renderFotoRefeicao()}
       <div class="desafio-form">
         <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 banana" aria-label="O que você comeu" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
-        <button class="btn-primary" onclick="desafioCalcularComida()">Calcular</button>
+        <button class="d-btn d-btn-primary" onclick="desafioCalcularComida()">Calcular</button>
       </div>
       ${isDesafioOwner() ? `<div class="desafio-refeicoes" role="group" aria-label="Refeições do plano">
         ${DESAFIO_REFEICOES.map((r, i)=>`<button type="button" class="desafio-refeicao" onclick="desafioUsarRefeicao(${i})">${esc(r.nome)}</button>`).join('')}
@@ -8861,7 +8864,7 @@ function renderDesafioMetas(){
       <div class="desafio-form desafio-form-meta">
         <input class="input" id="desafio-meta" placeholder="O que você quer conquistar?" autocomplete="off" onkeydown="desafioOnEnter(event,'meta')">
         <input class="input desafio-input-data" type="date" id="desafio-meta-prazo" value="${desafioAddDays(hoje, 7)}" aria-label="Prazo">
-        <button class="btn-primary" onclick="addDesafioEntry('meta')">Criar</button>
+        <button class="d-btn d-btn-primary" onclick="addDesafioEntry('meta')">Criar</button>
       </div>` : `<button class="desafio-add" onclick="state.desafio.novaMeta=true;desafioRerender();setTimeout(()=>document.getElementById('desafio-meta').focus(),30)">+ Nova meta</button>`}
       ${feitas.length ? `<details class="desafio-feitas"><summary>Concluídas (${feitas.length})</summary>${feitas.map(renderDesafioMetaLinha).join('')}</details>` : ''}
     </div>`;
@@ -8950,7 +8953,7 @@ function renderDesafioProgresso(){
         ${renderDesafioGraficoPeso(pesos)}
         <div class="desafio-form">
           <input class="input" id="desafio-peso" placeholder="Peso de hoje (kg)" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'peso')">
-          <button class="btn-primary" onclick="addDesafioEntry('peso')">Registrar</button>
+          <button class="d-btn d-btn-primary" onclick="addDesafioEntry('peso')">Registrar</button>
         </div>
         ${pesos.length ? `<div class="desafio-list">${[...pesos].reverse().slice(0,3).map(p=>`
           <div class="desafio-row">
@@ -8979,7 +8982,7 @@ function renderDesafioProgresso(){
         <div class="desafio-form">
           <input class="input" id="desafio-freela-cliente" placeholder="Cliente" autocomplete="off" onkeydown="desafioOnEnter(event,'freela')">
           <input class="input desafio-input-sm" id="desafio-freela-valor" placeholder="R$" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'freela')">
-          <button class="btn-primary" onclick="addDesafioEntry('freela')">Lançar</button>
+          <button class="d-btn d-btn-primary" onclick="addDesafioEntry('freela')">Lançar</button>
         </div>
         ${freelas.length ? `<div class="desafio-list">${[...freelas].reverse().map(f=>`
           <div class="desafio-row">
@@ -8999,7 +9002,7 @@ function renderDesafioProgresso(){
         ${renderDesafioBarra(vagas.length / DESAFIO_METAS.vagas)}
         <div class="desafio-form">
           <input class="input" id="desafio-vaga" placeholder="Empresa — vaga" autocomplete="off" onkeydown="desafioOnEnter(event,'vaga')">
-          <button class="btn-primary" onclick="addDesafioEntry('vaga')">Adicionar</button>
+          <button class="d-btn d-btn-primary" onclick="addDesafioEntry('vaga')">Adicionar</button>
         </div>
         ${vagas.length ? `<div class="desafio-list">${[...vagas].reverse().map(v=>`
           <div class="desafio-row">
@@ -9466,12 +9469,12 @@ function renderCartaoFoto(f){
     <label class="saude-rotulo" for="saude-foto-obs-${f.id}">Escreve o que tem no prato que eu calculo sem a IA</label>
     <div class="saude-foto-obs">
       <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 2 waffles + 1 colher de mel" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();calcularFotoPorTexto(${f.id});}">
-      <button class="btn-primary" onclick="calcularFotoPorTexto(${f.id})">Calcular</button>
+      <button class="d-btn d-btn-primary" onclick="calcularFotoPorTexto(${f.id})">Calcular</button>
     </div>` : `
     <label class="saude-rotulo" for="saude-foto-obs-${f.id}">${temItens ? 'Faltou algo? Escreve e calcula de novo' : 'Algo que a foto não mostra? (opcional)'}</label>
     <div class="saude-foto-obs">
       <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 5 colheres de arroz, frango na air fryer" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();analisarFotoRefeicao(${f.id});}">
-      <button class="${temItens ? 'btn-secondary' : 'btn-primary'}" onclick="analisarFotoRefeicao(${f.id})">${f.estado === 'nova' ? 'Calcular' : 'Calcular de novo'}</button>
+      <button class="${temItens ? 'd-btn' : 'd-btn d-btn-primary'}" onclick="analisarFotoRefeicao(${f.id})">${f.estado === 'nova' ? 'Calcular' : 'Calcular de novo'}</button>
     </div>`;
   if(f.estado === 'nova'){
     return `
@@ -9508,9 +9511,9 @@ function renderCartaoFoto(f){
         </div>` : ''}
       ${obs}
       <div class="desafio-preview-acoes">
-        <button class="btn-secondary" onclick="descartarFotoRefeicao(${f.id})">Descartar</button>
-        ${semIa ? `<button class="btn-secondary" onclick="analisarFotoRefeicao(${f.id})">Tentar a foto de novo</button>` : ''}
-        ${temItens ? `<button class="btn-primary" onclick="adicionarFotoAoDia(${f.id})">Adicionar ao dia</button>` : ''}
+        <button class="d-btn" onclick="descartarFotoRefeicao(${f.id})">Descartar</button>
+        ${semIa ? `<button class="d-btn" onclick="analisarFotoRefeicao(${f.id})">Tentar a foto de novo</button>` : ''}
+        ${temItens ? `<button class="d-btn d-btn-primary" onclick="adicionarFotoAoDia(${f.id})">Adicionar ao dia</button>` : ''}
       </div>
     </div>`;
 }
@@ -9796,20 +9799,20 @@ function renderConectarIphone(){
   const chave = state.saude.chaveNova;
   const c = state.saude.conexoes;
   const passos = noAndroid() ? [
-    passo('Instale o app grátis', 'É o <b>HC Webhook</b>. Na Play Store ele é pago; este link baixa a versão grátis, do próprio autor. Quando terminar de baixar, toque no arquivo e em <b>Instalar</b>. O Android pergunta se pode instalar pelo navegador: permita e volte.', `<a class="btn-primary" href="${APP_ANDROID}" rel="noopener noreferrer">Baixar o app</a>`),
-    passo('Importe a configuração', 'Baixe o arquivo aqui embaixo: ele liga o app à sua conta. No app, abra <b>Configurações</b>, <b>Backup de configurações</b>, <b>Importar</b> e <b>Escolha Arquivo e Importar</b>. O arquivo é o <b>samyest-mind-saude.json</b>, em Downloads.', `<button class="btn-primary" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outra configuração' : 'Baixar configuração'}</button>`, `<p class="tut-nota">${!chave && c.iphone ? 'O arquivo que você já baixou deixa de valer. ' : ''}Ele tem a sua chave: não mande para ninguém e apague depois de importar.</p>`),
+    passo('Instale o app grátis', 'É o <b>HC Webhook</b>. Na Play Store ele é pago; este link baixa a versão grátis, do próprio autor. Quando terminar de baixar, toque no arquivo e em <b>Instalar</b>. O Android pergunta se pode instalar pelo navegador: permita e volte.', `<a class="d-btn d-btn-primary" href="${APP_ANDROID}" rel="noopener noreferrer">Baixar o app</a>`),
+    passo('Importe a configuração', 'Baixe o arquivo aqui embaixo: ele liga o app à sua conta. No app, abra <b>Configurações</b>, <b>Backup de configurações</b>, <b>Importar</b> e <b>Escolha Arquivo e Importar</b>. O arquivo é o <b>samyest-mind-saude.json</b>, em Downloads.', `<button class="d-btn d-btn-primary" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outra configuração' : 'Baixar configuração'}</button>`, `<p class="tut-nota">${!chave && c.iphone ? 'O arquivo que você já baixou deixa de valer. ' : ''}Ele tem a sua chave: não mande para ninguém e apague depois de importar.</p>`),
     passo('Libere os dados e sincronize', 'No app, toque em <b>Permitir acesso</b> e ative tudo. Em <b>Início</b>, toque em <b>Sincronizar agora</b>, escolha <b>Últimos 30 dias</b> e confirme. Daí em diante ele envia sozinho, de hora em hora.')
   ] : !noIphone() ? [
-    passo('Abra este site no celular', 'Serve iPhone ou Android. É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
+    passo('Abra este site no celular', 'Serve iPhone ou Android. É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="d-btn" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
     passo('Vá em Configurações → Integrações', 'É esta mesma tela.'),
     passo('Toque em Conectar', 'São três passos, tudo grátis.')
   ] : [
-    passo('Instale o app grátis', 'É o <b>Actually Free Health Data</b>, em inglês. Sem assinatura, conta ou anúncio.', '<a class="btn-primary" href="https://apps.apple.com/br/app/id6847408042" target="_blank" rel="noopener noreferrer">Abrir na App Store</a>'),
+    passo('Instale o app grátis', 'É o <b>Actually Free Health Data</b>, em inglês. Sem assinatura, conta ou anúncio.', '<a class="d-btn d-btn-primary" href="https://apps.apple.com/br/app/id6847408042" target="_blank" rel="noopener noreferrer">Abrir na App Store</a>'),
     passo('Libere os dados', 'No app, toque em <b>Get started</b> e deixe tudo ligado. Toque em <b>Allow Health access</b> e ative tudo no aviso da Apple.'),
     passo('Cole o endereço e a chave', 'Abra <b>Destinations</b> e toque em <b>Webhook</b>. O endereço vai em <b>URL</b>. A chave vai mais abaixo, onde está escrito <b>Bearer</b>, dentro de <b>Authorization</b>.', '', `
       ${acaoTut('url', 'var(--palette-8)', 'Webhook', [
-        ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="btn-secondary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
-        ['Bearer', `<input class="tut-copia" id="saude-cabecalho" aria-label="Chave (Bearer)" value="${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" id="iphone-chave" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '<button class="btn-secondary" id="iphone-chave" onclick="gerarChaveIphone()">Criar chave</button>']
+        ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="d-btn d-btn-sm d-btn-primary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
+        ['Bearer', `<input class="tut-copia" id="saude-cabecalho" aria-label="Chave (Bearer)" value="${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="d-btn d-btn-sm d-btn-primary" id="iphone-chave" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '<button class="d-btn d-btn-sm d-btn-primary" id="iphone-chave" onclick="gerarChaveIphone()">Criar chave</button>']
       ])}
       <p>${chave ? 'Copie a chave antes de fechar esta tela. ' : ''}Toque em <b>Send test</b>: ficou verde, toque em <b>Save</b>. Daí em diante ele envia sozinho.</p>`)
   ];
@@ -9857,10 +9860,10 @@ const PASSOS_IPHONE = [
     return `
     <p class="tut-texto">Na ação, cole o endereço e toque em <strong>Mostrar Mais</strong> para ver o resto.</p>
     ${acaoTut('url', 'var(--palette-8)', 'Obter Conteúdo de URL', [
-      ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="btn-secondary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
+      ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="d-btn d-btn-sm d-btn-primary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
       ['Método', v('POST')],
       ['Cabeçalhos', v('Authorization')],
-      ['Valor', `<input class="tut-copia" id="saude-cabecalho" aria-label="Valor do cabeçalho Authorization" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '']
+      ['Valor', `<input class="tut-copia" id="saude-cabecalho" aria-label="Valor do cabeçalho Authorization" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="d-btn d-btn-sm d-btn-primary" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '']
     ])}
     <p class="tut-texto">${chave ? 'Copie a chave antes de fechar as Configurações: depois ela não aparece mais.' : 'A chave só pode ser copiada logo depois de criada. Se você não copiou, <button class="saude-link" onclick="gerarChaveIphone()">gere outra</button>.'}</p>`;
   }},
@@ -9910,8 +9913,8 @@ function tutorialIphone(){
         ${p.corpo()}
       </div>
       <div class="tut-pe">
-        ${t.passo ? `<button class="btn-secondary" onclick="irPassoIphone(${t.passo - 1})">Voltar</button>` : '<span></span>'}
-        ${ultimo ? '<button class="btn-primary" onclick="fecharTutorialIphone()">Concluir</button>' : `<button class="btn-primary" onclick="irPassoIphone(${t.passo + 1})">Próximo</button>`}
+        ${t.passo ? `<button class="d-btn" onclick="irPassoIphone(${t.passo - 1})">Voltar</button>` : '<span></span>'}
+        ${ultimo ? '<button class="d-btn d-btn-primary" onclick="fecharTutorialIphone()">Concluir</button>' : `<button class="d-btn d-btn-primary" onclick="irPassoIphone(${t.passo + 1})">Próximo</button>`}
       </div>
     </div>
     <p class="tut-outro">Muito passo? <button class="saude-link" onclick="abrirTutorialIphone({modo: 'app', passo: 0, de: null})">Conectar com o app grátis</button> é mais rápido.</p>`;
@@ -9987,7 +9990,7 @@ function desenharConvidadosSaude(){
       ${lista === null ? '<div class="desafio-aviso">Isto precisa do <strong>supabase/saude_convidados.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>' : `
       <div class="desafio-form">
         <input class="input" type="email" id="saude-convidado" placeholder="Email da conta dela" aria-label="Email de quem vai usar a Saúde" autocomplete="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();liberarSaude();}">
-        <button class="btn-secondary" onclick="liberarSaude()">Liberar</button>
+        <button class="d-btn" onclick="liberarSaude()">Liberar</button>
       </div>
       ${lista && lista.length ? `<div class="desafio-list saude-convidados">${lista.map(e=>`
         <div class="desafio-row"><span class="desafio-row-label">${esc(e)}</span><button class="desafio-del" data-email="${esc(e)}" onclick="removerDaSaude(this.dataset.email)" title="Remover" aria-label="Remover ${esc(e)}">×</button></div>`).join('')}</div>` : ''}`}
@@ -10033,7 +10036,7 @@ function renderSaudeConsentimento(){
           <li><strong>Mudou de ideia:</strong> dá para apagar tudo em Configurações, na seção Integrações.</li>
         </ul>
         <div class="saude-aceite-acoes">
-          <button class="btn-primary" id="saude-aceitar" onclick="aceitarSaude()">Aceito guardar meus dados de saúde</button>
+          <button class="d-btn d-btn-primary" id="saude-aceitar" onclick="aceitarSaude()">Aceito guardar meus dados de saúde</button>
           <a href="privacidade.html" target="_blank" rel="noopener">Ler a política de privacidade</a>
         </div>
       </div>
@@ -10593,7 +10596,7 @@ function renderSaudeMedida(kind){
       ${saudeGrafico(lista, cintura ? 'Cintura' : 'Peso', un)}
       <div class="desafio-form saude-form-medida">
         <input class="input" id="${id}" placeholder="${cintura ? 'Cintura no umbigo (cm)' : 'Peso de hoje (kg)'}" aria-label="${cintura ? 'Cintura em cm' : 'Peso em kg'}" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'${kind}')">
-        <button class="btn-primary" onclick="addDesafioEntry('${kind}')">Registrar</button>
+        <button class="d-btn d-btn-primary" onclick="addDesafioEntry('${kind}')">Registrar</button>
       </div>
       ${lista.length ? `<div class="desafio-list">${[...lista].reverse().slice(0, 4).map(e=>`
         <div class="desafio-row">
@@ -10641,7 +10644,7 @@ function desenharIntegracoes(){
     <div class="set-integracao">
       <div class="set-integracao-topo"><h4 class="set-sub-titulo">Meus dados de saúde</h4></div>
       <p class="set-painel-desc">${temSaude() ? 'Apaga o que veio do celular e do Hevy e o que você registrou na Saúde.' : 'Você não tem mais acesso à Saúde, mas seus dados continuam guardados.'}</p>
-      <div class="set-integracao-acoes"><button class="btn-secondary" onclick="apagarMinhaSaude()">Apagar meus dados de saúde</button></div>
+      <div class="set-integracao-acoes"><button class="d-btn" onclick="apagarMinhaSaude()">Apagar meus dados de saúde</button></div>
     </div>`;
   if(!temSaude()){ wrap.innerHTML = state.saude.temDados ? apagar : ''; return; }
   if(faltaAceitarSaude()){
@@ -10649,7 +10652,7 @@ function desenharIntegracoes(){
       <div class="set-integracao">
         <div class="set-integracao-topo"><h4 class="set-sub-titulo">Saúde do celular</h4></div>
         <p class="set-painel-desc">Antes de conectar, abra a Saúde e veja o que fica guardado.</p>
-        <div class="set-integracao-acoes"><button class="btn-secondary" onclick="closeSettings();goSaude()">Abrir a Saúde</button></div>
+        <div class="set-integracao-acoes"><button class="d-btn" onclick="closeSettings();goSaude()">Abrir a Saúde</button></div>
       </div>`;
     return;
   }
@@ -10670,12 +10673,12 @@ function desenharIntegracoes(){
   wrap.innerHTML = bloco('Saúde do celular', c && c.iphone && c.iphone_recebido_em, ()=>`
       <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o celular mandar os primeiros dados.' : 'Traz passos, calorias, sono, batimentos, peso e treinos do iPhone ou do Android, com ou sem relógio.'}</p>
       ${!tutorial ? '' : tutorial.modo === 'app' ? renderConectarIphone() : tutorialIphone()}
-      <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">Fechar</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone ? 'Continuar' : 'Conectar'}</button>`}${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
+      <div class="set-integracao-acoes">${tutorial ? '<button class="d-btn" id="iphone-conectar" onclick="fecharTutorialIphone()">Fechar</button>' : `<button class="d-btn" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone ? 'Continuar' : 'Conectar'}</button>`}${c.iphone ? '<button class="d-btn" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
   + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
       <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
-      <div class="set-integracao-acoes"><button class="btn-secondary" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="btn-secondary" onclick="desligarHevy()">Desconectar</button></div>` : `
+      <div class="set-integracao-acoes"><button class="d-btn" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="d-btn" onclick="desligarHevy()">Desconectar</button></div>` : `
       <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo celular, sem as séries.</p>
-      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-secondary" onclick="ligarHevy()">Conectar</button></div>`)
+      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="d-btn" onclick="ligarHevy()">Conectar</button></div>`)
   + (isDesafioOwner() ? '' : apagar);
   // A situação chega depois de abrir: não pode apagar a chave que está sendo colada.
   const campoHevy = document.getElementById('saude-hevy-chave');
@@ -10699,7 +10702,7 @@ function renderSaudeMetas(){
           ${campo('saude-meta-passos', 'Passos', m ? m.passos : saudePadrao().passos)}
           ${campo('saude-meta-altura', 'Altura (cm)', m && m.altura_cm ? m.altura_cm : '')}
         </div>
-        <div class="desafio-preview-acoes"><button class="btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
+        <div class="desafio-preview-acoes"><button class="d-btn d-btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
       </div>
       <p class="saude-texto saude-larga">O celular e o Hevy se conectam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
     </div>`;
@@ -11879,7 +11882,7 @@ function renderMetaChegou(g, p){
   return `
     <div class="meta-chegou">
       <span>Você chegou ao alvo.</span>
-      <button class="btn-primary" onclick="concluirMeta('${g.id}')">Concluir meta</button>
+      <button class="d-btn d-btn-primary" onclick="concluirMeta('${g.id}')">Concluir meta</button>
     </div>`;
 }
 
@@ -11919,7 +11922,7 @@ function renderMetaNumero(g, p){
         <button type="button" class="${absoluto ? 'ativo' : ''}" aria-pressed="${absoluto}" onclick="modoRegistroMeta('${g.id}', true)">Valor de hoje</button>
       </div>
       <input type="text" inputmode="decimal" class="input" id="meta-valor" autocomplete="off" placeholder="${absoluto ? `Ex: ${NUM_META.format(atual)}` : 'Ex: 1'}" aria-label="${absoluto ? 'Valor de hoje' : 'Quanto somar'}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();registrarValorMeta('${g.id}')}">
-      <button class="btn-primary" onclick="registrarValorMeta('${g.id}')">Registrar</button>
+      <button class="d-btn d-btn-primary" onclick="registrarValorMeta('${g.id}')">Registrar</button>
     </div>`}
     <h2 class="meta-sub">Registros</h2>
     ${regs.length ? `<ul class="meta-historico">${regs.map(r=>`
@@ -12124,7 +12127,7 @@ function renderMetaEtapas(g, p){
     ${aberta ? `
     <div class="meta-add-linha">
       <input type="text" class="input" id="meta-nova-etapa" maxlength="160" autocomplete="off" placeholder="Nova etapa" aria-label="Nova etapa" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();adicionarEtapa('${g.id}')}">
-      <button class="btn-secondary" onclick="adicionarEtapa('${g.id}')">Adicionar</button>
+      <button class="d-btn" onclick="adicionarEtapa('${g.id}')">Adicionar</button>
     </div>` : ''}`;
 }
 
@@ -12134,14 +12137,14 @@ function renderMetaUnica(g){
     <div class="meta-unica">
       <p class="meta-unica-prazo">${concluida ? 'Feita.' : esc(g.due ? textoPrazo(diasAte(g.due)) : 'Sem prazo')}</p>
       ${g.due && !concluida ? `<p class="meta-dica">Prazo: ${dataLonga(g.due)}.</p>` : ''}
-      ${concluida ? '' : `<button class="btn-primary" onclick="concluirMeta('${g.id}')">Marcar como concluída</button>`}
+      ${concluida ? '' : `<button class="d-btn d-btn-primary" onclick="concluirMeta('${g.id}')">Marcar como concluída</button>`}
     </div>`;
 }
 
 function renderMetaPage(){
   const g = metaPorId(state.metas.atual);
   if(!g){
-    return `<div class="empty"><strong>Essa meta não existe mais.</strong><button class="btn-secondary" style="margin-top:12px;" onclick="voltarDaMeta()">Voltar</button></div>`;
+    return `<div class="empty"><strong>Essa meta não existe mais.</strong><button class="d-btn" style="margin-top:12px;" onclick="voltarDaMeta()">Voltar</button></div>`;
   }
   const p = metaProgresso(g);
   const concluida = g.status === 'concluida';
@@ -12159,10 +12162,10 @@ function renderMetaPage(){
         <p class="meta-frase">${META_TIPOS[g.kind].nome} · ${esc(fraseMeta(g))}${g.area ? ` · ${nomeDaArea(g.area)}` : ''}</p>
       </div>
       <div class="meta-head-acoes">
-        <button class="btn-secondary" onclick="editarMeta('${g.id}')">Editar</button>
+        <button class="d-btn" onclick="editarMeta('${g.id}')">Editar</button>
         ${concluida
-          ? `<button class="btn-secondary" onclick="reabrirMeta('${g.id}')">Reabrir</button>`
-          : (g.kind === 'unica' ? '' : `<button class="btn-secondary" onclick="concluirMeta('${g.id}')">Concluir</button>`)}
+          ? `<button class="d-btn" onclick="reabrirMeta('${g.id}')">Reabrir</button>`
+          : (g.kind === 'unica' ? '' : `<button class="d-btn" onclick="concluirMeta('${g.id}')">Concluir</button>`)}
         <button class="btn-icone-perigo" onclick="excluirMeta('${g.id}')" title="Excluir meta" aria-label="Excluir meta">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
         </button>
@@ -12191,7 +12194,7 @@ function renderMetasMobile(){
     <section class="glass panel metas-mobile" aria-labelledby="metas-mobile-titulo">
       <div class="secao-head">
         <h2 class="panel-title" id="metas-mobile-titulo">Metas</h2>
-        <button class="btn-secondary btn-com-icone" onclick="abrirNovaMeta()">${ICONE_MAIS}Nova meta</button>
+        <button class="d-btn btn-com-icone" onclick="abrirNovaMeta()">${ICONE_MAIS}Nova meta</button>
       </div>
       ${isDesafioOwner() ? linha('goDesafio()', trofeu, 'Desafio', desafio.dia ? `dia ${desafio.dia} de ${desafio.total}` : 'começa amanhã') : ''}
       ${ativas.map(g=>linha(`abrirMeta('${g.id}')`, `<span class="sidebar-meta-dot" style="--area:${corDaArea(g.area)}" aria-hidden="true"></span>`, esc(g.title), esc(metaProgresso(g).longo))).join('')}
@@ -12416,7 +12419,7 @@ function abrirFraseDoDia(){
       </figcaption>
     </figure>
     <div class="frase-dia-acoes">
-      <button class="btn-primary frase-dia-ok" onclick="fecharFraseDoDia()">Começar o dia</button>
+      <button class="d-btn d-btn-primary d-btn-lg frase-dia-ok" onclick="fecharFraseDoDia()">Começar o dia</button>
       <span class="frase-dia-dica">ou tecle Enter</span>
     </div>`;
   el.hidden = false;
@@ -12656,7 +12659,7 @@ function renderNotasProjeto(p, canEdit, n){
     </button>`).join('');
   const lista = `
     <div class="pn-lista">
-      ${canEdit ? `<button class="btn-primary btn-com-icone pn-nova" onclick="novaNotaProjeto()">${ICONE_MAIS}Nova nota</button>` : ''}
+      ${canEdit ? `<button class="d-btn d-btn-primary btn-com-icone pn-nova" onclick="novaNotaProjeto()">${ICONE_MAIS}Nova nota</button>` : ''}
       ${n.lista.length ? `<div class="pn-itens">${itens}</div>` : `<p class="pn-lista-vazia">${canEdit ? 'Nenhuma nota ainda. Crie uma para a próxima reunião, um combinado ou uma ideia.' : 'Ninguém escreveu notas neste projeto ainda.'}</p>`}
     </div>`;
   const ferramenta = (cmd, label, conteudo, valor)=>`<button class="proj-nota-btn" data-cmd="${cmd}" onmousedown="event.preventDefault()" onclick="execEditorCmd('${cmd}'${valor ? `,'${valor}'` : ''})" title="${label}" aria-label="${label}" aria-pressed="false">${conteudo}</button>`;
@@ -12747,7 +12750,7 @@ function renderProjectInicio(p, canEdit, itens, tarefas, cols, mexe){
   const agenda = (atrasadas.length || dias.length) ? `
     ${atrasadas.length ? `<div class="pi-dia atrasado"><h3 class="pi-dia-titulo">Atrasadas<span>${atrasadas.length}</span></h3>${atrasadas.slice(0, 5).map(linha).join('')}</div>` : ''}
     ${dias.map(g=>`<div class="pi-dia ${g.iso === hoje ? 'hoje' : ''}"><h3 class="pi-dia-titulo">${rotuloDia(g.iso)}<span>${g.itens.length}</span></h3>${g.itens.map(linha).join('')}</div>`).join('')}`
-    : `<div class="pi-vazio"><p>Nada marcado para os próximos 7 dias.</p>${mexe ? `<div class="pi-vazio-acoes">${state.temTipoEvento !== false ? `<button class="btn-secondary" onclick="novoNoProjeto('evento')">Novo evento</button>` : ''}<button class="btn-secondary" onclick="novoNoProjeto('tarefa')">Nova tarefa</button></div>` : ''}</div>`;
+    : `<div class="pi-vazio"><p>Nada marcado para os próximos 7 dias.</p>${mexe ? `<div class="pi-vazio-acoes">${state.temTipoEvento !== false ? `<button class="d-btn" onclick="novoNoProjeto('evento')">Novo evento</button>` : ''}<button class="d-btn" onclick="novoNoProjeto('tarefa')">Nova tarefa</button></div>` : ''}</div>`;
 
   // Notas: as três mexidas por último.
   const n = state.notasProjeto[p.id];
@@ -12790,7 +12793,7 @@ function renderProjectInicio(p, canEdit, itens, tarefas, cols, mexe){
       </section>
       <section class="glass proj-surface pi-painel" aria-labelledby="pi-notas-t">
         <div class="pi-head"><h2 class="panel-title" id="pi-notas-t">Notas recentes</h2><button class="dash-link" onclick="setProjectTasksView('notes')">Ver todas</button></div>
-        ${canEdit && n && !n.semTabela && !n.erro ? `<button class="btn-secondary btn-com-icone pi-nova-nota" onclick="novoNoProjeto('nota')">${ICONE_MAIS}Nova nota</button>` : ''}
+        ${canEdit && n && !n.semTabela && !n.erro ? `<button class="d-btn btn-com-icone pi-nova-nota" onclick="novoNoProjeto('nota')">${ICONE_MAIS}Nova nota</button>` : ''}
         ${notas}
       </section>
       <section class="glass proj-surface pi-painel" aria-labelledby="pi-quadro-t">
@@ -12817,7 +12820,7 @@ function renderMenuNovo(comNota){
   const item = (k, nome, desc)=>`<button role="menuitem" class="novo-menu-item" onclick="novoNoProjeto('${k}')"><span class="novo-menu-nome">${nome}</span><span class="novo-menu-desc">${desc}</span></button>`;
   return `
     <div class="novo-menu">
-      <button class="btn-primary novo-menu-btn" aria-haspopup="menu" aria-expanded="false" onclick="alternarMenuNovo(this)">+ Novo</button>
+      <button class="d-btn d-btn-primary novo-menu-btn" aria-haspopup="menu" aria-expanded="false" onclick="alternarMenuNovo(this)">+ Novo</button>
       <div class="novo-menu-lista" role="menu" hidden>
         ${item('tarefa', 'Tarefa', 'Vai para o quadro')}
         ${state.temTipoEvento !== false ? item('evento', 'Evento', 'Reunião, call, entrega com hora') : ''}
@@ -13653,7 +13656,7 @@ function renderListaChat(p, c, canal){
     return `<div class="chat-vazio"><strong>Nenhuma mensagem em #${esc(canal.nome)} ainda.</strong>${canal.privado ? 'Só quem está na lista deste canal lê e escreve aqui.' : 'Todo mundo do projeto lê e escreve aqui, inclusive quem só visualiza. Quem é de fora não vê.'}</div>`;
   }
   const isOwner = p.myRole === 'owner';
-  let html = c.temMais && CANAL_ID.test(canal.id) ? `<div class="chat-anteriores"><button class="btn-secondary" onclick="carregarAnterioresChat('${canal.id}')">Mostrar mensagens anteriores</button></div>` : '';
+  let html = c.temMais && CANAL_ID.test(canal.id) ? `<div class="chat-anteriores"><button class="d-btn d-btn-sm" onclick="carregarAnterioresChat('${canal.id}')">Mostrar mensagens anteriores</button></div>` : '';
   let diaAnterior = '';
   let autorAnterior = null;
   let ultimaHora = 0;
@@ -14045,14 +14048,14 @@ function renderConversaCanal(p, canal){
     if(!chatCarregando.has(canal.id)) carregarChatCanal(canal);
     resto = `<div class="chat-lista" role="status"><div class="chat-vazio">Carregando as mensagens…</div></div>`;
   }else if(c.erro){
-    resto = `<div class="chat-lista"><div class="chat-vazio"><strong>Não deu para carregar as mensagens.</strong>${esc(c.erro)}<button class="btn-secondary" style="margin-top:12px;" onclick="recarregarConversa('${CANAL_ID.test(canal.id) ? canal.id : ''}')">Tentar de novo</button></div></div>`;
+    resto = `<div class="chat-lista"><div class="chat-vazio"><strong>Não deu para carregar as mensagens.</strong>${esc(c.erro)}<button class="d-btn" style="margin-top:12px;" onclick="recarregarConversa('${CANAL_ID.test(canal.id) ? canal.id : ''}')">Tentar de novo</button></div></div>`;
   }else{
     resto = `
       <div class="chat-lista" id="chat-lista" role="log" aria-live="polite" aria-label="${esc(`Mensagens de ${rotulo}`)}" onscroll="rolagemChat(this)">${renderListaChat(p, c, canal)}</div>
       <form class="chat-escrever" onsubmit="event.preventDefault();enviarMensagemChat()">
         ${canal.virtual ? '' : botaoFotoChat('chat-input')}
         <textarea id="chat-input" class="input chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(direta ? `Mensagem para ${nomeTopo}…` : `Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para ${rotulo}`)}" oninput="rascunhoChat(this)" onkeydown="teclaChat(event)" onpaste="colarImagemChat(event,'chat-input')">${esc(c.rascunho)}</textarea>
-        <button type="submit" class="btn-primary chat-enviar" id="chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${c.rascunho.trim() ? '' : 'disabled'}>
+        <button type="submit" class="d-btn d-btn-primary chat-enviar" id="chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${c.rascunho.trim() ? '' : 'disabled'}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
       </form>`;
@@ -14070,7 +14073,7 @@ function renderProjectChat(p){
     return `<div class="glass proj-surface proj-vazio"><strong>O chat ainda não foi ativado.</strong>Falta rodar o supabase/chat_projeto.sql no Supabase.</div>`;
   }
   if(!canaisCarregados){
-    if(canaisErro) return `<div class="glass proj-surface proj-vazio"><strong>Não deu para carregar os canais.</strong>${esc(canaisErro)}<button class="btn-secondary" style="margin-top:12px;" onclick="tentarCanaisDeNovo()">Tentar de novo</button></div>`;
+    if(canaisErro) return `<div class="glass proj-surface proj-vazio"><strong>Não deu para carregar os canais.</strong>${esc(canaisErro)}<button class="d-btn" style="margin-top:12px;" onclick="tentarCanaisDeNovo()">Tentar de novo</button></div>`;
     if(!canaisCarregando) carregarCanais().then(()=>{ if(state.view === 'project' && state.projectTasksView === 'chat'){ skipEntranceOnce = true; safeRerender(); } });
     return `<div class="glass proj-surface proj-vazio" role="status">Carregando os canais…</div>`;
   }
@@ -17534,7 +17537,7 @@ function montarPainelChat(){
       <form class="chat-escrever" onsubmit="event.preventDefault();enviarChatDaChamada()">
         ${canal.virtual ? '' : botaoFotoChat('ch-chat-input')}
         <textarea id="ch-chat-input" class="input chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(`Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para #${canal.nome}`)}" oninput="rascunhoChatDaChamada(this)" onkeydown="teclaChatDaChamada(event)" onpaste="colarImagemChat(event,'ch-chat-input')">${esc(conv.rascunho)}</textarea>
-        <button type="submit" class="btn-primary chat-enviar" id="ch-chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${conv.rascunho.trim() ? '' : 'disabled'}>
+        <button type="submit" class="d-btn d-btn-primary chat-enviar" id="ch-chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${conv.rascunho.trim() ? '' : 'disabled'}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
       </form>`;
@@ -18776,16 +18779,16 @@ function faixaChamadaHtml(p){
   if(euDentro){
     pessoas = [{uid: session.user.id}, ...[...chamada.participantes.values()]];
     titulo = varias ? `Você está em ${nomeDaSala(p.id, chamada.sala)}` : 'Você está na chamada';
-    acao = `<button class="btn-secondary" onclick="chamadaExpandir()">Abrir a chamada</button>`;
+    acao = `<button class="d-btn" onclick="chamadaExpandir()">Abrir a chamada</button>`;
   }else if(ocupadas.length > 1){
     pessoas = na;
     titulo = `Chamadas em ${listaDeNomes(ocupadas.map(s=>nomeDaSala(p.id, s)))}`;
-    acao = state.projectTasksView === 'chat' ? '' : `<button class="btn-primary" onclick="setProjectTasksView('chat')">Ver as salas</button>`;
+    acao = state.projectTasksView === 'chat' ? '' : `<button class="d-btn d-btn-primary" onclick="setProjectTasksView('chat')">Ver as salas</button>`;
   }else{
     const sala = ocupadas[0] || '';
     pessoas = na;
     titulo = varias && sala ? `Chamada em ${nomeDaSala(p.id, sala)}` : 'Chamada em andamento';
-    acao = `<button class="btn-primary btn-com-icone" onclick="abrirPreviaChamada('${p.id}','${sala}')">${iconeChamada('ligar', 14)}Entrar</button>`;
+    acao = `<button class="d-btn d-btn-primary btn-com-icone" onclick="abrirPreviaChamada('${p.id}','${sala}')">${iconeChamada('ligar', 14)}Entrar</button>`;
   }
   const nomes = pessoas.map(x=>x.uid === session.user.id ? 'você' : nomeNaChamada(p.id, x.uid));
   const avatares = pessoas.slice(0, 4).map(x=>`<span data-fala="${x.uid}">${avatarChip(perfilNaChamada(p.id, x.uid), nomeNaChamada(p.id, x.uid)[0])}</span>`).join('')
@@ -18846,7 +18849,7 @@ function avisarChamadaIniciada(m){
       <div class="alarm-banner-title">${esc(`${quem} iniciou uma chamada${ondeSala}`)}</div>
     </div>
     <div class="alarm-banner-actions">
-      <button class="btn-primary" onclick="abrirPreviaChamada('${p.id}','${sala}')">Entrar</button>
+      <button class="d-btn d-btn-primary" onclick="abrirPreviaChamada('${p.id}','${sala}')">Entrar</button>
       <button class="alarm-banner-dismiss" onclick="fecharAvisoChamada()" title="Agora não" aria-label="Agora não">
         <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>

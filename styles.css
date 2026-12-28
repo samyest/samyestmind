@@ -421,7 +421,7 @@
     gap:6px;
     flex-shrink:0;
   }
-  .alarm-banner-actions .btn-primary{padding:7px 12px;font-size:11.5px;white-space:nowrap;}
+  .alarm-banner-actions .d-btn-primary{white-space:nowrap;}
   .alarm-banner-stop{
     font-size:10.5px;
     color:#E24E3D;
@@ -438,7 +438,7 @@
   }
   .alarm-banner-dismiss:hover{color:#E24E3D;background:rgba(226,78,61,0.1);}
   @media (pointer:coarse){
-    .alarm-banner-actions .btn-primary, .alarm-banner-stop{min-height:40px;padding-inline:12px;font-size:12.5px;}
+    .alarm-banner-actions .d-btn-primary, .alarm-banner-stop{min-height:40px;padding-inline:12px;font-size:12.5px;}
     .alarm-banner-dismiss{display:grid;place-items:center;min-width:40px;min-height:40px;}
   }
 
@@ -735,28 +735,9 @@
     margin-bottom:10px;
   }
 
-  .btn-primary{
-    background:var(--accent);
-    color:var(--accent-text);
-    font-weight:500;
-    font-size:13px;
-    padding:10px 18px;
-    border-radius:10px;
-    display:inline-flex;
-    align-items:center;
-    gap:7px;
-    transition:background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease, opacity .18s ease;
-    box-shadow:0 2px 8px rgba(91,122,148,0.25);
-  }
-  /* Botão desabilitado não tinha aparência própria: o "Continuar" sem tipo
-     escolhido parecia clicável e não fazia nada. */
-  .btn-primary:disabled, .btn-secondary:disabled{opacity:.5;cursor:not-allowed;box-shadow:none;transform:none;}
-  .btn-primary:hover{
-    background:var(--accent-hover);
-    transform:translateY(-1px);
-    box-shadow:0 4px 14px rgba(91,122,148,0.35);
-  }
-  .btn-primary:active, .btn-cta:active, .btn-secondary:active, .btn-danger:active, .auth-btn:active, .btn-back:active{
+  /* Os botões de texto do app são d-btn (RFC 0008); o desenho deles fica na
+     seção do daisyUI, no fim do arquivo. */
+  .btn-cta:active, .auth-btn:active, .btn-back:active{
     transform:scale(0.96);
   }
   .kb-card:active{transform:scale(0.98);}
@@ -1965,7 +1946,6 @@
   }
   .chat-vazio strong{display:block;margin-bottom:4px;font-size:14px;font-weight:500;color:var(--text-strong);}
   .chat-anteriores{display:flex;justify-content:center;margin-bottom:6px;}
-  .chat-anteriores .btn-secondary{padding:6px 14px;font-size:12px;}
   .chat-dia{
     display:flex;
     align-items:center;
@@ -2133,7 +2113,7 @@
        .novo-menu, que é quem precisa crescer. */
     .proj-head-actions{grid-column:1 / -1;flex-wrap:wrap;gap:8px;}
     .proj-head-actions > *{flex:1 1 auto;}
-    .proj-head-actions .btn-primary, .proj-head-actions .btn-secondary{flex:1 1 auto;justify-content:center;text-align:center;white-space:nowrap;padding-left:14px;padding-right:14px;}
+    .proj-head-actions .d-btn{flex:1 1 auto;white-space:nowrap;padding-inline:14px;}
     .proj-head-actions .novo-menu{display:flex;}
     .proj-head-actions .novo-menu-btn{width:100%;}
     /* A barra do topo no celular já tem o botão de atualizar. */
@@ -3512,25 +3492,6 @@
     .modal-rapido-acoes{padding:20px 22px calc(20px + env(safe-area-inset-bottom));}
     .modal-rapido-acoes button{flex:1;justify-content:center;}
   }
-  .btn-danger{
-    padding:10px 16px;
-    color:color-mix(in srgb, var(--danger) 82%, var(--text-strong));
-    background:rgba(196,133,119,0.08);
-    border-radius:10px;
-    font-size:13px;
-    font-weight:500;
-    transition:background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease, opacity .15s ease;
-  }
-  .btn-danger:hover{background:rgba(196,133,119,0.18);}
-  .btn-secondary{
-    padding:10px 16px;
-    background:var(--glass-strong);
-    border-radius:10px;
-    font-size:13px;
-    font-weight:500;
-    color:var(--text);
-  }
-  .btn-secondary:hover{background:var(--glass-hover);}
 
   .time-clear-btn{
     width:32px;height:32px;
@@ -4034,13 +3995,7 @@
   }
   .bulk-bar-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;}
   .bulk-bar-actions .select{width:auto;min-width:150px;}
-  .bulk-bar-actions .btn-danger:disabled,
   .bulk-bar-actions .select:disabled{opacity:0.45;cursor:not-allowed;}
-  .btn-secondary.is-active{
-    background:var(--accent);
-    color:#fff;
-    border-color:var(--accent);
-  }
 
   .kb-card.is-selected{
     outline:2px solid var(--accent);
@@ -4082,7 +4037,6 @@
   .gcal-banner-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;}
   .gcal-banner-text strong{font-size:13.5px;color:var(--text-strong);font-weight:500;}
   .gcal-banner-text span{font-size:12px;color:var(--text-muted);line-height:1.45;}
-  .gcal-banner .btn-primary{flex-shrink:0;}
   .gcal-banner.warn{border-color:rgba(201,168,104,0.45);}
   .gcal-banner.warn .gcal-banner-icon{color:var(--waiting);}
   #cal-sync-btn.is-syncing svg{animation:spin360 .7s linear infinite;}
@@ -4458,7 +4412,7 @@
     border-radius:10px;
   }
   .invite-code-text{flex:1;min-width:0;}
-  .invite-code-row select, .invite-code-row .btn-secondary{height:38px;}
+  .invite-code-row select, .invite-code-row .d-btn{height:38px;}
   .invite-code-title{font-size:13px;font-weight:500;color:var(--text);}
   .invite-code-hint{font-size:11.5px;color:var(--text-soft);margin-top:2px;}
   .invite-code-row select{
@@ -4736,7 +4690,7 @@
     .bulk-bar-actions .select{flex:1;min-width:0;}
     .gcal-banner{flex-wrap:wrap;gap:10px;padding:14px;}
     .gcal-banner-text{flex-basis:100%;order:2;}
-    .gcal-banner .btn-primary{width:100%;order:3;justify-content:center;}
+    .gcal-banner .d-btn-primary{width:100%;order:3;}
     .status-item.overdue:nth-child(odd){grid-column:1 / -1;}
     .table-filters{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));padding:14px;}
     .table-filters .search{grid-column:1 / -1;}
@@ -4905,7 +4859,6 @@
 
   .desafio-form{display:flex;gap:8px;margin-bottom:12px;}
   .desafio-form .input{min-width:0;}
-  .desafio-form .btn-primary{flex-shrink:0;}
   .desafio-input-sm{max-width:110px;}
 
   .desafio-list{display:flex;flex-direction:column;}
@@ -5067,7 +5020,6 @@
   .desafio-desconhecido strong{color:var(--text);font-weight:500;}
   .desafio-cadastro{display:flex;gap:8px;margin-top:10px;}
   .desafio-cadastro .input{min-width:0;}
-  .desafio-cadastro .btn-primary{flex-shrink:0;}
 
   .desafio-metas{display:flex;flex-direction:column;}
   .desafio-meta-item{
@@ -5461,7 +5413,7 @@
   }
   /* No toque, alvo de pelo menos 44px sem mudar o desenho. */
   @media (pointer:coarse){
-    .saude-tela .desafio-aba, .saude-tela .btn-primary, .saude-tela .btn-secondary, .saude-tela .desafio-add, .saude-tela .input, .saude-numeros summary{min-height:44px;}
+    .saude-tela .desafio-aba, .saude-tela .d-btn,.saude-tela .desafio-add, .saude-tela .input, .saude-numeros summary{min-height:44px;}
     .saude-numeros summary{padding:12px 0;}
     .saude-tela .desafio-refeicao{min-height:40px;padding-inline:14px;}
     .saude-tela .desafio-del{width:44px;height:44px;margin:-9px -9px -9px 0;}
@@ -6219,7 +6171,6 @@
   .set-painel > .set-sub-head:first-child + .set-painel-desc{margin-top:6px;}
   .set-sub-titulo{margin:0;font-family:'Space Grotesk';font-weight:500;font-size:15px;color:var(--text-strong);}
   .set-sub-head .set-painel-titulo{margin:0;}
-  .set-btn-pequeno{padding:7px 12px;font-size:12.5px;}
   .set-btn-largo{width:100%;margin-top:4px;}
   .set-lista{border-top:1px solid var(--line);}
   .set-lista .settings-col-item{padding:11px 4px;}
@@ -6265,8 +6216,6 @@
   .tut-icone svg{width:15px;height:15px;}
   .tut-linha{display:grid;grid-template-columns:104px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:42px;padding:6px 8px 6px 14px;border-top:1px solid color-mix(in srgb, var(--text) 10%, transparent);font-size:13px;color:var(--text-strong);}
   .tut-linha > :first-child{color:var(--tk-apoio);}
-  .tut-linha .btn-secondary{padding:7px 12px;background:var(--accent);color:var(--accent-text);}
-  .tut-linha .btn-secondary:hover{background:var(--accent-hover);}
   .tut-valor{justify-self:start;max-width:100%;padding:3px 9px;border-radius:7px;font-weight:500;overflow-wrap:anywhere;color:var(--text-strong);background:color-mix(in srgb, var(--accent) 20%, transparent);}
   .tut-copia{width:100%;min-width:0;padding:4px 0;border:0;background:none;font:inherit;color:var(--text-strong);text-overflow:ellipsis;}
 
@@ -6660,11 +6609,6 @@
   #settings-routines-list .settings-col-name div{color:var(--tk-apoio) !important;}
   .set-modal .settings-col-edit{color:var(--tk-apoio);}
   .set-modal .settings-col-handle{color:var(--tk-apoio);}
-  .set-modal .btn-danger{
-    color:color-mix(in srgb, var(--danger) 45%, var(--text-strong));
-    background:color-mix(in srgb, var(--danger) 12%, transparent);
-  }
-  .set-modal .btn-danger:hover{background:color-mix(in srgb, var(--danger) 20%, transparent);}
   .set-modal .set-linha,
   .set-modal .set-integracao,
   .set-modal .set-lista,
@@ -6813,7 +6757,6 @@
     animation:fdAparece .8s var(--fd-curva) both;
     animation-delay:1.2s;
   }
-  .frase-dia-ok{display:inline-flex;align-items:center;justify-content:center;padding:12px 22px;font-size:14px;}
   .frase-dia-dica{font-size:13px;color:color-mix(in srgb, var(--text) 74%, var(--text-muted));}
 
   @media (prefers-reduced-motion: reduce){
@@ -6873,7 +6816,7 @@
     border-right:1px solid var(--line);
     min-width:0;
   }
-  .pn-nova{justify-content:center;width:100%;padding:10px 14px;}
+  .pn-nova{width:100%;}
   .pn-itens{display:flex;flex-direction:column;gap:2px;overflow-y:auto;max-height:68vh;}
   .pn-item{
     display:flex;
@@ -7081,7 +7024,6 @@
   body.theme-vidro .status-row,
   body.theme-vidro .header-cta{border-radius:22px;}
 
-  body.theme-vidro .btn-primary{border-radius:999px;}
 
   body.theme-vidro .kb-card{
     border-radius:16px;
@@ -7132,7 +7074,7 @@
   .cp-nome-linha{display:flex;gap:8px;}
   .cp-nome-linha .input{flex:1;min-width:0;}
   .cp-nome-linha .input[readonly]{background:transparent;border-color:var(--line);color:var(--text-strong);}
-  .cp-nome-linha .btn-primary{flex-shrink:0;padding:0 18px;}
+  .cp-nome-linha .d-btn-primary{padding-inline:18px;}
 
   /* Abas: uma lista curta que se arrasta pela alça (ou pela linha). */
   .cp-abas{list-style:none;display:flex;flex-direction:column;gap:6px;max-width:440px;}
@@ -7680,7 +7622,7 @@
   .com-rotina .tk-prop:has(#m-color-swatches),
   .com-rotina .tk-notas{display:none;}
 
-  .empty-acao{display:block;width:fit-content;margin:14px auto 0;}
+  .empty-acao{display:flex;width:fit-content;margin:14px auto 0;}
 
   /* O título é o botão que abre a tarefa, e o ::after dele cobre a linha. O
      círculo fica por cima, com a própria área de toque. */
@@ -7757,7 +7699,9 @@
      --radius no body. */
   body{
     --color-base-100:var(--glass-strong);
-    --color-base-200:var(--glass);
+    /* O base-200 é o fundo do botão neutro (o antigo .btn-secondary): vidro
+       encorpado. Com o --glass, o botão sumia sobre o modal claro. */
+    --color-base-200:var(--glass-strong);
     --color-base-300:var(--line-strong);
     --color-base-content:var(--text);
     --color-primary:var(--accent);
@@ -7793,7 +7737,7 @@
     --depth:0;
     --noise:0;
   }
-  /* No Vidro os botões são pílulas, como o .btn-primary. */
+  /* No Vidro os botões são pílulas, como era o botão primário antigo. */
   body.theme-vidro .d-btn:not(.d-btn-square, .d-btn-circle){--radius-field:999px;}
 
   /* Peso do texto do app (Inter 500), não o 600 do daisyUI. */
@@ -7809,7 +7753,7 @@
     --d-btn-border:transparent;
   }
   /* O retorno de toque do HeroUI: o botão afunda um pouco ao apertar, como
-     os botões do app (.btn-primary:active). */
+     botões antigos do app faziam. */
   .d-btn:active:not(:disabled){transform:scale(.96);}
   /* Interruptores (d-toggle), em todo o app. Desligado: trilho numa tinta do
      texto, bolinha no tom de apoio (o 50% de base-content do daisyUI sumia no
