@@ -8593,7 +8593,7 @@ function renderDesafioComida(){
   return `
     <div class="glass panel">
       <div class="panel-head">
-        <div class="panel-title">Comida</div>
+        <h2 class="panel-title">Comida</h2>
         <div class="panel-hint">estimativa</div>
       </div>
       <div class="desafio-macros">
@@ -8608,7 +8608,7 @@ function renderDesafioComida(){
       </div>
       ${renderFotoRefeicao()}
       <div class="desafio-form">
-        <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 copo de leite + 1 banana" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
+        <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 banana" aria-label="O que você comeu" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
         <button class="btn-primary" onclick="desafioCalcularComida()">Calcular</button>
       </div>
       <div class="desafio-refeicoes" role="group" aria-label="Refeições do plano">
@@ -8894,10 +8894,21 @@ function goSaude(){
   window.scrollTo(0,0);
 }
 
+// O render() refaz as abas: sem devolver o foco, quem usa teclado volta ao topo.
 function setSaudeAba(aba){
   state.saude.aba = aba;
   render();
   window.scrollTo(0,0);
+  const el = document.getElementById(`saude-aba-${aba}`);
+  if(el) el.focus({preventScroll: true});
+}
+
+function saudeAbasTeclado(ev){
+  const i = SAUDE_ABAS.findIndex(a=>`saude-aba-${a.key}` === ev.target.id);
+  const para = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: SAUDE_ABAS.length - 1}[ev.key];
+  if(i < 0 || para === undefined) return;
+  ev.preventDefault();
+  setSaudeAba(SAUDE_ABAS[(para + SAUDE_ABAS.length) % SAUDE_ABAS.length].key);
 }
 
 async function apiSaude(rota, corpo){
@@ -8956,14 +8967,16 @@ async function atualizarDiasSaude(){
   const {data, error} = await sb.from('saude_dias').select('*').gte('day', desafioAddDays(todayIso(), -1));
   if(error){ console.error(error); return; }
   (data || []).forEach(d=>{ state.saude.dias[d.day] = d; });
-  const cartao = document.getElementById('saude-relogio');
-  if(!cartao) return;
-  const novo = document.createElement('div');
-  novo.innerHTML = renderSaudeRelogio();
-  const el = novo.firstElementChild;
-  if(el.dataset.versao === cartao.dataset.versao) return;
-  cartao.replaceWith(el);
-  if(!semMovimento()) el.animate([{opacity: .4}, {opacity: 1}], {duration: 260, easing: MOV_CURVA});
+  [['saude-relogio', renderSaudeRelogio], ['saude-dicas', renderSaudeDicasHoje]].forEach(([id, desenhar])=>{
+    const cartao = document.getElementById(id);
+    if(!cartao) return;
+    const novo = document.createElement('div');
+    novo.innerHTML = desenhar();
+    const el = novo.firstElementChild;
+    if(el.dataset.versao === cartao.dataset.versao) return;
+    cartao.replaceWith(el);
+    if(!semMovimento()) el.animate([{opacity: .4}, {opacity: 1}], {duration: 260, easing: MOV_CURVA});
+  });
 }
 
 document.addEventListener('visibilitychange', ()=>{
@@ -9857,7 +9870,7 @@ function analisesSaude(){
   const exercicio = saudeValores('exercicio_min', 0, 6);
   if(exercicio.length >= 4){
     const total = exercicio.reduce((s, v)=>s + v, 0);
-    if(total < 150) add('ajustar', `${desafioNum(total)} minutos de exercício em 7 dias`, 'A recomendação é de pelo menos 150 minutos por semana de atividade moderada.', `Faltam ${desafioNum(150 - total)} minutos: ${150 - total > 30 ? `${Math.ceil((150 - total) / 30)} caminhadas rápidas de meia hora resolvem` : 'uma caminhada rápida resolve'}.`, 'exercicio');
+    if(total < 150) add('ajustar', `${desafioNum(total)} minutos de exercício em 7 dias`, 'A recomendação é de pelo menos 150 minutos por semana de atividade moderada.', 150 - total > 45 ? `Faltam ${desafioNum(150 - total)} minutos: dá pra dividir em ${Math.ceil((150 - total) / 30)} caminhadas rápidas de até meia hora.` : `Uma caminhada rápida de ${desafioNum(150 - total)} minutos fecha a semana.`, 'exercicio');
     else add('bom', `${desafioNum(total)} minutos de exercício em 7 dias`, 'Passou dos 150 minutos por semana recomendados.', '', 'exercicio');
   }
 
@@ -9924,15 +9937,17 @@ function renderSaudeDicas(lista){
     </li>`).join('')}</ul>`;
 }
 
-// Na aba Hoje entram no máximo três: o que dá para ajustar vem antes.
+// Na aba Hoje entram no máximo três, só com o que fazer: a explicação e a fonte
+// ficam na Análise. O que dá para ajustar vem antes.
 function renderSaudeDicasHoje(){
   const todas = analisesSaude();
-  if(!todas.length) return '';
   const lista = ['ajustar', 'padrao', 'bom'].flatMap(t=>todas.filter(a=>a.tipo === t)).slice(0, 3);
+  const versao = esc(lista.map(a=>a.titulo).join('|') + todas.length);
+  if(!lista.length) return `<div id="saude-dicas" data-versao="${versao}" hidden></div>`;
   return `
-    <div class="glass panel">
-      <div class="panel-head"><div class="panel-title">Dicas pra você</div></div>
-      ${renderSaudeDicas(lista)}
+    <div class="glass panel" id="saude-dicas" data-versao="${versao}">
+      <div class="panel-head"><h2 class="panel-title">Dicas pra você</h2></div>
+      <ul class="saude-dicas">${lista.map(a=>`<li class="${a.tipo}"><strong>${esc(a.titulo)}</strong><p>${esc(a.dica || a.texto)}</p></li>`).join('')}</ul>
       <button class="desafio-add" onclick="setSaudeAba('analise')">${todas.length > lista.length ? `Ver todas (${todas.length})` : 'Abrir a análise'}</button>
     </div>`;
 }
@@ -9942,14 +9957,14 @@ function renderSaudeAnalise(){
   const grupo = (tipo, titulo)=>{
     const l = todas.filter(a=>a.tipo === tipo);
     const comPar = tipo !== 'ajustar' && todas.some(a=>a.tipo === (tipo === 'bom' ? 'padrao' : 'bom'));
-    return l.length ? `<div class="glass panel${comPar ? '' : ' saude-larga'}"><div class="panel-head"><div class="panel-title">${titulo}</div></div>${renderSaudeDicas(l)}</div>` : '';
+    return l.length ? `<div class="glass panel${comPar ? '' : ' saude-larga'}"><div class="panel-head"><h2 class="panel-title">${titulo}</h2></div>${renderSaudeDicas(l)}</div>` : '';
   };
   return `
     <div class="desafio-progresso">
       ${todas.length ? grupo('ajustar', 'Vale ajustar') + grupo('bom', 'Indo bem') + grupo('padrao', 'Seus padrões')
         : '<div class="glass panel saude-larga"><div class="desafio-empty">Com 4 dias de dados do relógio, as análises aparecem aqui.</div></div>'}
       <div class="glass panel saude-larga">
-        <div class="panel-head"><div class="panel-title">Comida e medidas</div><div class="panel-hint">últimos 7 dias</div></div>
+        <div class="panel-head"><h2 class="panel-title">Comida e medidas</h2><div class="panel-hint">últimos 7 dias</div></div>
         <ul class="saude-leitura">${leituraDaSemana().map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
       </div>
       <p class="saude-texto saude-larga">Foto e relógio dão estimativas. As dicas mostram a direção, não são diagnóstico e não substituem um médico.</p>
@@ -9960,7 +9975,7 @@ const saudeTem = (v)=>v !== null && v !== undefined;
 const saudeDado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
 function saudeHoras(min){
   const v = Math.round(min);
-  return `${Math.floor(v / 60)}h${String(v % 60).padStart(2, '0')}`;
+  return v < 60 ? `${v} min` : `${Math.floor(v / 60)}h${String(v % 60).padStart(2, '0')}`;
 }
 
 // Tudo o que vem do relógio fica junto: chega de uma vez e troca de uma vez.
@@ -9968,7 +9983,7 @@ function renderSaudeRelogio(){
   const d = state.saude.dias[todayIso()];
   return `
     <div class="saude-coluna" id="saude-relogio" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : todayIso())}">
-      ${renderSaudeDicasHoje()}${renderSaudeMovimento()}${renderSaudeSono()}${renderSaudeCoracao()}
+      ${renderSaudeMovimento()}${renderSaudeSono()}${renderSaudeCoracao()}
     </div>`;
 }
 
@@ -9985,7 +10000,7 @@ function renderSaudeSono(){
   const fases = SAUDE_FASES.filter(f=>Number(d[f.key]) > 0);
   return `
     <div class="glass panel">
-      <div class="panel-head"><div class="panel-title">Sono</div><div class="panel-hint">última noite</div></div>
+      <div class="panel-head"><h2 class="panel-title">Sono</h2><div class="panel-hint">última noite</div></div>
       <div class="desafio-meta-line"><strong>${saudeHoras(d.sono_min)}</strong><span>dormindo</span></div>
       ${fases.length ? `
         <div class="saude-fases" aria-hidden="true">${fases.map(f=>`<i style="flex-grow:${Number(d[f.key])};--cor:${f.cor}"></i>`).join('')}</div>
@@ -9997,14 +10012,15 @@ function renderSaudeCoracao(){
   const d = state.saude.dias[todayIso()];
   if(!d || ![d.fc_repouso, d.fc_media, d.vfc_ms].some(saudeTem)) return '';
   const repouso = saudeTem(d.fc_repouso);
+  const horas = renderSaudeFcHoras(d);
   return `
     <div class="glass panel">
-      <div class="panel-head"><div class="panel-title">Coração</div><div class="panel-hint">hoje</div></div>
+      <div class="panel-head"><h2 class="panel-title">Coração</h2><div class="panel-hint">hoje</div></div>
       ${repouso || saudeTem(d.fc_media) ? `<div class="desafio-meta-line"><strong>${desafioNum(repouso ? d.fc_repouso : d.fc_media)}</strong><span>bpm ${repouso ? 'em repouso' : 'de média'}</span></div>` : ''}
-      ${renderSaudeFcHoras(d)}
+      ${horas}
       <dl class="saude-dados">
         ${repouso && saudeTem(d.fc_media) ? saudeDado('Média do dia', `${desafioNum(d.fc_media)} bpm`) : ''}
-        ${saudeTem(d.fc_min) ? saudeDado('Menor e maior', `${desafioNum(d.fc_min)} a ${desafioNum(d.fc_max)} bpm`) : ''}
+        ${!horas && saudeTem(d.fc_min) ? saudeDado('Menor e maior', `${desafioNum(d.fc_min)} a ${desafioNum(d.fc_max)} bpm`) : ''}
         ${saudeTem(d.vfc_ms) ? saudeDado('Variabilidade', `${desafioNum(d.vfc_ms)} ms`) : ''}
       </dl>
     </div>`;
@@ -10017,7 +10033,7 @@ function renderSaudeFcHoras(d){
   const min = Math.min(...horas.map(h=>h[1])), max = Math.max(...horas.map(h=>h[2]));
   const pct = (v)=>max > min ? (v - min) / (max - min) * 100 : 0;
   return saudeFigura({
-    nome: 'Hora a hora', padrao: 'bpm', resumo: `Batimentos por hora: de ${min} a ${max} bpm`,
+    nome: 'Hora a hora', padrao: `${min} a ${max} bpm`, resumo: `Batimentos por hora: de ${min} a ${max} bpm`,
     marcas: Array.from({length: 24}, (_, n)=>{
       const h = horas.find(x=>x[0] === n);
       return h ? {cls:'faixa', base: pct(h[1]), alt: pct(h[2]) - pct(h[1]), txt: `${n}h: ${h[1] === h[2] ? h[1] : `${h[1]} a ${h[2]}`} bpm`} : null;
@@ -10102,7 +10118,7 @@ function renderSaudeTendencias(){
   const num = (v)=>desafioNum(v);
   return `
     <div class="glass panel saude-larga">
-      <div class="panel-head"><div class="panel-title">Últimos 30 dias</div><div class="panel-hint">média dos últimos 7</div></div>
+      <div class="panel-head"><h2 class="panel-title">Últimos 30 dias</h2><div class="panel-hint">médias dos últimos 7 dias</div></div>
       <div class="saude-grafs">${graficos}</div>
       <details class="saude-numeros">
         <summary>Ver os números de cada dia</summary>
@@ -10125,8 +10141,8 @@ function renderSaudeMovimento(){
   return `
     <div class="glass panel" id="saude-movimento">
       <div class="panel-head">
-        <div class="panel-title">Movimento</div>
-        <div class="panel-hint">Apple Watch</div>
+        <h2 class="panel-title">Movimento</h2>
+        <div class="panel-hint">${d && d.updated_at && !Number.isNaN(Date.parse(d.updated_at)) ? `atualizado às ${new Date(d.updated_at).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}` : 'hoje'}</div>
       </div>
       ${d ? `
         <div class="desafio-meta-line"><strong>${passos === null ? '—' : desafioNum(passos)}</strong><span>de ${desafioNum(metaDePassos())} passos</span></div>
@@ -10148,7 +10164,7 @@ function renderSaudeTreinos(limite){
   return `
     <div class="glass panel">
       <div class="panel-head">
-        <div class="panel-title">Treinos</div>
+        <h2 class="panel-title">Treinos</h2>
         <div class="panel-hint">${semana} nos últimos 7 dias</div>
       </div>
       ${lista.length ? `<div class="desafio-list">${lista.slice(0, limite).map(t=>{
@@ -10196,7 +10212,7 @@ function renderSaudeMedida(kind){
   return `
     <div class="glass panel">
       <div class="panel-head">
-        <div class="panel-title">${cintura ? 'Cintura' : 'Peso'}</div>
+        <h2 class="panel-title">${cintura ? 'Cintura' : 'Peso'}</h2>
         <div class="panel-hint">${cintura && altura ? `referência: abaixo de ${desafioNum(altura / 2)}cm` : 'uma vez por semana'}</div>
       </div>
       <div class="desafio-meta-line"><strong>${ultimo ? `${desafioNum(ultimo.value, 1)}${un}` : '—'}</strong><span>${t ? `${t.delta > 0 ? '+' : ''}${desafioNum(t.delta, 1)}${un} em ${t.dias} dias` : ultimo ? `em ${desafioFmt(ultimo.date)}` : 'nenhuma medida ainda'}</span></div>
@@ -10222,7 +10238,7 @@ function renderSaudeSemana(){
   return `
     <div class="glass panel saude-larga">
       <div class="panel-head">
-        <div class="panel-title">Últimos 7 dias</div>
+        <h2 class="panel-title">Últimos 7 dias</h2>
         <div class="panel-hint">meta de ${desafioNum(alvo.kcal)} kcal</div>
       </div>
       <div class="saude-tabela-wrap"><table class="saude-tabela">
@@ -10284,7 +10300,8 @@ function renderSaudeMetas(){
   return `
     <div class="desafio-progresso">
       <div class="glass panel saude-larga">
-        <div class="panel-head"><div class="panel-title">Metas do dia</div><div class="panel-hint">${m ? 'salvas' : 'sugestão, ainda não salva'}</div></div>
+        <div class="panel-head"><h2 class="panel-title">Metas do dia</h2><div class="panel-hint">${m ? 'salvas' : 'sugestão'}</div></div>
+        ${m ? '' : `<p class="saude-texto">Hoje valem as metas do Desafio: ${desafioNum(metasComida().kcal)} kcal e ${desafioNum(metasComida().proteina)}g de proteína. Salve as sugeridas aqui embaixo, ou as suas, pra trocar.</p>`}
         <div class="saude-metas-form">
           ${campo('saude-meta-kcal', 'Calorias', m ? m.kcal : SAUDE_PADRAO.kcal)}
           ${campo('saude-meta-prot', 'Proteína (g)', m ? m.proteina : SAUDE_PADRAO.proteina)}
@@ -10311,18 +10328,26 @@ function renderSaude(){
   const resta = alvo.kcal - hoje.kcal;
   const corpo = aba === 'metas' ? renderSaudeMetas()
     : aba === 'analise' ? renderSaudeAnalise()
-    : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeSemana()}${renderSaudeTendencias()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
-    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeTreinos(5)}</div>${renderSaudeRelogio()}</div>`;
+    : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeTendencias()}${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
+    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeDicasHoje()}${renderSaudeTreinos(5)}</div>${renderSaudeRelogio()}</div>`;
+  // O que falta de comida só interessa em Hoje; nas outras abas vale saber de
+  // quando são os dados.
+  const envio = state.saude.conexoes && state.saude.conexoes.iphone_recebido_em;
+  const resumo = aba === 'hoje'
+    ? `${resta >= 0 ? `faltam ${desafioNum(resta)} kcal` : `${desafioNum(-resta)} kcal acima da meta`} <span aria-hidden="true">·</span> ${hoje.prot >= alvo.proteina ? 'proteína batida' : `faltam ${desafioNum(alvo.proteina - hoje.prot)}g de proteína`}`
+    : envio ? `dados do iPhone até ${new Date(envio).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'iPhone ainda não conectado';
   return `
+    <div class="saude-tela">
     <div class="desafio-topo">
       <h1>Saúde</h1>
-      <p class="desafio-resumo">${resta >= 0 ? `faltam ${desafioNum(resta)} kcal` : `${desafioNum(-resta)} kcal acima da meta`} <span aria-hidden="true">·</span> ${hoje.prot >= alvo.proteina ? 'proteína batida' : `faltam ${desafioNum(alvo.proteina - hoje.prot)}g de proteína`}</p>
+      <p class="desafio-resumo">${resumo}</p>
     </div>
     ${state.saude.precisaSql ? '<div class="desafio-aviso">Relógio, Hevy, cintura e metas precisam do <strong>supabase/saude.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>' : ''}
-    <div class="desafio-abas" role="tablist" aria-label="Seções da Saúde">
-      ${SAUDE_ABAS.map(a=>`<button role="tab" aria-selected="${a.key === aba}" class="desafio-aba ${a.key === aba ? 'ativa' : ''}" onclick="setSaudeAba('${a.key}')">${a.label}</button>`).join('')}
+    <div class="desafio-abas" role="tablist" aria-label="Seções da Saúde" onkeydown="saudeAbasTeclado(event)">
+      ${SAUDE_ABAS.map(a=>`<button role="tab" id="saude-aba-${a.key}" aria-controls="saude-painel" aria-selected="${a.key === aba}" tabindex="${a.key === aba ? 0 : -1}" class="desafio-aba ${a.key === aba ? 'ativa' : ''}" onclick="setSaudeAba('${a.key}')">${a.label}</button>`).join('')}
     </div>
-    <div role="tabpanel">${corpo}</div>
+    <div role="tabpanel" id="saude-painel" aria-labelledby="saude-aba-${aba}">${corpo}</div>
+    </div>
   `;
 }
 
