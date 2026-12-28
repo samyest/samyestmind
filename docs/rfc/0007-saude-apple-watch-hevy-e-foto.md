@@ -35,6 +35,10 @@ reduzir a barriga sem perder músculo, e para isso faltam a cintura e a média d
    Com a IA cheia, a rota insiste em outros modelos por até 52 segundos; se nem assim
    der, a pessoa escreve o prato e o banco de comidas (`alimentos.js`) calcula.
 8. **Meta mínima de 1.500 kcal**, na tela e no banco.
+9. **Dicas por regra fixa, no navegador.** `analisesSaude()` compara a pessoa com ela
+   mesma ou com recomendação pública (OMS, CDC, Cleveland Clinic, com link). Nada vai
+   para IA. Cada regra exige um mínimo de dias, não dá nome de doença e, no que pode ser
+   sério, manda procurar um médico.
 
 ## Riscos aceitos
 

@@ -5450,6 +5450,18 @@
   .saude-dado dt{color:var(--text-muted);}
   .saude-dado dd{font-weight:500;color:var(--text-strong);font-variant-numeric:tabular-nums;}
 
+  .saude-dicas{list-style:none;margin:0;padding:0;}
+  .saude-dicas li{position:relative;padding:12px 4px 12px 22px;border-top:1px solid var(--line);font-size:13px;line-height:1.5;color:var(--text);}
+  .saude-dicas li:first-child{border-top:0;padding-top:2px;}
+  .saude-dicas li::before{content:'';position:absolute;left:4px;top:18px;width:8px;height:8px;border-radius:50%;background:var(--accent);}
+  .saude-dicas li:first-child::before{top:8px;}
+  .saude-dicas .ajustar::before{background:var(--waiting);}
+  .saude-dicas .bom::before{background:var(--done);}
+  .saude-dicas strong{display:block;font-size:14px;font-weight:600;line-height:1.4;color:var(--text-strong);}
+  .saude-dicas p{max-width:70ch;margin:2px 0 0;}
+  .saude-dicas a{white-space:nowrap;color:var(--accent);text-decoration:underline;text-underline-offset:3px;}
+  .saude-dicas .saude-dica-fazer{margin-top:6px;font-weight:500;color:var(--text-strong);}
+
   .saude-cor{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:3px;background:var(--cor);}
   .saude-fases{display:flex;gap:2px;height:14px;margin:12px 0 10px;}
   .saude-fases i{flex:1 1 0;min-width:3px;border-radius:3px;background:var(--cor);}

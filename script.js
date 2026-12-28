@@ -8868,6 +8868,7 @@ const SAUDE_HEVY_A_CADA = 30 * 60 * 1000;
 const SAUDE_PADRAO = {kcal: 2350, proteina: 140, passos: 8000};
 const SAUDE_ABAS = [
   {key:'hoje', label:'Hoje'},
+  {key:'analise', label:'Análise'},
   {key:'evolucao', label:'Evolução'},
   {key:'metas', label:'Metas'}
 ];
@@ -9803,7 +9804,157 @@ function leituraDaSemana(){
   return linhas;
 }
 
+/* Análises: regras fixas sobre os dados da própria pessoa. Rodam no navegador e
+   nada sai daqui. Cada uma só fala com dias suficientes, compara com o normal
+   dela ou com uma recomendação pública, e nunca dá nome de doença. */
+
+const SAUDE_FONTES = {
+  sono: {nome:'CDC', url:'https://www.cdc.gov/sleep/about/'},
+  exercicio: {nome:'OMS', url:'https://www.who.int/news-room/fact-sheets/detail/physical-activity'},
+  coracao: {nome:'Cleveland Clinic', url:'https://my.clevelandclinic.org/health/articles/heart-rate'}
+};
+
+// Valores de um campo entre "de" e "ate" dias atrás, sem os dias vazios.
+function saudeValores(key, de, ate){
+  const l = [];
+  for(let n = de; n <= ate; n++){
+    const d = state.saude.dias[desafioAddDays(todayIso(), -n)];
+    if(d && saudeTem(d[key])) l.push(Number(d[key]));
+  }
+  return l;
+}
+const saudeMedia = (l)=>l.reduce((s, v)=>s + v, 0) / l.length;
+
+// tipo: ajustar (vale mudar algo), padrao (só para saber) ou bom.
+function analisesSaude(){
+  const lista = [];
+  const add = (tipo, titulo, texto, dica, fonte)=>lista.push({tipo, titulo, texto, dica: dica || '', fonte: SAUDE_FONTES[fonte] || null});
+  const hoje = state.saude.dias[todayIso()] || {};
+
+  const repouso = saudeValores('fc_repouso', 0, 2), repousoNormal = saudeValores('fc_repouso', 7, 28);
+  const repousoSemana = saudeValores('fc_repouso', 0, 6);
+  if(repousoSemana.length >= 4 && saudeMedia(repousoSemana) > 100){
+    add('ajustar', `Coração em repouso em ${desafioNum(saudeMedia(repousoSemana))} bpm`, 'Na maioria dos adultos fica entre 60 e 100. O relógio pode errar, mas a semana inteira acima disso merece atenção.', 'Mostra esse número pra um médico. Com dor no peito, falta de ar ou desmaio, procura atendimento na hora.', 'coracao');
+  }else if(repouso.length >= 2 && repousoNormal.length >= 7 && saudeMedia(repouso) - saudeMedia(repousoNormal) >= 5){
+    add('ajustar', `Coração em repouso ${desafioNum(saudeMedia(repouso) - saudeMedia(repousoNormal))} bpm acima do seu normal`, `Seu normal é ${desafioNum(saudeMedia(repousoNormal))} bpm. Noite ruim, álcool, estresse, treino pesado ou um resfriado começando costumam subir esse número.`, 'Pega leve hoje e dorme mais cedo. Se passar de uma semana assim ou vier com sintomas, fala com um médico.', 'coracao');
+  }
+
+  const sono = saudeValores('sono_min', 0, 6);
+  if(saudeTem(hoje.sono_min) && Number(hoje.sono_min) < 360){
+    add('ajustar', `Noite curta: ${saudeHoras(hoje.sono_min)}`, 'Com pouco sono, treino pesado rende menos e a fome costuma aumentar.', 'Se der, troca o treino pesado por um leve, corta o café no fim da tarde e deita mais cedo.');
+  }
+  if(sono.length >= 4){
+    const m = saudeMedia(sono);
+    if(m < 420){
+      add('ajustar', `Média de ${saudeHoras(m)} de sono por noite`, `O recomendado pra adultos é 7 horas ou mais. Faltam uns ${desafioNum(Math.max(5, Math.round((420 - m) / 5) * 5))} minutos por noite.`, 'Adianta a hora de deitar em 15 minutos por vez, em vez de tentar tudo de uma noite pra outra.', 'sono');
+    }else{
+      add('bom', `Sono em dia: média de ${saudeHoras(m)}`, 'Você está nas 7 horas ou mais recomendadas pra adultos.', '', 'sono');
+    }
+    const menor = Math.min(...sono), maior = Math.max(...sono);
+    if(maior - menor >= 180) add('ajustar', 'Seu sono varia muito de uma noite pra outra', `Nesta semana foi de ${saudeHoras(menor)} a ${saudeHoras(maior)}.`, 'Escolhe uma hora fixa pra acordar, inclusive no fim de semana. A hora de dormir se ajusta atrás dela.');
+  }
+
+  const exercicio = saudeValores('exercicio_min', 0, 6);
+  if(exercicio.length >= 4){
+    const total = exercicio.reduce((s, v)=>s + v, 0);
+    if(total < 150) add('ajustar', `${desafioNum(total)} minutos de exercício em 7 dias`, 'A recomendação é de pelo menos 150 minutos por semana de atividade moderada.', `Faltam ${desafioNum(150 - total)} minutos: ${150 - total > 30 ? `${Math.ceil((150 - total) / 30)} caminhadas rápidas de meia hora resolvem` : 'uma caminhada rápida resolve'}.`, 'exercicio');
+    else add('bom', `${desafioNum(total)} minutos de exercício em 7 dias`, 'Passou dos 150 minutos por semana recomendados.', '', 'exercicio');
+  }
+
+  const treinos = treinosDaSaude().map(t=>({dia: desafioIso(new Date(t.inicio)), forca: t.fonte === 'hevy' || /muscula|funcional|for[çc]a|strength/i.test(t.titulo)}));
+  if(treinos.length){
+    const semana = treinos.filter(t=>t.dia > desafioAddDays(todayIso(), -7));
+    const comForca = new Set(semana.filter(t=>t.forca).map(t=>t.dia)).size;
+    if(comForca >= 2) add('bom', `Treino de força em ${comForca} dias da semana`, 'Você está nos 2 dias ou mais recomendados.', '', 'exercicio');
+    else add('ajustar', comForca ? 'Só 1 treino de força nesta semana' : 'Nenhum treino de força nesta semana', 'O recomendado é 2 dias ou mais, com os principais grupos musculares.', 'Marca o próximo treino agora, com dia e hora.', 'exercicio');
+    const dias = new Set(treinos.map(t=>t.dia));
+    if([1,2,3,4,5,6,7].every(n=>dias.has(desafioAddDays(todayIso(), -n)))) add('ajustar', 'Sete dias seguidos de treino', 'O músculo se recupera no descanso.', 'Tira um dia leve: caminhada ou alongamento já basta.');
+  }
+
+  const passos = saudeValores('passos', 1, 7), passosAntes = saudeValores('passos', 8, 14), meta = metaDePassos();
+  const faltam = meta - Number(hoje.passos || 0);
+  if(saudeTem(hoje.passos) && faltam > 0 && faltam <= 3000 && new Date().getHours() >= 15){
+    add('ajustar', `Faltam ${desafioNum(faltam)} passos pra meta de hoje`, `Você já fez ${desafioNum(hoje.passos)} de ${desafioNum(meta)}.`, `Uma caminhada de uns ${Math.max(5, Math.ceil(faltam / 500) * 5)} minutos fecha a conta.`);
+  }
+  if(passos.length >= 4){
+    const m = saudeMedia(passos), bateu = passos.filter(v=>v >= meta).length;
+    if(m >= meta) add('bom', `Média de ${desafioNum(m)} passos por dia`, `Acima da sua meta de ${desafioNum(meta)}. Você bateu em ${bateu} de ${passos.length} dias.`);
+    else add('ajustar', `Média de ${desafioNum(m)} passos por dia`, `Sua meta é ${desafioNum(meta)}, e você bateu em ${bateu} de ${passos.length} dias.`, 'Dez minutos andando depois do almoço e do jantar somam uns 2.000 passos.');
+    if(passosAntes.length >= 4){
+      const dif = Math.round((m / saudeMedia(passosAntes) - 1) * 100);
+      if(Math.abs(dif) >= 20) add('padrao', `Você andou ${Math.abs(dif)}% ${dif > 0 ? 'mais' : 'menos'} que na semana anterior`, `Foram ${desafioNum(m)} passos por dia, contra ${desafioNum(saudeMedia(passosAntes))}.`);
+    }
+  }
+
+  const vfc = saudeValores('vfc_ms', 0, 6), vfcNormal = saudeValores('vfc_ms', 7, 28);
+  if(vfc.length >= 4 && vfcNormal.length >= 7){
+    const dif = Math.round((saudeMedia(vfc) / saudeMedia(vfcNormal) - 1) * 100);
+    if(dif <= -20) add('padrao', `Variabilidade do coração ${-dif}% abaixo do seu normal`, `Está em ${desafioNum(saudeMedia(vfc))} ms, contra ${desafioNum(saudeMedia(vfcNormal))} ms nas semanas anteriores. Costuma cair com cansaço, estresse ou pouco sono. Um dia sozinho não quer dizer nada.`);
+    else if(dif >= 20) add('padrao', `Variabilidade do coração ${dif}% acima do seu normal`, `Está em ${desafioNum(saudeMedia(vfc))} ms, contra ${desafioNum(saudeMedia(vfcNormal))} ms nas semanas anteriores. Costuma subir quando você está descansado.`);
+  }
+
+  const mes = Array.from({length: 30}, (_, n)=>({iso: desafioAddDays(todayIso(), -n), n})).map(x=>({...x, d: state.saude.dias[x.iso]})).filter(x=>x.d);
+  const comparar = (campo, curto)=>mes.filter(x=>saudeTem(x.d.sono_min) && saudeTem(x.d[campo]) && (campo !== 'passos' || x.n > 0) && (curto ? x.d.sono_min < 390 : x.d.sono_min >= 420)).map(x=>Number(x.d[campo]));
+  const fcCurto = comparar('fc_repouso', true), fcBom = comparar('fc_repouso', false);
+  if(fcCurto.length >= 4 && fcBom.length >= 4 && saudeMedia(fcCurto) - saudeMedia(fcBom) >= 2){
+    add('padrao', `Quando dorme menos de 6h30, seu coração em repouso sobe ${desafioNum(saudeMedia(fcCurto) - saudeMedia(fcBom))} bpm`, `Comparação entre ${fcCurto.length} noites curtas e ${fcBom.length} com 7 horas ou mais, nos últimos 30 dias.`);
+  }
+  const psCurto = comparar('passos', true), psBom = comparar('passos', false);
+  if(psCurto.length >= 4 && psBom.length >= 4 && saudeMedia(psCurto) / saudeMedia(psBom) <= 0.8){
+    add('padrao', `Depois de noite curta você anda ${Math.round((1 - saudeMedia(psCurto) / saudeMedia(psBom)) * 100)}% menos`, `Comparação entre ${psCurto.length} noites com menos de 6h30 e ${psBom.length} com 7 horas ou mais, nos últimos 30 dias.`);
+  }
+  const doFimDeSemana = (x)=>[0, 6].includes(desafioDate(x.iso).getDay());
+  const cheios = mes.filter(x=>x.n > 0 && saudeTem(x.d.passos));
+  const fds = cheios.filter(doFimDeSemana).map(x=>Number(x.d.passos)), uteis = cheios.filter(x=>!doFimDeSemana(x)).map(x=>Number(x.d.passos));
+  if(fds.length >= 4 && uteis.length >= 8){
+    const dif = Math.round((saudeMedia(fds) / saudeMedia(uteis) - 1) * 100);
+    if(Math.abs(dif) >= 30) add('padrao', `No fim de semana você anda ${Math.abs(dif)}% ${dif > 0 ? 'mais' : 'menos'}`, `São ${desafioNum(saudeMedia(fds))} passos por dia, contra ${desafioNum(saudeMedia(uteis))} de segunda a sexta.`);
+  }
+  return lista;
+}
+
 /* ---------- Render ---------- */
+
+function renderSaudeDicas(lista){
+  return `<ul class="saude-dicas">${lista.map(a=>`
+    <li class="${a.tipo}">
+      <strong>${esc(a.titulo)}</strong>
+      <p>${esc(a.texto)}${a.fonte ? ` <a href="${a.fonte.url}" target="_blank" rel="noopener noreferrer">Fonte: ${a.fonte.nome}</a>` : ''}</p>
+      ${a.dica ? `<p class="saude-dica-fazer">${esc(a.dica)}</p>` : ''}
+    </li>`).join('')}</ul>`;
+}
+
+// Na aba Hoje entram no máximo três: o que dá para ajustar vem antes.
+function renderSaudeDicasHoje(){
+  const todas = analisesSaude();
+  if(!todas.length) return '';
+  const lista = ['ajustar', 'padrao', 'bom'].flatMap(t=>todas.filter(a=>a.tipo === t)).slice(0, 3);
+  return `
+    <div class="glass panel">
+      <div class="panel-head"><div class="panel-title">Dicas pra você</div></div>
+      ${renderSaudeDicas(lista)}
+      <button class="desafio-add" onclick="setSaudeAba('analise')">${todas.length > lista.length ? `Ver todas (${todas.length})` : 'Abrir a análise'}</button>
+    </div>`;
+}
+
+function renderSaudeAnalise(){
+  const todas = analisesSaude();
+  const grupo = (tipo, titulo)=>{
+    const l = todas.filter(a=>a.tipo === tipo);
+    const comPar = tipo !== 'ajustar' && todas.some(a=>a.tipo === (tipo === 'bom' ? 'padrao' : 'bom'));
+    return l.length ? `<div class="glass panel${comPar ? '' : ' saude-larga'}"><div class="panel-head"><div class="panel-title">${titulo}</div></div>${renderSaudeDicas(l)}</div>` : '';
+  };
+  return `
+    <div class="desafio-progresso">
+      ${todas.length ? grupo('ajustar', 'Vale ajustar') + grupo('bom', 'Indo bem') + grupo('padrao', 'Seus padrões')
+        : '<div class="glass panel saude-larga"><div class="desafio-empty">Com 4 dias de dados do relógio, as análises aparecem aqui.</div></div>'}
+      <div class="glass panel saude-larga">
+        <div class="panel-head"><div class="panel-title">Comida e medidas</div><div class="panel-hint">últimos 7 dias</div></div>
+        <ul class="saude-leitura">${leituraDaSemana().map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
+      </div>
+      <p class="saude-texto saude-larga">Foto e relógio dão estimativas. As dicas mostram a direção, não são diagnóstico e não substituem um médico.</p>
+    </div>`;
+}
 
 const saudeTem = (v)=>v !== null && v !== undefined;
 const saudeDado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
@@ -9817,7 +9968,7 @@ function renderSaudeRelogio(){
   const d = state.saude.dias[todayIso()];
   return `
     <div class="saude-coluna" id="saude-relogio" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : todayIso())}">
-      ${renderSaudeMovimento()}${renderSaudeSono()}${renderSaudeCoracao()}
+      ${renderSaudeDicasHoje()}${renderSaudeMovimento()}${renderSaudeSono()}${renderSaudeCoracao()}
     </div>`;
 }
 
@@ -10088,8 +10239,6 @@ function renderSaudeSemana(){
           </tr>`;
         }).join('')}</tbody>
       </table></div>
-      <ul class="saude-leitura">${leituraDaSemana().map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
-      <p class="desafio-empty">Foto e relógio dão estimativas. Servem pra ver a direção da semana, não pra diagnóstico.</p>
     </div>`;
 }
 
@@ -10161,6 +10310,7 @@ function renderSaude(){
   const hoje = comidaDoDia(todayIso());
   const resta = alvo.kcal - hoje.kcal;
   const corpo = aba === 'metas' ? renderSaudeMetas()
+    : aba === 'analise' ? renderSaudeAnalise()
     : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeSemana()}${renderSaudeTendencias()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
     : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeTreinos(5)}</div>${renderSaudeRelogio()}</div>`;
   return `
