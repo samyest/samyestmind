@@ -208,6 +208,23 @@ export async function saudeLiberada(token){
   return await res.json() === true;
 }
 
+// O dono criou a área para si e não passa pela tela de consentimento.
+export async function consentiuSaude(userId, token){
+  const cabecalhos = {apikey: env('SUPABASE_ANON_KEY'), Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'};
+  const aceite = await buscar(`${env('SUPABASE_URL')}/rest/v1/saude_consentimentos?user_id=eq.${encodeURIComponent(userId)}&select=user_id`, {headers: cabecalhos});
+  // Sem a tabela (saude_convidados.sql ainda não rodou) só o dono passa em saudeLiberada().
+  if(aceite.status === 404) return true;
+  if(!aceite.ok) throw new Error(`Falha em saude_consentimentos: ${aceite.status} ${await aceite.text()}`);
+  if((await aceite.json()).length) return true;
+  const res = await buscar(`${env('SUPABASE_URL')}/rest/v1/rpc/saude_dono`, {
+    method: 'POST',
+    headers: cabecalhos,
+    body: '{}'
+  });
+  if(!res.ok) throw new Error(`Falha em saude_dono: ${res.status} ${await res.text()}`);
+  return await res.json() === true;
+}
+
 async function adminRest(caminho, opcoes){
   const o = opcoes || {};
   const res = await buscar(`${env('SUPABASE_URL')}/rest/v1/${caminho}`, {
@@ -258,8 +275,10 @@ function hashChaveSaude(chave){
 // Única entrada sem sessão do Supabase: o iPhone manda os dados sozinho e só
 // tem a chave gerada no app. Devolve o dono da chave ou null (SEC-094).
 export async function usuarioPorChaveSaude(req){
-  const chave = bearerToken(req);
-  if(!chave || !/^sm_[A-Za-z0-9_-]{43}$/.test(chave)) return null;
+  // O app do iPhone já traz "Bearer " escrito: colar a chave por cima ou ao lado dá no mesmo.
+  const m = String(req.headers.authorization || '').match(/^(?:Bearer\s*){0,2}(sm_[A-Za-z0-9_-]{43})\s*$/i);
+  const chave = m && m[1];
+  if(!chave) return null;
   const linhas = await adminRest(`saude_conexoes?apple_token_hash=eq.${hashChaveSaude(chave)}&select=user_id`);
   return linhas[0] ? linhas[0].user_id : null;
 }

@@ -170,7 +170,7 @@
     <h1 class="auth-title" id="auth-title">Entrar</h1>
     <div class="auth-sub" id="auth-sub">Acesse sua conta pra continuar de onde parou</div>
     <div class="auth-error" id="auth-error" role="alert" aria-live="assertive"></div>
-    <form onsubmit="event.preventDefault();doAuth();">
+    <form onsubmit="event.preventDefault();doAuth();" oninput="document.getElementById('auth-error').classList.remove('show')">
       <div class="auth-field">
         <label class="sr-only" for="auth-email">Email</label>
         <input type="email" class="input" id="auth-email" name="email" placeholder="voce@exemplo.com" autocomplete="username" spellcheck="false" autocapitalize="none">
@@ -254,7 +254,7 @@
             <div id="settings-avatar-preview" class="settings-avatar-preview">?</div>
             <div class="set-perfil-campos">
               <label class="set-rotulo" for="s-name">Seu nome</label>
-              <input type="text" class="input" id="s-name" name="name" autocomplete="name" placeholder="Como você quer ser chamado" oninput="desenharEscolhaDeFonte()">
+              <input type="text" class="input" id="s-name" name="name" autocomplete="name" placeholder="Como você quer ser chamado" oninput="desenharEscolhaDeFonte()" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();saveSettings();}">
             </div>
           </div>
           <div class="set-sub-head"><h4 class="set-sub-titulo" id="fonte-nome-titulo">Seu nome nos projetos</h4></div>
@@ -339,6 +339,7 @@
             </div>
           </div>
           <div id="integracoes-saude"></div>
+          <div id="saude-convidados"></div>
         </section>
 
         <section class="set-painel" role="tabpanel" id="set-projetos" aria-labelledby="set-aba-projetos" hidden>

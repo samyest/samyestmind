@@ -63,13 +63,13 @@ for(const f of deTipo(/^api\/.*\.mjs$/)){
   if(nome.startsWith('_')) continue;
   const src = ler(f);
   const ehCallback = nome === 'callback.mjs';
-  // SEC-094: o iPhone manda os dados sem sessão, só com a chave gerada no app.
-  // É a única rota assim; outra igual começa pela spec.
-  const ehIphone = f === 'api/saude/apple.mjs';
-  if(ehIphone){
-    if(!/const userId = await usuarioPorChaveSaude\(req\);\s*\n\s*if\(!userId\) return json\(res, 401/.test(src)) falha('SEC-094', f, 0, 'entrada do iPhone sem usuarioPorChaveSaude() e 401');
+  // SEC-094: o celular manda os dados sem sessão, só com a chave gerada no app.
+  // São as únicas rotas assim; outra igual começa pela spec.
+  const ehCelular = f === 'api/saude/apple.mjs' || f === 'api/saude/android.mjs';
+  if(ehCelular){
+    if(!/const userId = await usuarioPorChaveSaude\(req\);\s*\n\s*if\(!userId\) return json\(res, 401/.test(src)) falha('SEC-094', f, 0, 'entrada do celular sem usuarioPorChaveSaude() e 401');
   }else if(!ehCallback && !src.includes('userFromRequest(')) falha('SEC-030', f, 0, 'rota sem userFromRequest()');
-  if(f.startsWith('api/saude/') && !ehIphone && !src.includes('saudeLiberada(')) falha('SEC-093', f, 0, 'rota de saúde sem saudeLiberada()');
+  if(f.startsWith('api/saude/') && !ehCelular && !src.includes('saudeLiberada(')) falha('SEC-093', f, 0, 'rota de saúde sem saudeLiberada()');
   if(!ehCallback && !src.includes('allowMethods(')) falha('SEC-031', f, 0, 'rota sem allowMethods()');
   src.split('\n').forEach((l, i)=>{
     if(/\bjson\(/.test(l) && /refresh_token/.test(l)) falha('SEC-003', f, i + 1, 'refresh_token numa resposta');

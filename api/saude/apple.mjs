@@ -1,12 +1,15 @@
-import {usuarioPorChaveSaude, salvarConexaoSaude, gravarTreinosSaude, rpcAdmin, json, fail, allowMethods, readJson} from '../_lib.mjs';
+import {usuarioPorChaveSaude, salvarConexaoSaude, gravarTreinosSaude, apagarTreinoSaude, rpcAdmin, json, fail, allowMethods, readJson} from '../_lib.mjs';
 
 // Recebe do iPhone os dados do Apple Watch (RFC 0007, SEC-094). Site não lê o
-// app Saúde, então quem manda é o iPhone, em um de dois formatos:
-//   - Atalhos:             {"dia":"2026-12-25","passos":8000,"kcal_ativas":450}
-//   - Health Auto Export:  {"data":{"metrics":[...],"workouts":[...]}}
+// app Saúde, então quem manda é o iPhone, em um de três formatos:
+//   - Actually Free Health Data:  {"schema":"open-health-export/v1","metrics":[...],"sleep":[...]}
+//   - Atalhos:                    {"dia":"2026-12-25","passos":8000,"kcal_ativas":450}
+//   - Health Auto Export:         {"data":{"metrics":[...],"workouts":[...]}}
 
 const MAX_DIAS = 400;
 const MAX_TREINOS = 500;
+const MAX_AMOSTRAS = 5000;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Teto de cada campo: acima dele é unidade trocada ou lixo, e o valor é ignorado.
 const LIMITES = {
@@ -66,8 +69,9 @@ function campoValido(campo, v){
   return campo === 'passos' ? Math.round(n) : Math.round(n * 10) / 10;
 }
 
+const DIA_SP = new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Sao_Paulo'});
 function hojeSP(){
-  return new Intl.DateTimeFormat('sv-SE', {timeZone: 'America/Sao_Paulo'}).format(new Date());
+  return DIA_SP.format(new Date());
 }
 
 // A data já vem no fuso do aparelho: os dez primeiros caracteres são o dia
@@ -200,10 +204,78 @@ function treinosDoExport(userId, treinos){
       volume_kg: null,
       kcal: kcal !== null && kcal >= 0 && kcal <= LIMITES.kcal_ativas ? Math.round(kcal) : null,
       exercicios: [],
-      updated_at: new Date().toISOString()
+      updated_at: new Date().toISOString(),
+      ...w.detalhes
     });
   });
   return [...linhas.values()];
+}
+
+/* Actually Free Health Data: manda cada leitura nova uma vez só, em páginas e
+   em UTC. O total do dia é refeito no banco, a partir das leituras guardadas. */
+
+const ehLivre = (body)=>typeof body.schema === 'string' && body.schema.startsWith('open-health-export/');
+
+// [tipo, menor valor, maior valor]
+const LEITURAS = {
+  step_count: ['passos', 0, LIMITES.passos],
+  active_energy: ['kcal_ativas', 0, LIMITES.kcal_ativas],
+  apple_exercise_time: ['exercicio_min', 0, LIMITES.exercicio_min],
+  resting_heart_rate: ['fc_repouso', 20, LIMITES.fc_repouso],
+  heart_rate: ['fc', 20, 250],
+  heart_rate_variability: ['vfc_ms', 0, 500],
+  weight_body_mass: ['peso_kg', 20, 400]
+};
+const FASES = {deep: 'profundo', rem: 'rem', core: 'leve', awake: 'acordado', asleep: 'dormindo'};
+
+export const entre = (v, min, max)=>{
+  const n = lerNumero(v);
+  return n !== null && n >= min && n <= max ? n : null;
+};
+
+export function amostrasDoLivre(body){
+  const amostras = [];
+  const guardar = (tipo, p, de, ate, valor, atraso, fase)=>{
+    const inicio = p && lerInstante(de);
+    const fim = p && (lerInstante(ate) || inicio);
+    if(!inicio || fim < inicio || !UUID_RE.test(p.id) || valor === null) return;
+    const day = DIA_SP.format(new Date((atraso ? fim : inicio).getTime() + (atraso || 0)));
+    amostras.push({id: p.id, tipo, day, origem: String(p.source || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120), inicio: inicio.toISOString(), fim: fim.toISOString(), valor, fase: fase || null});
+  };
+  (Array.isArray(body.metrics) ? body.metrics : []).forEach(m=>{
+    if(!m || !Object.prototype.hasOwnProperty.call(LEITURAS, m.name) || !Array.isArray(m.data)) return;
+    const [tipo, min, max] = LEITURAS[m.name];
+    m.data.forEach(p=>p && guardar(tipo, p, p.date, p.end, entre(tipo === 'kcal_ativas' ? emKcal(p.qty, m.units) : p.qty, min, max)));
+  });
+  // A noite vem em trechos: das 18h em diante, conta no dia em que a pessoa acorda.
+  (Array.isArray(body.sleep) ? body.sleep : []).forEach(p=>{
+    if(p && Object.prototype.hasOwnProperty.call(FASES, p.stage)) guardar('sono_min', p, p.start, p.end, p.stage === 'awake' ? 0 : 1, 6 * 3600000, FASES[p.stage]);
+  });
+  return amostras.slice(0, MAX_AMOSTRAS);
+}
+
+const NOMES_TREINO = {
+  'Traditional Strength Training': 'Musculação', 'Functional Strength Training': 'Treino funcional',
+  'Core Training': 'Abdômen', 'Running': 'Corrida', 'Walking': 'Caminhada', 'Hiking': 'Trilha',
+  'Cycling': 'Bicicleta', 'Swimming': 'Natação', 'Rowing': 'Remo', 'Elliptical': 'Elíptico',
+  'Soccer': 'Futebol', 'Stair Climbing': 'Escada', 'Stair Stepper': 'Escada', 'Jump Rope': 'Pular corda',
+  'Dance': 'Dança', 'Boxing': 'Boxe', 'Basketball': 'Basquete', 'Volleyball': 'Vôlei', 'Other': 'Treino'
+};
+
+async function receberLivre(userId, body){
+  const treinos = treinosDoExport(userId, (Array.isArray(body.workouts) ? body.workouts : []).filter(Boolean).map(w=>({
+    id: w.id, start: w.start, end: w.end,
+    name: Object.prototype.hasOwnProperty.call(NOMES_TREINO, w.type) ? NOMES_TREINO[w.type] : w.type,
+    activeEnergyBurned: {qty: w.activeKcal, units: 'kcal'},
+    detalhes: {distancia_km: entre(w.distanceKm, 0, 1000), fc_media: entre(w.avgHr, 20, 250), fc_max: entre(w.maxHr, 20, 250)}
+  })));
+  const amostras = amostrasDoLivre(body);
+  const apagadas = (Array.isArray(body.deleted) ? body.deleted : []).filter(d=>d && UUID_RE.test(d.id)).slice(0, MAX_AMOSTRAS);
+  const leiturasFora = apagadas.filter(d=>d.type !== 'workouts').map(d=>d.id);
+  if(amostras.length || leiturasFora.length) await rpcAdmin('gravar_saude_amostras', {p_user: userId, p_amostras: amostras, p_apagadas: leiturasFora});
+  if(treinos.length) await gravarTreinosSaude(treinos);
+  for(const d of apagadas.filter(d=>d.type === 'workouts').slice(0, 50)) await apagarTreinoSaude(userId, 'apple', d.id);
+  return {amostras: amostras.length, treinos: treinos.length};
 }
 
 export default async function handler(req, res){
@@ -214,6 +286,15 @@ export default async function handler(req, res){
 
     const body = readJson(req);
     if(!body || Array.isArray(body)) return json(res, 400, {error: 'corpo inválido'});
+
+    // Aqui recusar trava a fila do app: ele repete a mesma página até dar certo.
+    // Então página só com dado que não usamos também responde ok.
+    if(ehLivre(body)){
+      if(body.test === true) return json(res, 200, {ok: true, aviso: 'Funcionou! Agora toque em Save.'});
+      const recebido = await receberLivre(userId, body);
+      await salvarConexaoSaude(userId, {apple_recebido_em: new Date().toISOString()});
+      return json(res, 200, Object.assign({ok: true}, recebido));
+    }
 
     const doExport = body.data && typeof body.data === 'object' ? body.data : null;
     const doAtalho = doExport ? [] : listaDoAtalho(body);

@@ -1,6 +1,7 @@
-import {userFromRequest, bearerToken, saudeLiberada, lerConexaoSaude, salvarConexaoSaude, novaChaveSaude, buscar, json, fail, allowMethods, readJson} from '../_lib.mjs';
+import {userFromRequest, bearerToken, saudeLiberada, consentiuSaude, lerConexaoSaude, salvarConexaoSaude, novaChaveSaude, buscar, json, fail, allowMethods, readJson} from '../_lib.mjs';
 
-// Liga e desliga o Hevy e o iPhone (RFC 0007). A chave do Hevy entra por aqui
+// Liga e desliga o Hevy e o celular (RFC 0007 e 0008). Os campos "iphone" valem
+// para os dois sistemas. A chave do Hevy entra por aqui
 // e nunca volta: a resposta só diz se existe (SEC-092).
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,6 +27,8 @@ export default async function handler(req, res){
 
     const body = readJson(req) || {};
     let extra = {};
+    // Convidado: nada entra antes de ele aceitar guardar dado de saúde (SEC-096).
+    if(/^(ligar_hevy|gerar_chave_iphone)$/.test(body.acao) && !await consentiuSaude(user.id, bearerToken(req))) return json(res, 403, {error: 'Abra a Saúde e aceite guardar os dados antes de conectar.'});
     if(body.acao === 'ligar_hevy'){
       const chave = typeof body.chave === 'string' ? body.chave.trim() : '';
       if(!UUID_RE.test(chave)) return json(res, 400, {error: 'Essa chave não tem o formato do Hevy.'});

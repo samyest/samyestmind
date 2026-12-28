@@ -179,23 +179,33 @@ Confira o uso no painel uma vez por mês.
 > Cloudflare. Nenhum deles pode ir para o repositório nem para o navegador — só nas
 > variáveis de ambiente da Vercel.
 
-### 5. Saúde: Apple Watch, Hevy e foto da refeição (RFC 0007)
+### 5. Saúde: iPhone, Android, Hevy e foto da refeição (RFC 0007 e 0008)
 
 Rode `supabase/saude.sql` (depois do `desafio_v2.sql`). A última linha deve vir toda
-`true`. A área aparece só para a conta dona, na barra lateral e no topo do celular.
+`true`. A área aparece na barra lateral e no topo do celular, para a conta dona e para
+quem ela liberar.
 
 - **Foto:** crie a `GEMINI_API_KEY`, coloque na Vercel e publique de novo.
 - **Hevy:** em **Configurações → Integrações**, cole a chave de
   <https://hevy.com/settings?developer>. Precisa do Hevy Pro.
-- **Saúde da Apple:** em **Configurações → Integrações**, gere a chave. Quem envia pode ser:
-  - o app **Health Auto Export** (plano pago): automação **REST API**, formato JSON,
-    dados agrupados por dia, com a URL e o cabeçalho `Authorization` da tela;
-  - o **Atalhos**, de graça: buscar as amostras de hoje no app Saúde, somar, e
+- **Saúde da Apple:** em **Configurações → Integrações**, no iPhone. Quem envia pode ser:
+  - o app grátis [Actually Free Health Data](https://apps.apple.com/br/app/id6847408042)
+    (código aberto, sem conta), que envia sozinho. Rode antes `supabase/saude_amostras.sql` e
+    depois `supabase/saude_completa.sql`, com a última linha toda `true` nos dois; depois toque em **Conectar** pelo iPhone e siga os
+    três passos;
+  - o **Atalhos**, também de graça: buscar as amostras de hoje no app Saúde, somar, e
     **Obter Conteúdo de URL** com método POST, o mesmo cabeçalho e um JSON com
     `passos`, `kcal_ativas`, `kcal_repouso`, `exercicio_min`, `sono_horas` e
     `fc_repouso` (todos opcionais). Sem `dia`, vale hoje; com ele, `2026-12-31` ou
     `31/12/2026`. Se as amostras forem sem somar, uma por linha, o app soma. Quando
     algo é recusado, a resposta diz qual campo corrigir.
+- **Outras pessoas e Android:** rode `supabase/saude_convidados.sql` depois do
+  `saude_completa.sql`, com a última linha toda `true`. Em **Configurações → Integrações**,
+  libere o email da conta da pessoa. Ela aceita guardar os dados, toca em **Conectar** pelo
+  celular e segue os três passos. No Android quem envia é o
+  [HC Webhook](https://github.com/mcnaveen/health-connect-webhook) (código aberto), com o
+  arquivo de configuração que o site gera. É o APK grátis do GitHub, não o da Play Store,
+  que é pago.
 
 ### Como funciona
 

@@ -436,20 +436,34 @@ Do iPhone o banco guarda só o SHA-256 da chave, e ela aparece uma única vez, n
 resposta que a cria. `GEMINI_API_KEY` segue o SEC-001. **Por quê:** a chave do Hevy
 lê e altera a conta inteira da pessoa. **Verificação:** revisão + última linha do SQL.
 
-### SEC-093 — Área de Saúde só da conta dona *(atendido em `supabase/saude.sql` e `api/saude/`; falta aplicar no Supabase)*
-As policies e as rotas com sessão decidem pela mesma função, `saude_liberada()`. O
+### SEC-093 — Área de Saúde só para o dono e quem ele liberar *(atendido em `supabase/saude.sql`, `supabase/saude_convidados.sql` e `api/saude/`; falta aplicar o segundo no Supabase)*
+As policies e as rotas com sessão decidem pela mesma função, `saude_liberada()`: o dono
+ou um email confirmado que está em `saude_convidados`, tabela que só ele lê e muda. Cada
+pessoa só lê as próprias linhas, e o dono não vê as dos convidados. Tirar alguém da lista
+apaga a conexão dela, então o celular para de gravar na hora. O
 navegador só lê `saude_dias` e `saude_treinos`; quem grava é a service role.
 **Por quê:** é dado sensível pela LGPD, e o cadastro do app é aberto: sem a checagem
 no servidor, qualquer conta gastaria a cota da IA. **Verificação:** auto (rota de
 `api/saude/` sem `saudeLiberada()`) + revisão.
 
-### SEC-094 — Entrada do iPhone só com chave própria, e só grava *(atendido em `api/saude/apple.mjs`)*
-É a única rota sem `userFromRequest()` além do `callback`. O dono sai da chave (256
+### SEC-094 — Entrada do celular só com chave própria, e só grava *(atendido em `api/saude/apple.mjs`, `api/saude/android.mjs`, `supabase/saude_amostras.sql`, `supabase/saude_completa.sql` e `supabase/saude_convidados.sql`; falta aplicar o último no Supabase)*
+São as únicas rotas sem `userFromRequest()` além do `callback`. O dono sai da chave (256
 bits, comparada por hash), nunca do corpo. A chave não lê nada e não abre outra rota.
-Cada campo tem teto, e um envio leva no máximo 400 dias e 500 treinos. Com a chave certa,
-a recusa diz qual campo corrigir, sem repetir os valores enviados. **Por quê:** o
+Cada campo tem teto, e um envio leva no máximo 400 dias, 500 treinos e 5.000 leituras
+(20.000 no Android, que manda a noite e os batimentos num pedido só).
+Com a chave certa, a recusa diz qual campo corrigir, sem repetir os valores enviados.
+`saude_amostras` tem RLS ligado, nenhuma policy e nenhum grant para
+`anon`/`authenticated`; só guarda os tipos que o app usa. **Por quê:** o
 iPhone envia sozinho, sem sessão do Supabase; se a chave vazar, o estrago é dado falso
 nessa área, e gerar outra resolve. **Verificação:** auto + revisão.
+
+### SEC-096 — Convidado consente antes e pode apagar tudo *(atendido em `supabase/saude_convidados.sql` e `script.js`; falta aplicar no Supabase)*
+Antes de ver a Saúde, o convidado lê o que é guardado e aceita; a data fica em
+`saude_consentimentos`, e `api/saude/conexoes` só cria a chave do celular ou liga o Hevy
+depois disso. "Apagar meus dados de saúde" chama `apagar_minha_saude()`, que usa
+`auth.uid()` e não recebe id de ninguém. **Por quê:** é dado sensível de outra pessoa, e a
+LGPD pede consentimento específico e exclusão a pedido. **Verificação:** revisão + teste do
+SQL (convidado não lê a lista, não vê dado alheio e não alcança o Desafio).
 
 ### SEC-095 — Foto da refeição não é guardada, e a resposta da IA é validada *(atendido em `script.js` e `api/saude/foto.mjs`)*
 O app redesenha a foto no canvas antes de enviar (tira EXIF e localização). A rota

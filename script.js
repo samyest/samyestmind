@@ -308,12 +308,12 @@ function renderSettingsRoutinesList(){
         <div class="settings-col-dot" style="background:${r.active?'var(--accent)':'var(--text-soft)'}"></div>
         <div class="settings-col-name" style="flex:1;">
           ${esc(r.title)}${!r.active ? ' <span style="color:var(--text-soft);font-size:10.5px;">(pausada)</span>' : ''}
-          <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:2px;">${daysLabel}</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:2px;">${daysLabel}${r.time ? ` · ${esc(String(r.time).slice(0,5))}` : ''}</div>
         </div>
         <button class="settings-col-edit" data-rotina="${r.id}" onclick="toggleRoutineActive('${r.id}')" title="${r.active?'Pausar':'Reativar'}" aria-label="${r.active?'Pausar':'Reativar'} ${esc(r.title)}">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${r.active ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>' : '<polygon points="5 3 19 12 5 21 5 3"/>'}</svg>
         </button>
-        <button class="settings-col-edit" onclick="openRoutineModal('${r.id}')" title="Editar">
+        <button class="settings-col-edit" onclick="openRoutineModal('${r.id}')" title="Editar" aria-label="Editar ${esc(r.title)}">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
         </button>
       </div>`;
@@ -415,8 +415,16 @@ async function salvarRotinaDoModal(){
   if(ok){
     closeRoutineModal();
     renderSettingsRoutinesList();
-    showToast(editando ? 'Rotina atualizada' : 'Rotina criada');
+    if(editando) showToast('Rotina atualizada');
+    else avisarRotinaCriada(ok);
   }
+}
+
+// "Rotina criada" cobria o aviso de que a tarefa de hoje não foi gerada.
+function avisarRotinaCriada(rotina){
+  const faltouHoje = rotina.weekdays.includes(new Date().getDay()) && rotina.lastGeneratedDate !== todayIso();
+  if(faltouHoje) showToast('Rotina criada, mas a tarefa de hoje não saiu. O app tenta de novo sozinho.', 'erro');
+  else showToast('Rotina criada');
 }
 
 async function deleteRoutine(){
@@ -525,8 +533,6 @@ async function saveSettings(){
   if(!name){showToast('Escreva seu nome para continuar.', 'erro');document.getElementById('s-name').focus();return;}
   const soundEnabled = document.getElementById('s-sound').checked;
   const hideDateOnDone = document.getElementById('s-hide-date-done').checked;
-  localStorage.setItem('hideDateOnDone', hideDateOnDone ? '1' : '0');
-  state.hideDateOnDone = hideDateOnDone;
   const {error} = await sb.from('profiles').upsert({
     id: session.user.id,
     name,
@@ -539,6 +545,8 @@ async function saveSettings(){
   state.myName = name;
   state.savedTheme = currentTheme;
   state.soundEnabled = soundEnabled;
+  localStorage.setItem('hideDateOnDone', hideDateOnDone ? '1' : '0');
+  state.hideDateOnDone = hideDateOnDone;
   const fonteOk = await salvarFonteNome();
   document.getElementById('settings-modal').classList.remove('open');
   esquecerChaveIphone();
@@ -784,7 +792,7 @@ function openStatusDetail(filterKey, label){
           <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
           <span class="task-row-break"></span>
           ${badge}
-          <div class="task-client">${esc(t.client || '—')}</div>
+          ${t.client ? `<div class="task-client">${esc(t.client)}</div>` : ''}
         </div>`;
     }).join('');
   }
@@ -839,7 +847,15 @@ async function persistProjectColumns(projectId, cols){
   return true;
 }
 
+// Clique duplo no Salvar criava duas colunas iguais.
+let salvandoColuna = false;
 async function saveColumn(){
+  if(salvandoColuna) return;
+  salvandoColuna = true;
+  try{ await gravarColuna(); }finally{ salvandoColuna = false; }
+}
+
+async function gravarColuna(){
   const name = document.getElementById('col-name').value.trim();
   if(!name){document.getElementById('col-name').focus();return;}
   const hidden = document.getElementById('col-hidden').checked;
@@ -896,6 +912,15 @@ async function moverParaColuna(tarefas, chave, cols){
   return true;
 }
 
+// Sem coluna de concluídos o quadro não tem como concluir nada, e excluir ela
+// reabria todas as tarefas já feitas, até as antigas, apagando a data.
+function ultimaColunaDeConcluidos(cols, chave){
+  const feitas = cols.filter(c=>c.type === 'done');
+  if(feitas.length !== 1 || feitas[0].key !== chave) return false;
+  showToast('O quadro precisa de uma coluna de concluídos. Dá para trocar o nome, a cor ou ocultar esta.', 'erro');
+  return true;
+}
+
 async function deleteColumn(){
   if(!editingColumnKey) return;
 
@@ -904,6 +929,7 @@ async function deleteColumn(){
     if(!p) return;
     let cols = JSON.parse(JSON.stringify(getProjectColumns(p)));
     if(cols.length <= 1){showToast('O quadro precisa de pelo menos uma coluna — crie outra antes de excluir esta.', 'erro');return;}
+    if(ultimaColunaDeConcluidos(cols, editingColumnKey)) return;
     const hasTasks = state.tasks.some(t=>t.project_id===editingColumnProjectId && t.status===editingColumnKey);
     if(hasTasks && !(await confirmar('As tarefas dela vão para a primeira coluna restante.', {title:'Excluir a coluna?', okLabel:'Excluir coluna'}))) return;
     const fallback = cols.find(c=>c.key !== editingColumnKey);
@@ -917,6 +943,7 @@ async function deleteColumn(){
 
   const cols = getColumns();
   if(cols.length <= 1){showToast('O quadro precisa de pelo menos uma coluna — crie outra antes de excluir esta.', 'erro');return;}
+  if(ultimaColunaDeConcluidos(cols, editingColumnKey)) return;
   const hasTasks = state.tasks.some(t=>!t.project_id && t.status===editingColumnKey);
   if(hasTasks && !(await confirmar('As tarefas dela vão para a primeira coluna restante.', {title:'Excluir a coluna?', okLabel:'Excluir coluna'}))) return;
   const fallback = cols.find(c=>c.key !== editingColumnKey);
@@ -2247,7 +2274,7 @@ async function refreshAll(kind, silent){
     // continuavam na tela de quem saiu até a próxima carga.
     if(!kind || kind === 'tasks' || kind === 'projects') cargas.push(loadTasks());
     if(!kind || kind === 'projects') cargas.push(loadProjects());
-    if(!kind) cargas.push(loadDesafio());
+    if(!kind) cargas.push(loadDesafio(), loadRoutines());
     if(!kind && state.saude.carregado) cargas.push(loadSaude());
     if((!kind || kind === 'notes') && state.view === 'project' && state.projectTasksView === 'notes' && state.currentProjectId && !isEditingNotes()){
       cargas.push(carregarNotasProjeto(state.currentProjectId));
@@ -2299,7 +2326,16 @@ function stopAlarmChecker(){
 // vale qualquer checagem até 2 minutos depois do horário.
 const JANELA_ALARME_MS = 2 * 60 * 1000;
 
+let diaNaTela = null;
 function checkAlarms(){
+  // Aba aberta na virada do dia: "Hoje" continuava sendo ontem até algo mudar.
+  const dia = isoDateFromTimestamp(Date.now());
+  if(diaNaTela && diaNaTela !== dia){
+    skipEntranceOnce = true;
+    safeRerender();
+    generateRoutineInstances();
+  }
+  diaNaTela = dia;
   if(!state.tasks || !state.tasks.length) return;
   const now = new Date();
   const todayIso = isoDateFromTimestamp(now.getTime());
@@ -2778,7 +2814,8 @@ function todayIso(){
 
 async function loadRoutines(){
   const {data, error} = await sb.from('routines').select('*').order('created_at', {ascending: true});
-  if(error){state.routines = [];return;}
+  // Falha de rede não é "nenhuma rotina": convidava a criar tudo de novo.
+  if(error){console.error(error);state.routines = state.routines || [];return false;}
   state.routines = data.map(r => ({
     id: r.id,
     title: r.title,
@@ -2813,20 +2850,25 @@ async function generateRoutineInstances(){
     const {data: reservada, error: errReserva} = await sb.from('routines')
       .update({last_generated_date: iso})
       .eq('id', r.id)
+      .eq('active', true)
       .or(`last_generated_date.is.null,last_generated_date.lt.${iso}`)
-      .select('id');
+      .select('*');
     if(errReserva){ console.error(errReserva); continue; }
     r.lastGeneratedDate = iso;
-    // Outra aba/aparelho chegou antes; a tarefa dela chega pelo realtime.
+    // Outra aba/aparelho chegou antes (a tarefa dela chega pelo realtime), ou a
+    // rotina foi pausada em outro aparelho.
     if(!reservada || reservada.length === 0) continue;
+    // A linha do banco manda: a rotina pode ter sido editada em outro aparelho.
+    const atual = reservada[0];
+    if(!(atual.weekdays || []).includes(dow)) continue;
 
     const created = await createTaskRemote({
-      title: r.title,
-      client: r.client,
-      status: getColumns().some(c=>c.key===r.status) ? r.status : getColumns()[0].key,
-      priority: r.priority,
+      title: atual.title,
+      client: atual.client || '',
+      status: getColumns().some(c=>c.key===atual.status) ? atual.status : getColumns()[0].key,
+      priority: atual.priority || 'normal',
       date: iso,
-      time: r.time,
+      time: atual.time || '',
       notes: '',
       routine_id: r.id
     });
@@ -3664,11 +3706,16 @@ async function criarProjetoRemoto(name){
   return data;
 }
 
+let criandoProjeto = false;
 async function createProject(){
   const nameInput = document.getElementById('new-project-name');
   const name = nameInput.value.trim();
   if(!name){nameInput.focus();return;}
-  if(!await criarProjetoRemoto(name)) return;
+  if(criandoProjeto) return;
+  criandoProjeto = true;
+  const criado = await criarProjetoRemoto(name);
+  criandoProjeto = false;
+  if(!criado) return;
   nameInput.value = '';
   await loadProjects();
   renderProjectsModal();
@@ -3820,7 +3867,15 @@ function convidarNoProjeto(projectId){
   }, 60);
 }
 
+// Clique duplo criava dois convites para o mesmo email.
+let convidando = false;
 async function inviteToProject(projectId){
+  if(convidando) return;
+  convidando = true;
+  try{ await criarConvite(projectId); }finally{ convidando = false; }
+}
+
+async function criarConvite(projectId){
   const emailInput = document.getElementById(`invite-email-${projectId}`);
   const roleSelect = document.getElementById(`invite-role-${projectId}`);
   const email = emailInput.value.trim().toLowerCase();
@@ -4054,8 +4109,11 @@ function scheduleProjectNotesSave(){
   const indicator = document.getElementById('notes-save-indicator');
   if(indicator){ indicator.textContent = 'Salvando…'; indicator.classList.remove('erro'); }
   if(notesSaveTimer) clearTimeout(notesSaveTimer);
-  notesSaveTimer = setTimeout(saveProjectNotes, 900);
+  notesSaveTimer = setTimeout(()=>{ notesSaveTimer = null; saveProjectNotes(); }, 900);
 }
+// Recarregar ou fechar a aba logo depois de digitar perdia o fim da nota.
+window.addEventListener('beforeunload', (e)=>{ if(notesSaveTimer){ flushNotesIfPending(); e.preventDefault(); } });
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) flushNotesIfPending(); });
 
 async function saveProjectNotes(){
   const el = document.getElementById('project-notes-editor');
@@ -5262,20 +5320,24 @@ async function refreshComments(){
   renderCommentsList(comments);
 }
 
+// Enter duas vezes com a rede lenta mandava o comentário duas vezes.
+let enviandoComentario = false;
 async function sendComment(){
   const input = document.getElementById('comment-input');
   const content = input.value.trim();
-  if(!content || !currentCommentTaskId) return;
+  if(!content || !currentCommentTaskId || enviandoComentario) return;
   const btn = document.getElementById('comment-send');
   if(btn) btn.disabled = true;
+  enviandoComentario = true;
   const {error} = await sb.from('task_comments').insert({
     task_id: currentCommentTaskId,
     user_id: session.user.id,
     content
   });
+  enviandoComentario = false;
   if(btn) btn.disabled = false;
   if(error){console.error(error);showToast('Não deu para enviar o comentário. Tente de novo em instantes.', 'erro');return;}
-  input.value = '';
+  if(input.value.trim() === content) input.value = '';
   await refreshComments();
 }
 
@@ -5531,6 +5593,23 @@ function topOpenModal(){
   return abertos.length ? abertos[abertos.length - 1] : null;
 }
 
+// O render() refaz os botões, e quem usa o teclado voltava ao começo da página a
+// cada ação. Guarda como achar de novo o que estava em foco; se ele sumiu (a
+// tarefa concluída saiu da lista), o foco vai para o conteúdo da tela.
+function marcaDoFoco(){
+  const a = document.activeElement;
+  if(!a || a.id || !a.closest('#main, aside')) return null;
+  return {tag: a.tagName, acao: a.getAttribute('onclick'), dados: JSON.stringify(a.dataset), classe: a.classList[0] || ''};
+}
+function devolverFoco(marca){
+  if(!marca) return;
+  const igual = [...document.querySelectorAll(`:is(#main, aside) ${marca.tag}`)].find(e=>
+    e.getAttribute('onclick') === marca.acao && JSON.stringify(e.dataset) === marca.dados && (e.classList[0] || '') === marca.classe);
+  const alvo = igual || document.getElementById('main');
+  if(!igual) alvo.tabIndex = -1;
+  alvo.focus({preventScroll: true});
+}
+
 function watchModalFocus(){
   document.querySelectorAll('.modal-bg').forEach(modal=>{
     new MutationObserver(()=>{
@@ -5538,13 +5617,14 @@ function watchModalFocus(){
       const marcado = modal.dataset.focusTracked === '1';
       if(aberto && !marcado){
         modal.dataset.focusTracked = '1';
-        modalFocusStack.push(document.activeElement);
+        modalFocusStack.push({el: document.activeElement, marca: marcaDoFoco()});
         const alvos = focusablesIn(modal);
         if(alvos.length) alvos[0].focus();
       } else if(!aberto && marcado){
         delete modal.dataset.focusTracked;
-        const anterior = modalFocusStack.pop();
+        const {el: anterior, marca} = modalFocusStack.pop() || {};
         if(anterior && document.contains(anterior)) anterior.focus();
+        else devolverFoco(marca);
       }
     }).observe(modal, {attributes: true, attributeFilter: ['class']});
   });
@@ -5761,7 +5841,9 @@ function render(){
   renderAdiado = false;
   moverPratos(()=>{
     moverTarefas(()=>{
+      const marca = marcaDoFoco();
       desenharTela();
+      if(document.activeElement === document.body) devolverFoco(marca);
       renderFotoFlutuante();
     });
   });
@@ -5861,7 +5943,8 @@ function deslizarMes(seletor, delta){
 async function concluirTarefa(e, id){
   e.stopPropagation();
   const t = state.tasks.find(x=>x.id === id);
-  if(!t || !canEditTask(t)) return;
+  // Já concluída: um segundo Enter guardaria "concluída" no Desfazer.
+  if(!t || !canEditTask(t) || taskColumnType(t) === 'done') return;
   const cols = columnsForTask(t);
   const fim = cols.find(c=>c.type === 'done');
   if(!fim){ showToast('Esse quadro não tem coluna de concluídos.', 'erro'); return; }
@@ -5928,7 +6011,7 @@ function desenharTela(){
   else if(state.view === 'project') m.innerHTML = renderProjectPage();
   else if(state.view === 'projects') m.innerHTML = renderProjectsList();
   else if(state.view === 'desafio') m.innerHTML = isDesafioOwner() ? renderDesafio() : renderDashboard();
-  else if(state.view === 'saude') m.innerHTML = isDesafioOwner() ? renderSaude() : renderDashboard();
+  else if(state.view === 'saude') m.innerHTML = temSaude() ? renderSaude() : renderDashboard();
   else if(state.view === 'meta') m.innerHTML = renderMetaPage();
 
   m.classList.toggle('no-entrance', sameView || skipEntranceOnce);
@@ -6099,9 +6182,11 @@ function irParaTodasTarefas(){
 // O que vence primeiro aparece primeiro, separado por quando vence: a lista
 // corrida misturava a atrasada de ontem com a do mês que vem.
 function renderAcoesAgrupadas(acoes, linha){
+  // O menu de baixo do celular não tem "Todas as tarefas": o caminho é este.
+  const todasNoCelular = '<button class="dash-link dash-ver-todas so-celular" onclick="irParaTodasTarefas()">Todas as tarefas</button>';
   if(!acoes.length){
     const todas = state.dateFilter === 'all';
-    return `<div class="empty"><strong>${todas ? 'Zero pendências suas.' : 'Nada nesse período.'}</strong>${todas ? 'Aproveita pra respirar.' : 'Escolha um prazo maior pra ver mais.'}</div>`;
+    return `<div class="empty"><strong>${todas ? 'Zero pendências suas.' : 'Nada nesse período.'}</strong>${todas ? 'Aproveita pra respirar.' : 'Escolha um prazo maior pra ver mais.'}</div>${todasNoCelular}`;
   }
   const mostrar = acoes.slice(0, DASH_LIMITE_ACOES);
   const html = GRUPOS_PRAZO.map(([k, nome])=>{
@@ -6115,7 +6200,7 @@ function renderAcoesAgrupadas(acoes, linha){
       </div>`;
   }).join('');
   const resto = acoes.length - mostrar.length;
-  return html + (resto > 0 ? `<button class="dash-link dash-ver-todas" onclick="irParaTodasTarefas()">Ver as outras ${resto} em Todas as tarefas</button>` : '');
+  return html + (resto > 0 ? `<button class="dash-link dash-ver-todas" onclick="irParaTodasTarefas()">Ver as outras ${resto} em Todas as tarefas</button>` : todasNoCelular);
 }
 
 // Metas em andamento na Visão geral: uma linha por meta com a barra na cor da
@@ -6173,7 +6258,7 @@ function openMiniCalDay(iso){
           <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
           <span class="task-row-break"></span>
           ${badge}
-          <div class="task-client">${esc(t.client || '—')}</div>
+          ${t.client ? `<div class="task-client">${esc(t.client)}</div>` : ''}
         </div>`;
     }).join('');
   }
@@ -6426,10 +6511,11 @@ async function reorderColumns(fromKey, toKey){
   const fromIdx = cols.findIndex(c=>c.key===fromKey);
   const toIdx = cols.findIndex(c=>c.key===toKey);
   if(fromIdx === -1 || toIdx === -1) return;
+  const era = [...cols];
   const [moved] = cols.splice(fromIdx, 1);
   cols.splice(toIdx, 0, moved);
   render();
-  await persistColumns();
+  if(!await persistColumns()){ state.columns = era; render(); }
 }
 
 function colHandlePointerDown(e, key, projectId){
@@ -6662,8 +6748,13 @@ function groupTasksByCalDate(tasks){
     const key = calDateKey(t);
     if(key){if(!byDate[key]) byDate[key] = [];byDate[key].push(t);}
   });
+  // Quem tem hora vem antes, em ordem; sem hora fica no fim.
+  Object.values(byDate).forEach(l=>l.sort((a, b)=>(a.time || '99').localeCompare(b.time || '99')));
   return byDate;
 }
+
+// Um dia cheio esticava a semana inteira. O clique no dia abre a lista toda.
+const CAL_POR_DIA = 4;
 
 // Cabeçalho do mês e grade — iguais no calendário pessoal e no do projeto.
 // taskTitle diz o que vai no title de cada tarefa (o projeto acrescenta o
@@ -6690,10 +6781,12 @@ function renderCalMonth(d, tasksByDate, selectedIso, taskTitle){
     cells += `
       <div class="cal-cell ${isToday?'today':''} ${isSelected?'selected':''} ${list.length===0?'is-empty':''}" id="cal-dia-${iso}" data-date="${iso}">
         <div class="cal-cell-num"><span class="cal-cell-dow">${dowShort[wd]} </span>${day}</div>
-        ${list.map(t=>{
+        ${list.map((t, i)=>{
           const isDone = taskColumnType(t)==='done';
-          return `<div class="cal-task" style="border-left-color:${taskColumnColor(t)};${isDone?'opacity:0.6;':''}" data-task-id="${t.id}" title="${esc(taskTitle(t))}${isDone?' (concluída)':''}">${isDone?'✓ ':''}${esc(t.title)}</div>`;
+          const sobra = list.length > CAL_POR_DIA + 1 && i >= CAL_POR_DIA;
+          return `<div class="cal-task${sobra?' cal-sobra':''}" style="border-left-color:${taskColor(t)};${isDone?'opacity:0.6;':''}" data-task-id="${t.id}" title="${esc(taskTitle(t))}${isDone?' (concluída)':''}">${isDone?'✓ ':''}${t.time?`<span class="cal-task-hora">${esc(String(t.time).slice(0,5))}</span> `:''}${esc(t.title)}</div>`;
         }).join('')}
+        ${list.length > CAL_POR_DIA + 1 ? `<div class="cal-mais">+${list.length - CAL_POR_DIA} mais</div>` : ''}
       </div>`;
   }
   const filled = startDow + daysInMonth;
@@ -6801,12 +6894,13 @@ function renderDayPanel(iso, tasks, opts){
               const priorityBadge = t.priority === 'urgent' ? '<span class="priority-badge urgent">Urgente</span>' : t.priority === 'high' ? '<span class="priority-badge high">Alta</span>' : '';
               const assignee = o.projectId ? getAssigneeLabel(t) : null;
               return `
-                <div class="day-task ${taskColumnType(t)==='done'?'done':''}" style="--col-color:${taskColumnColor(t)}" role="button" tabindex="0" onclick="openModal('${t.id}')">
+                <div class="day-task ${taskColumnType(t)==='done'?'done':''}" style="--col-color:${taskColor(t)}" role="button" tabindex="0" onclick="openModal('${t.id}')">
                   <div class="day-task-head">
                     <div class="day-task-title">${esc(t.title)}</div>
                     ${priorityBadge}
                   </div>
                   <div class="day-task-meta">
+                    ${t.time ? `<span>${esc(String(t.time).slice(0,5))}</span><span>·</span>` : ''}
                     <span>${esc(t.client || 'sem cliente')}</span>
                     <span>·</span>
                     <span>${esc(taskColumnName(t))}</span>
@@ -6851,7 +6945,11 @@ function calNav(delta){
   render();
   deslizarMes('#main .cal-grid', delta);
 }
-function calToday(){state[calStateKeys().date] = new Date();render();}
+function calToday(){
+  state[calStateKeys().date] = new Date();
+  state[calStateKeys().selected] = null;
+  render();
+}
 
 function renderTable(){
   const projectFilter = state.filter.project || '';
@@ -6911,7 +7009,7 @@ function renderTable(){
       <div class="table-filters">
         <input type="search" class="input search" id="f-search" name="f-search" autocomplete="off" placeholder="Buscar por título, cliente ou notas…" aria-label="Buscar tarefas" value="${esc(state.filter.search)}">
         <select class="select" id="f-project" style="width:auto;">
-          <option value="">Pessoal (minhas tarefas)</option>
+          <option value="">Minhas tarefas</option>
           ${myProjects.map(p=>`<option value="${p.id}" ${projectFilter===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
         </select>
         ${selectedProject ? `
@@ -7181,7 +7279,7 @@ function addTaskTag(raw){
 function commitTagInput(){
   const input = document.getElementById('m-tag-input');
   if(!input || !input.value.trim()) return;
-  addTaskTag(input.value);
+  input.value.split(',').forEach(addTaskTag);
   input.value = '';
 }
 
@@ -7270,8 +7368,11 @@ function aplicarTipoItem(){
 }
 
 function openModal(id, prefillDate, prefillProjectId, prefillKind){
+  // Com um dia aberto no Calendário, a tarefa nova nasce nele.
+  if(!id && !prefillDate && state.view === 'calendar') prefillDate = state.calSelectedDate;
   state.editingId = id || null;
   const tarefaAberta = id ? state.tasks.find(x=>x.id===id) : null;
+  tarefaNaAbertura = tarefaAberta ? {...tarefaAberta} : null;
   tipoItemModal = tarefaAberta ? (tarefaAberta.kind || 'tarefa') : (prefillKind === 'evento' ? 'evento' : 'tarefa');
   const modal = document.getElementById('modal');
   const title = document.getElementById('modal-title');
@@ -7499,6 +7600,21 @@ async function abrirTarefaDoAlarme(id){
   openModal(id);
 }
 
+// Alguém mudou a tarefa enquanto ela estava aberta aqui: Salvar gravava todos
+// os campos e desfazia a mudança do outro. O campo que não foi mexido aqui fica
+// com o valor mais novo; o que os dois mexeram fica com o daqui.
+let tarefaNaAbertura = null;
+function juntarComMudancasDeFora(data, atual){
+  if(!tarefaNaAbertura || tarefaNaAbertura.id !== atual.id) return;
+  const plano = (k, v)=>k === 'tags' ? (v || []).join('\n') : k === 'time' ? String(v || '').slice(0, 5) : k === 'sync_google' ? v !== false : (v || '');
+  for(const k of ['title', 'client', 'status', 'date', 'time', 'priority', 'notes', 'color_id', 'sync_google', 'project_id', 'assigned_to', 'tags']){
+    const era = plano(k, tarefaNaAbertura[k]);
+    if(plano(k, atual[k]) === era || (k in data && plano(k, data[k]) !== era)) continue;
+    data[k] = atual[k];
+    if(k === 'status') data.completed_at = atual.completed_at;
+  }
+}
+
 // Enter duas vezes rápido (ou clique duplo no Salvar) criava a tarefa duas vezes.
 let salvandoTarefa = false;
 
@@ -7543,7 +7659,7 @@ async function salvarTarefaDoModal(title){
     // mostrou o erro). Antes fechava e a pessoa perdia tudo.
     if(!routine) return;
     fecharModalTarefa();render();
-    showToast('Rotina criada');
+    avisarRotinaCriada(routine);
     return;
   }
 
@@ -7556,7 +7672,17 @@ async function salvarTarefaDoModal(title){
     document.getElementById('m-date').focus();
     return;
   }
+  // Hora sem dia não vira alarme nem aparece no calendário.
+  if(document.getElementById('m-time').value && !document.getElementById('m-date').value){
+    showToast('Escolha o dia para usar o horário.', 'erro');
+    document.getElementById('m-date').focus();
+    return;
+  }
   const existingTask = state.editingId ? state.tasks.find(x=>x.id===state.editingId) : null;
+  if(state.editingId && !existingTask){
+    showToast('Esta tarefa foi excluída por outra pessoa. Copie o que precisar antes de fechar.', 'erro');
+    return;
+  }
   // Evento fica na primeira coluna do projeto só para o banco ter um status;
   // ele não aparece no quadro.
   const statusEscolhido = kind === 'evento'
@@ -7593,6 +7719,7 @@ async function salvarTarefaDoModal(title){
   };
   if(selectedTaskTags.length || (existingTask && existingTask.tags && existingTask.tags.length)) data.tags = [...selectedTaskTags];
   if(state.temTipoEvento !== false) data.kind = kind;
+  if(existingTask) juntarComMudancasDeFora(data, existingTask);
   const isNew = !state.editingId;
   let savedTask = null;
   if(state.editingId){
@@ -7608,6 +7735,12 @@ async function salvarTarefaDoModal(title){
   // Falhou: mantém o modal aberto com o que foi digitado. Antes ele fechava e
   // o "Tarefa criada" cobria o toast de erro — falha com cara de sucesso.
   if(!savedTask) return;
+  // O comentário escrito e não enviado sumia ao salvar.
+  const rascunho = document.getElementById('comment-input');
+  if(!isNew && rascunho.value.trim()){
+    await sendComment();
+    if(rascunho.value.trim()){ render(); return; }
+  }
   fecharModalTarefa();render();
   showToast(isNew ? (kind === 'evento' ? 'Evento criado' : 'Tarefa criada') : 'Alterações salvas');
   // Desmarcar o interruptor tem que limpar o evento que ficou para trás —
@@ -7832,7 +7965,8 @@ state.desafio = {days: {}, entries: [], loaded: false, comidaTexto: '', comidaPr
 
 // Quantos dias de comida, relógio e treino ficam carregados.
 const SAUDE_DIAS = 120;
-state.saude = {carregado: false, carregando: false, sincronizando: false, precisaSql: false, erroConexoes: '', metas: null, dias: {}, treinos: [], conexoes: null, fotos: [], chaveNova: null, aba: 'hoje'};
+const saudeVazia = ()=>({carregado: false, carregando: false, sincronizando: false, precisaSql: false, erroConexoes: '', metas: null, dias: {}, treinos: [], conexoes: null, fotos: [], chaveNova: null, tutorial: null, aba: 'hoje', liberadaPara: null, consentiu: false, temDados: false, convidados: undefined});
+state.saude = saudeVazia();
 
 function setDesafioAba(aba){
   state.desafio.aba = aba;
@@ -7845,6 +7979,30 @@ function isDesafioOwner(){
   return !!(session && session.user && (session.user.email || '').toLowerCase() === DESAFIO_EMAIL);
 }
 
+// A Saúde é do dono e de quem ele liberou por email (RFC 0008). Isto só decide
+// o que aparece: quem barra de verdade é o banco, com saude_liberada().
+function temSaude(){
+  return isDesafioOwner() || !!(session && session.user && state.saude.liberadaPara === session.user.id);
+}
+
+function faltaAceitarSaude(){
+  return !isDesafioOwner() && !state.saude.consentiu;
+}
+
+async function conferirAcessoSaude(){
+  const {data, error} = await sb.rpc('saude_liberada');
+  if(error || !session) return temSaude();
+  state.saude.liberadaPara = data === true ? session.user.id : null;
+  setupDesafioNav();
+  if(data !== true){
+    if(state.view === 'saude') state.view = 'dashboard';
+    return false;
+  }
+  const aceite = await sb.from('saude_consentimentos').select('aceito_em').maybeSingle();
+  if(!aceite.error) state.saude.consentiu = !!aceite.data;
+  return true;
+}
+
 // As Metas são de todo mundo; só o Desafio, dentro da mesma seção, é da
 // conta dona.
 function setupDesafioNav(){
@@ -7855,8 +8013,8 @@ function setupDesafioNav(){
   if(mob) mob.hidden = !dono;
   const saude = document.getElementById('saude-nav-item');
   const saudeMob = document.getElementById('saude-btn-mobile');
-  if(saude) saude.hidden = !dono;
-  if(saudeMob) saudeMob.hidden = !dono;
+  if(saude) saude.hidden = !temSaude();
+  if(saudeMob) saudeMob.hidden = !temSaude();
 }
 
 function goDesafio(){
@@ -7882,12 +8040,13 @@ function desafioLinha(r){
 }
 
 async function loadDesafio(){
-  if(!isDesafioOwner()) return;
+  const dono = isDesafioOwner();
+  if(!dono && !await conferirAcessoSaude()) return;
   // A comida vem à parte e só dos últimos meses: são várias linhas por dia, e o
   // Supabase devolve no máximo 1.000 por consulta. Tudo junto, as mais novas
   // sumiriam da tela quando passasse disso.
   const [dias, lanc, comida, metasSaude] = await Promise.all([
-    sb.from('challenge_days').select('day, checks').gte('day', DESAFIO_INICIO).lte('day', DESAFIO_FIM),
+    dono ? sb.from('challenge_days').select('day, checks').gte('day', DESAFIO_INICIO).lte('day', DESAFIO_FIM) : {data: []},
     sb.from('challenge_entries').select('*').neq('kind', 'comida').order('date', {ascending: true}).order('created_at', {ascending: true}),
     sb.from('challenge_entries').select('*').eq('kind', 'comida').gte('date', desafioAddDays(todayIso(), -SAUDE_DIAS)).order('date', {ascending: true}).order('created_at', {ascending: true}),
     sb.from('saude_metas').select('*').maybeSingle()
@@ -7904,6 +8063,7 @@ async function loadDesafio(){
   state.desafio.entries = [...(lanc.data || []), ...(comida.data || [])].map(desafioLinha);
   state.desafio.loaded = true;
   state.desafio.error = false;
+  if(!dono) return;
   await seedDesafioMetas();
   await seedDesafioEstudos();
 }
@@ -8054,25 +8214,44 @@ async function toggleDesafioItem(key){
 // Itens que o próprio app consegue confirmar (peso registrado, proteína
 // batida) se marcam sozinhos; desmarcar continua sendo manual.
 async function desafioMarcarSozinho(key){
+  // O checklist é do Desafio; convidado da Saúde não tem.
+  if(!isDesafioOwner()) return;
   const iso = todayIso();
   if(!desafioItensDoDia(iso).some(i=>i.key === key)) return;
   const atual = new Set(state.desafio.days[iso] || []);
   if(atual.has(key)) return;
+  const era = state.desafio.days[iso];
   atual.add(key);
   state.desafio.days[iso] = atual;
   const {error} = await salvarDesafioDia(iso);
-  if(!error) desafioRerender();
+  if(error) state.desafio.days[iso] = era || new Set();
+  else desafioRerender();
 }
 
-async function inserirDesafio(linha){
+// Clique duplo ou Enter repetido com a rede lenta lançava a comida e o peso duas
+// vezes: o mesmo lançamento ainda a caminho não vai de novo.
+const inserindoDesafio = {};
+function inserirDesafio(linha){
+  const chave = JSON.stringify(linha);
+  if(!inserindoDesafio[chave]) inserindoDesafio[chave] = gravarDesafio(linha).finally(()=>{ delete inserindoDesafio[chave]; });
+  return inserindoDesafio[chave];
+}
+
+async function gravarDesafio(linha){
   const {data, error} = await sb.from('challenge_entries').insert({user_id: session.user.id, ...linha}).select().single();
   if(error){
-    if(['meta','comida','alimento'].includes(linha.kind)) state.desafio.precisaSql = true;
+    console.error(error);
+    // Tabela ou tipo que o banco não conhece é SQL que falta; o resto é rede.
+    if(/^(42P01|42703|23514|PGRST20\d)$/.test(error.code || '')) state.desafio.precisaSql = true;
     return null;
   }
   const e = desafioLinha(data);
   state.desafio.entries.push(e);
   return e;
+}
+
+function avisarNaoLancou(arquivo){
+  showToast(isDesafioOwner() && state.desafio.precisaSql ? `Falta rodar o supabase/${arquivo}` : 'Não deu pra salvar. Confere a conexão e tenta de novo.', 'erro');
 }
 
 // "1.500,50", "1500,50" e "1.500" são do jeito brasileiro; em "1500.50" o ponto
@@ -8117,7 +8296,7 @@ async function addDesafioEntry(kind){
     linha.status = 'aberta';
   }
   const e = await inserirDesafio(linha);
-  if(!e){ showToast(kind === 'meta' ? 'Falta rodar o supabase/desafio_v2.sql' : kind === 'cintura' ? 'Falta rodar o supabase/saude.sql' : 'Não deu pra salvar', 'erro'); return; }
+  if(!e){ avisarNaoLancou(kind === 'cintura' ? 'saude.sql' : 'desafio_v2.sql'); return; }
   if(kind === 'meta') state.desafio.novaMeta = false;
   desafioRerender();
   showToast({peso:'Peso registrado', cintura:'Cintura registrada', freela:'Freela lançado', vaga:'Vaga adicionada', meta:'Meta criada'}[kind]);
@@ -8283,10 +8462,14 @@ const COMIDAS_COM_SEPARADOR = [['agua e sal', 'agua sal'], ['agua com gas', 'agu
 
 function textoComida(s){
   return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/½/g, ' 1/2 ')
+    // "1.000g" é mil; "0.250" continua decimal.
+    .replace(/(?<![\d.,])([1-9]\d{0,2})\.(\d{3})(?!\d)/g, '$1$2')
     .replace(/(\d),(\d)/g, '$1.$2')
     .replace(/(\d)([a-z])/g, '$1 $2')
     .replace(/[^a-z0-9.\/,+;\n ]/g, ' ')
-    .replace(/[ ]+/g, ' ').trim();
+    .replace(/[ ]+/g, ' ')
+    .replace(/(?<![\d./])(\d+) 1\/2(?![\d/])/g, '$1.5').trim();
 }
 
 function singularPalavra(w){
@@ -8385,9 +8568,11 @@ function lerQuantidade(seg){
     if(/^\d+(\.\d+)?$/.test(t)) v = parseFloat(t);
     else if(/^\d+\/\d+$/.test(t)){ const [a, b] = t.split('/').map(Number); v = b ? a / b : null; }
     else if(t in NUMEROS_ESCRITOS) v = NUMEROS_ESCRITOS[t];
+    else if(t === 'duzia') v = 12;
     if(v !== null){
       n = v;
       const prox = singularPalavra(tokens[i+1] || '');
+      if(prox === 'duzia') n *= 12;
       if(['g','gr','grama','ml','kg','l','litro','quilo'].includes(prox) || prox in UNIDADES_GENERICAS || UNIDADES_PORCAO.includes(prox)) unidade = prox;
       break;
     }
@@ -8430,6 +8615,9 @@ function calcularComida(texto){
   let t = textoComida(bruto.includes(':') ? bruto.split(':').pop() : bruto);
   PALAVRAS_DE_REFEICAO.forEach(w=>{ t = t.replace(new RegExp(`(^|[^a-z])${w}($|[^a-z])`, 'g'), ' '); });
   COMIDAS_COM_SEPARADOR.forEach(([de, para])=>{ t = t.replaceAll(de, para); });
+  // "1 litro e meio de leite", "2 pães e meio": o "e" aqui não separa alimentos.
+  t = t.replace(/(^|[^a-z\d.\/])(\d+(?:\.\d+)?|uma?|dois|duas|tres)((?: (?!e\b|com\b|mais\b)[a-z]+)*?) e mei[oa](?= de\b| *(?:[+,;\n]|$))/g,
+    (_, antes, n, resto)=>`${antes}${(NUMEROS_ESCRITOS[n] || Number(n)) + 0.5}${resto}`);
   const lista = alimentosConhecidos();
   const partes = t.split(/\s*(?:[+,;\n]|\be\b|\bcom\b|\bmais\b)\s*/).map(s=>s.trim()).filter(Boolean);
   const itens = [], desconhecidos = [];
@@ -8477,8 +8665,9 @@ function desafioComidaKeydown(e){
 async function addDesafioComida(){
   const p = state.desafio.comidaPreview;
   if(!p || !p.itens.length){ showToast('Não reconheci nenhum alimento', 'erro'); return; }
+  if(p.kcal > 10000){ showToast(`${desafioNum(p.kcal)} kcal de uma vez? Confere a quantidade.`, 'erro'); return; }
   const e = await inserirDesafio({kind:'comida', date: todayIso(), label: p.texto.slice(0, 160), value: Math.round(p.kcal), protein: Math.round(p.prot * 10) / 10});
-  if(!e){ showToast('Falta rodar o supabase/desafio_v2.sql', 'erro'); return; }
+  if(!e){ avisarNaoLancou('desafio_v2.sql'); return; }
   state.desafio.comidaTexto = '';
   state.desafio.comidaPreview = null;
   state.desafio.cadastro = null;
@@ -8492,8 +8681,10 @@ function aposRegistrarComida(e){
   if(protHoje >= metasComida().proteina) desafioMarcarSozinho('proteina');
 }
 
+// Tira só a quantidade do começo. Apagar todo "de" e "da" mudava o nome, e o
+// alimento recém-cadastrado continuava sem ser reconhecido.
 function desafioAbrirCadastro(seg){
-  const nome = seg.replace(/\b\d+(\.\d+)?\b/g, ' ').replace(/\b(g|gr|ml|de|da|do)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const nome = seg.replace(/^(?:\d+(?:[.\/]\d+)?|uma?|dois|duas|tres|meio|meia)\s+/, '').replace(/^(?:kg|gr|g|ml|l)\s+/, '').replace(/^de\s+/, '').trim();
   state.desafio.cadastro = nome || seg;
   desafioRerender();
   setTimeout(()=>{ const el = document.getElementById('desafio-alim-kcal'); if(el) el.focus(); }, 30);
@@ -8501,12 +8692,12 @@ function desafioAbrirCadastro(seg){
 
 async function salvarAlimentoProprio(){
   const nome = document.getElementById('desafio-alim-nome').value.trim();
-  const kcal = parseFloat(String(document.getElementById('desafio-alim-kcal').value).replace(',', '.'));
-  const prot = parseFloat(String(document.getElementById('desafio-alim-prot').value).replace(',', '.'));
+  const kcal = parseFloat(numeroDigitado(document.getElementById('desafio-alim-kcal').value));
+  const prot = parseFloat(numeroDigitado(document.getElementById('desafio-alim-prot').value));
   if(!nome){ showToast('Coloca o nome do alimento', 'erro'); return; }
-  if(isNaN(kcal) || kcal < 0){ showToast('Coloca as calorias de uma porção', 'erro'); return; }
-  const e = await inserirDesafio({kind:'alimento', date: todayIso(), label: nome, value: kcal, protein: isNaN(prot) ? 0 : prot});
-  if(!e){ showToast('Falta rodar o supabase/desafio_v2.sql', 'erro'); return; }
+  if(isNaN(kcal) || kcal < 0 || kcal > 10000){ showToast('Coloca as calorias de uma porção', 'erro'); return; }
+  const e = await inserirDesafio({kind:'alimento', date: todayIso(), label: nome, value: kcal, protein: prot > 0 ? prot : 0});
+  if(!e){ avisarNaoLancou('desafio_v2.sql'); return; }
   state.desafio.cadastro = null;
   if(state.desafio.comidaTexto) state.desafio.comidaPreview = calcularComida(state.desafio.comidaTexto);
   desafioRerender();
@@ -8602,7 +8793,7 @@ function renderDesafioComida(){
   return `
     <div class="glass panel">
       <div class="panel-head">
-        <div class="panel-title">Comida</div>
+        <h2 class="panel-title">Comida</h2>
         <div class="panel-hint">estimativa</div>
       </div>
       <div class="desafio-macros">
@@ -8617,12 +8808,12 @@ function renderDesafioComida(){
       </div>
       ${renderFotoRefeicao()}
       <div class="desafio-form">
-        <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 copo de leite + 1 banana" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
+        <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 banana" aria-label="O que você comeu" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
         <button class="btn-primary" onclick="desafioCalcularComida()">Calcular</button>
       </div>
-      <div class="desafio-refeicoes" role="group" aria-label="Refeições do plano">
+      ${isDesafioOwner() ? `<div class="desafio-refeicoes" role="group" aria-label="Refeições do plano">
         ${DESAFIO_REFEICOES.map((r, i)=>`<button type="button" class="desafio-refeicao" onclick="desafioUsarRefeicao(${i})">${esc(r.nome)}</button>`).join('')}
-      </div>
+      </div>` : ''}
       ${preview}
       ${comidas.length ? `<div class="desafio-list">${[...comidas].reverse().map(c=>`
         <div class="desafio-row">
@@ -8867,7 +9058,8 @@ function renderDesafio(){
 }
 
 // ============================================================================
-//  Saúde — Apple Watch, Hevy e foto da refeição (RFC 0007). Só da conta dona.
+//  Saúde — iPhone, Android, Hevy e foto da refeição (RFC 0007 e 0008). Do dono
+//  e de quem ele liberar; cada um só vê o que é seu.
 //  Comida, peso e cintura são os mesmos lançamentos do Desafio
 //  (challenge_entries); o que vem do relógio e do Hevy tem tabela própria
 //  (supabase/saude.sql) e só as funções em api/saude/ gravam.
@@ -8875,8 +9067,12 @@ function renderDesafio(){
 
 const SAUDE_HEVY_A_CADA = 30 * 60 * 1000;
 const SAUDE_PADRAO = {kcal: 2350, proteina: 140, passos: 8000};
+// Convidado não herda as metas do dono: começa pela referência dos rótulos.
+const SAUDE_PADRAO_CONVIDADO = {kcal: 2000, proteina: 50, passos: 8000};
+const saudePadrao = ()=>isDesafioOwner() ? SAUDE_PADRAO : SAUDE_PADRAO_CONVIDADO;
 const SAUDE_ABAS = [
   {key:'hoje', label:'Hoje'},
+  {key:'analise', label:'Análise'},
   {key:'evolucao', label:'Evolução'},
   {key:'metas', label:'Metas'}
 ];
@@ -8885,15 +9081,15 @@ const FOTO_LADO_MAX = 1280;
 // Quem ainda não salvou metas na Saúde segue com as do Desafio.
 function metasComida(){
   const m = state.saude.metas;
-  return m ? {kcal: m.kcal, proteina: m.proteina} : DESAFIO_METAS;
+  return m ? {kcal: m.kcal, proteina: m.proteina} : isDesafioOwner() ? DESAFIO_METAS : SAUDE_PADRAO_CONVIDADO;
 }
 
 function metaDePassos(){
-  return state.saude.metas ? state.saude.metas.passos : SAUDE_PADRAO.passos;
+  return state.saude.metas ? state.saude.metas.passos : saudePadrao().passos;
 }
 
 function goSaude(){
-  if(!isDesafioOwner()) return;
+  if(!temSaude()) return;
   flushNotesIfPending();
   state.selecting = false;
   state.selected.clear();
@@ -8902,10 +9098,21 @@ function goSaude(){
   window.scrollTo(0,0);
 }
 
+// O render() refaz as abas: sem devolver o foco, quem usa teclado volta ao topo.
 function setSaudeAba(aba){
   state.saude.aba = aba;
   render();
   window.scrollTo(0,0);
+  const el = document.getElementById(`saude-aba-${aba}`);
+  if(el) el.focus({preventScroll: true});
+}
+
+function saudeAbasTeclado(ev){
+  const i = SAUDE_ABAS.findIndex(a=>`saude-aba-${a.key}` === ev.target.id);
+  const para = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: SAUDE_ABAS.length - 1}[ev.key];
+  if(i < 0 || para === undefined) return;
+  ev.preventDefault();
+  setSaudeAba(SAUDE_ABAS[(para + SAUDE_ABAS.length) % SAUDE_ABAS.length].key);
 }
 
 async function apiSaude(rota, corpo){
@@ -8925,7 +9132,7 @@ async function apiSaude(rota, corpo){
 }
 
 async function loadSaude(){
-  if(!isDesafioOwner() || state.saude.carregando) return;
+  if(!temSaude() || state.saude.carregando) return;
   state.saude.carregando = true;
   const desde = desafioAddDays(todayIso(), -SAUDE_DIAS);
   const [metas, dias, treinos, conexoes] = await Promise.all([
@@ -8951,27 +9158,29 @@ async function loadSaude(){
   if(c && c.hevy && Date.now() - new Date(c.hevy_sync_em || 0).getTime() > SAUDE_HEVY_A_CADA) sincronizarHevy(true);
 }
 
-// O iPhone envia quando quer, e a tela só mostrava o que já existia ao abrir.
+// O celular envia quando quer, e a tela só mostrava o que já existia ao abrir.
 // Busca de novo a cada minuto com a Saúde aberta, ao voltar para a aba e ao
-// entrar na tela. Troca só o cartão: um render() apagaria a comida ou o peso
+// entrar na tela. Troca só os cartões do relógio: um render() apagaria a comida ou o peso
 // que a pessoa está digitando.
 const SAUDE_DIAS_A_CADA = 60 * 1000;
 let saudeTimer = null;
 let saudeDiasEm = 0;
 async function atualizarDiasSaude(){
-  if(!session || !isDesafioOwner() || !state.saude.carregado || state.saude.carregando || state.saude.precisaSql || document.hidden) return;
+  if(!session || !temSaude() || !state.saude.carregado || state.saude.carregando || state.saude.precisaSql || document.hidden) return;
   saudeDiasEm = Date.now();
   const {data, error} = await sb.from('saude_dias').select('*').gte('day', desafioAddDays(todayIso(), -1));
   if(error){ console.error(error); return; }
   (data || []).forEach(d=>{ state.saude.dias[d.day] = d; });
-  const cartao = document.getElementById('saude-movimento');
-  if(!cartao) return;
-  const novo = document.createElement('div');
-  novo.innerHTML = renderSaudeMovimento();
-  const el = novo.firstElementChild;
-  if(el.dataset.versao === cartao.dataset.versao) return;
-  cartao.replaceWith(el);
-  if(!semMovimento()) el.animate([{opacity: .4}, {opacity: 1}], {duration: 260, easing: MOV_CURVA});
+  [['saude-relogio', renderSaudeRelogio], ['saude-dicas', renderSaudeDicasHoje]].forEach(([id, desenhar])=>{
+    const cartao = document.getElementById(id);
+    if(!cartao) return;
+    const novo = document.createElement('div');
+    novo.innerHTML = desenhar();
+    const el = novo.firstElementChild;
+    if(el.dataset.versao === cartao.dataset.versao) return;
+    cartao.replaceWith(el);
+    if(!semMovimento()) el.animate([{opacity: .4}, {opacity: 1}], {duration: 260, easing: MOV_CURVA});
+  });
 }
 
 document.addEventListener('visibilitychange', ()=>{
@@ -9439,20 +9648,30 @@ function redesenharConexoes(){
   desenharIntegracoes();
 }
 
-// Relê a situação ao abrir a seção: o último envio do iPhone muda sozinho.
+// Relê a situação ao abrir a seção: o último envio do celular muda sozinho.
 // O número evita que esta leitura desfaça o que a pessoa ligou no meio dela.
 let conexoesSaudeVersao = 0;
 async function carregarConexoesSaude(){
-  if(!isDesafioOwner() || state.saude.carregando) return;
+  if(isDesafioOwner() && state.saude.convidados === undefined) carregarConvidadosSaude();
+  // Quem saiu da lista perde a área, mas ainda pode apagar o que ficou guardado.
+  if(!temSaude()){
+    const {data} = await sb.from('saude_consentimentos').select('aceito_em').maybeSingle();
+    if(state.saude.temDados !== !!data){
+      state.saude.temDados = !!data;
+      desenharIntegracoes();
+    }
+    return;
+  }
+  if(faltaAceitarSaude() || state.saude.carregando) return;
   const versao = conexoesSaudeVersao;
   const {dados, erro} = await apiSaude('conexoes');
   if(versao !== conexoesSaudeVersao) return;
   const antes = state.saude.conexoes;
   if(dados) state.saude.conexoes = dados;
   state.saude.erroConexoes = erro || '';
-  const chegou = dados && antes && antes.iphone && !antes.iphone_recebido_em && dados.iphone_recebido_em;
+  const chegou = dados && antes && !antes.iphone_recebido_em && dados.iphone_recebido_em;
   if(chegou){
-    showToast('O iPhone mandou os primeiros dados');
+    showToast('O celular mandou os primeiros dados');
     if(state.view === 'saude') atualizarDiasSaude();
   }
   // Com o tutorial aberto isto roda a cada 5s: redesenhar sem mudança reiniciaria
@@ -9467,7 +9686,7 @@ let envioIphoneTimer = null;
 function esperandoIphone(){
   const c = state.saude.conexoes;
   return document.getElementById('settings-modal').classList.contains('open') && secaoConfig === 'integracoes'
-    && state.saude.tutorial && c && c.iphone && !c.iphone_recebido_em;
+    && state.saude.tutorial && c && !c.iphone_recebido_em;
 }
 function vigiarEnvioIphone(){
   clearTimeout(envioIphoneTimer);
@@ -9513,10 +9732,99 @@ async function desligarHevy(){
   acaoConexaoSaude({acao: 'desligar_hevy'}, 'Hevy desconectado');
 }
 
+// Só pergunta se algo já funciona: a chave nova derruba a que está em uso.
 async function gerarChaveIphone(){
   const c = state.saude.conexoes;
-  if(c && c.iphone && !await confirmar('A chave atual para de funcionar na hora. Você vai precisar trocar no iPhone.', {title: 'Gerar outra chave?', okLabel: 'Gerar'})) return;
-  if(await acaoConexaoSaude({acao: 'gerar_chave_iphone'})) irPassoIphone(0);
+  if(c && c.iphone_recebido_em && !await confirmar('O envio atual para na hora, até você configurar o celular de novo.', {title: 'Conectar de novo?', okLabel: 'Conectar de novo'})) return false;
+  return !!await acaoConexaoSaude({acao: 'gerar_chave_iphone'});
+}
+
+/* Saúde do celular pelo app grátis ------------------------------------------ */
+// A conexão é uma só por pessoa. Os nomes com "iphone" vêm de antes do Android.
+
+const noIphone = ()=>/iPhone/.test(navigator.userAgent);
+const noAndroid = ()=>/Android/.test(navigator.userAgent);
+const APP_ANDROID = 'https://github.com/mcnaveen/health-connect-webhook/releases/latest/download/app-foss-release.apk';
+
+// O app do Android importa um arquivo pronto, então ninguém copia endereço nem
+// chave. -1 manda o total do dia, 0 manda tudo e 10 resume de 10 em 10 minutos.
+function configAndroid(){
+  return {
+    appVersion: 1,
+    exportedAt: Date.now(),
+    webhookConfigs: [{url: `${location.origin}/api/saude/android`, name: 'samyest.mind', headers: {Authorization: `Bearer ${state.saude.chaveNova}`}, isEnabled: true}],
+    enabledDataTypes: ['STEPS', 'SLEEP', 'HEART_RATE', 'HEART_RATE_VARIABILITY', 'RESTING_HEART_RATE', 'ACTIVE_CALORIES', 'TOTAL_CALORIES', 'WEIGHT', 'EXERCISE', 'DISTANCE'],
+    syncMode: 'INTERVAL',
+    syncIntervalMinutes: 60,
+    dataTypeResolutions: {STEPS: -1, ACTIVE_CALORIES: -1, TOTAL_CALORIES: -1, HEART_RATE: 10, HEART_RATE_VARIABILITY: 10, SLEEP: 0},
+    timestampStyle: 'LOCAL',
+    bucketDedup: true
+  };
+}
+
+async function baixarConfigAndroid(){
+  if(!state.saude.chaveNova && !await gerarChaveIphone()) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(configAndroid())], {type: 'application/json'}));
+  a.download = 'samyest-mind-saude.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+  showToast('Configuração baixada');
+}
+
+// No computador a chave não serve para nada: quem precisa dela é o celular. Quem
+// já criou uma e voltou para ver se chegou não pode perdê-la só por abrir a tela.
+async function conectarIphone(){
+  const c = state.saude.conexoes;
+  if(noIphone() && !state.saude.chaveNova && !(c && c.iphone) && !await gerarChaveIphone()) return;
+  abrirTutorialIphone({modo: 'app', passo: 0, de: null});
+}
+
+async function conectarPeloAtalhos(){
+  if(!state.saude.chaveNova && !await gerarChaveIphone()) return;
+  abrirTutorialIphone({modo: 'atalhos', passo: 0, de: 0});
+}
+
+function renderEnvioIphone(){
+  const veio = state.saude.conexoes.iphone_recebido_em;
+  return `
+    <div class="tut-envio ${veio ? 'chegou' : ''}" role="status">
+      ${iconeTut('iphone')}<div class="tut-fio"></div>${iconeTut('tela')}
+      <p>${veio ? `Chegou! Último envio às ${new Date(veio).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}.` : 'Esperando o celular. Esta tela avisa sozinha quando chegar.'}</p>
+    </div>`;
+}
+
+function renderConectarIphone(){
+  const passo = (titulo, texto, botoes, resto)=>`<li><strong>${titulo}</strong><p>${texto}</p>${botoes ? `<div class="set-integracao-acoes">${botoes}</div>` : ''}${resto || ''}</li>`;
+  const chave = state.saude.chaveNova;
+  const c = state.saude.conexoes;
+  const passos = noAndroid() ? [
+    passo('Instale o app grátis', 'É o <b>HC Webhook</b>. Na Play Store ele é pago; este link baixa a versão grátis, do próprio autor. Quando terminar de baixar, toque no arquivo e em <b>Instalar</b>. O Android pergunta se pode instalar pelo navegador: permita e volte.', `<a class="btn-primary" href="${APP_ANDROID}" rel="noopener noreferrer">Baixar o app</a>`),
+    passo('Importe a configuração', 'Baixe o arquivo aqui embaixo: ele liga o app à sua conta. No app, abra <b>Configurações</b>, <b>Backup de configurações</b>, <b>Importar</b> e <b>Escolha Arquivo e Importar</b>. O arquivo é o <b>samyest-mind-saude.json</b>, em Downloads.', `<button class="btn-primary" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outra configuração' : 'Baixar configuração'}</button>`, `<p class="tut-nota">${!chave && c.iphone ? 'O arquivo que você já baixou deixa de valer. ' : ''}Ele tem a sua chave: não mande para ninguém e apague depois de importar.</p>`),
+    passo('Libere os dados e sincronize', 'No app, toque em <b>Permitir acesso</b> e ative tudo. Em <b>Início</b>, toque em <b>Sincronizar agora</b>, escolha <b>Últimos 30 dias</b> e confirme. Daí em diante ele envia sozinho, de hora em hora.')
+  ] : !noIphone() ? [
+    passo('Abra este site no celular', 'Serve iPhone ou Android. É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
+    passo('Vá em Configurações → Integrações', 'É esta mesma tela.'),
+    passo('Toque em Conectar', 'São três passos, tudo grátis.')
+  ] : [
+    passo('Instale o app grátis', 'É o <b>Actually Free Health Data</b>, em inglês. Sem assinatura, conta ou anúncio.', '<a class="btn-primary" href="https://apps.apple.com/br/app/id6847408042" target="_blank" rel="noopener noreferrer">Abrir na App Store</a>'),
+    passo('Libere os dados', 'No app, toque em <b>Get started</b> e deixe tudo ligado. Toque em <b>Allow Health access</b> e ative tudo no aviso da Apple.'),
+    passo('Cole o endereço e a chave', 'Abra <b>Destinations</b> e toque em <b>Webhook</b>. O endereço vai em <b>URL</b>. A chave vai mais abaixo, onde está escrito <b>Bearer</b>, dentro de <b>Authorization</b>.', '', `
+      ${acaoTut('url', 'var(--palette-8)', 'Webhook', [
+        ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="btn-secondary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
+        ['Bearer', `<input class="tut-copia" id="saude-cabecalho" aria-label="Chave (Bearer)" value="${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" id="iphone-chave" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '<button class="btn-secondary" id="iphone-chave" onclick="gerarChaveIphone()">Criar chave</button>']
+      ])}
+      <p>${chave ? 'Copie a chave antes de fechar esta tela. ' : ''}Toque em <b>Send test</b>: ficou verde, toque em <b>Save</b>. Daí em diante ele envia sozinho.</p>`)
+  ];
+  return `
+    <div class="tut" id="tut-iphone" role="group" aria-label="Conectar a saúde do celular">
+      <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${noIphone() || noAndroid() ? 'Conecte em três passos' : 'Continue no celular'}</h5>
+      <ol class="tut-lista">${passos.join('')}</ol>
+      ${renderEnvioIphone()}
+    </div>
+    <p class="tut-outro">${noAndroid()
+      ? 'Sincronizou e não veio nada? O app do seu relógio (Samsung Health, Google Fit, Zepp) precisa estar ligado ao <b>Health Connect</b>, onde o Android junta os dados de saúde. A opção fica nas configurações desse app.'
+      : `${noIphone() ? 'Prefere não instalar nada?' : 'No iPhone, prefere não instalar nada?'} Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, também grátis e mais demorado.`}</p>`;
 }
 
 /* Tutorial da Saúde da Apple ---------------------------------------------- */
@@ -9557,22 +9865,15 @@ const PASSOS_IPHONE = [
       ['Cabeçalhos', v('Authorization')],
       ['Valor', `<input class="tut-copia" id="saude-cabecalho" aria-label="Valor do cabeçalho Authorization" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '']
     ])}
-    <p class="tut-texto">${chave ? 'Copie a chave antes de fechar as Configurações: depois ela não aparece mais.' : 'A chave só pode ser copiada logo depois de criada. Se você não copiou, gere outra.'}</p>`;
+    <p class="tut-texto">${chave ? 'Copie a chave antes de fechar as Configurações: depois ela não aparece mais.' : 'A chave só pode ser copiada logo depois de criada. Se você não copiou, <button class="saude-link" onclick="gerarChaveIphone()">gere outra</button>.'}</p>`;
   }},
-  {titulo: 'Mande um teste', corpo: ()=>{
-    const c = state.saude.conexoes;
-    const veio = c && c.iphone_recebido_em;
-    return `
+  {titulo: 'Mande um teste', corpo: ()=>`
     <p class="tut-texto">Ainda na mesma ação, escolha o corpo <strong>JSON</strong>, adicione um campo de texto e toque em ▶ para executar.</p>
     ${acaoTut('url', 'var(--palette-8)', 'Obter Conteúdo de URL', [
       ['Corpo', '<span class="tut-valor">JSON</span>'],
       ['passos', '<span class="tut-valor">1</span>']
     ])}
-    <div class="tut-envio ${veio ? 'chegou' : ''}" role="status">
-      ${iconeTut('iphone')}<div class="tut-fio"></div>${iconeTut('tela')}
-      <p>${veio ? `Chegou! Último envio às ${new Date(veio).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}.` : 'Esperando o iPhone. Esta tela avisa sozinha quando chegar.'}</p>
-    </div>`;
-  }},
+    ${renderEnvioIphone()}`},
   {titulo: 'Troque o teste pelos dados do relógio', corpo: ()=>`
     <p class="tut-texto">Antes da ação de URL, adicione esta busca. Depois troque o <strong>1</strong> do campo <strong>passos</strong> pelo resultado dela.</p>
     ${acaoTut('coracao', 'var(--danger)', 'Buscar Amostras de Saúde', [
@@ -9616,14 +9917,17 @@ function tutorialIphone(){
         ${ultimo ? '<button class="btn-primary" onclick="fecharTutorialIphone()">Concluir</button>' : `<button class="btn-primary" onclick="irPassoIphone(${t.passo + 1})">Próximo</button>`}
       </div>
     </div>
-    <details class="tut-outro"><summary>Prefiro um app pronto</summary>
-      <p>O Health Auto Export faz o mesmo sem montar atalho e também manda os treinos, mas o envio automático é pago. Nele, crie uma automação REST API em JSON, agrupada por dia, com o endereço e o cabeçalho do passo 2.</p>
-    </details>`;
+    <p class="tut-outro">Muito passo? <button class="saude-link" onclick="abrirTutorialIphone({modo: 'app', passo: 0, de: null})">Conectar com o app grátis</button> é mais rápido.</p>`;
 }
 
 function irPassoIphone(passo){
   const t = state.saude.tutorial;
-  state.saude.tutorial = {passo, de: t ? t.passo : passo};
+  abrirTutorialIphone({modo: 'atalhos', passo, de: t ? t.passo : passo});
+}
+
+function abrirTutorialIphone(novo){
+  const t = state.saude.tutorial;
+  state.saude.tutorial = novo;
   desenharIntegracoes();
   state.saude.tutorial.de = null;
   const bloco = document.getElementById('tut-iphone');
@@ -9638,7 +9942,7 @@ function irPassoIphone(passo){
 function fecharTutorialIphone(){
   state.saude.tutorial = null;
   desenharIntegracoes();
-  const botao = document.getElementById('iphone-tutorial');
+  const botao = document.getElementById('iphone-conectar');
   if(botao) botao.focus();
 }
 
@@ -9658,8 +9962,112 @@ async function copiarChaveIphone(){
 }
 
 async function desligarIphone(){
-  if(!await confirmar('O iPhone para de conseguir enviar. O que já veio continua aqui.', {title: 'Desconectar o iPhone?', okLabel: 'Desconectar'})) return;
-  acaoConexaoSaude({acao: 'desligar_iphone'}, 'iPhone desconectado');
+  if(!await confirmar('Ele para de conseguir enviar. O que já veio continua aqui.', {title: 'Desconectar o celular?', okLabel: 'Desconectar'})) return;
+  state.saude.tutorial = null;
+  acaoConexaoSaude({acao: 'desligar_iphone'}, 'Celular desconectado');
+}
+
+/* Convidados, consentimento e apagar (RFC 0008, SEC-096) ------------------- */
+
+async function carregarConvidadosSaude(){
+  const {data, error} = await sb.from('saude_convidados').select('email').order('email', {ascending: true});
+  if(error) console.error(error);
+  state.saude.convidados = error ? null : (data || []).map(c=>c.email);
+  desenharConvidadosSaude();
+}
+
+function desenharConvidadosSaude(){
+  const wrap = document.getElementById('saude-convidados');
+  if(!wrap) return;
+  if(!isDesafioOwner()){ wrap.innerHTML = ''; return; }
+  const lista = state.saude.convidados;
+  const antigo = document.getElementById('saude-convidado');
+  const digitado = antigo ? antigo.value : '';
+  wrap.innerHTML = `
+    <div class="set-integracao">
+      <div class="set-integracao-topo"><h4 class="set-sub-titulo">Quem pode usar a Saúde</h4></div>
+      <p class="set-painel-desc">A pessoa entra com a conta dela no samyest.mind e vê só os próprios dados. Você não vê os dela.</p>
+      ${lista === null ? '<div class="desafio-aviso">Isto precisa do <strong>supabase/saude_convidados.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>' : `
+      <div class="desafio-form">
+        <input class="input" type="email" id="saude-convidado" placeholder="Email da conta dela" aria-label="Email de quem vai usar a Saúde" autocomplete="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();liberarSaude();}">
+        <button class="btn-secondary" onclick="liberarSaude()">Liberar</button>
+      </div>
+      ${lista && lista.length ? `<div class="desafio-list saude-convidados">${lista.map(e=>`
+        <div class="desafio-row"><span class="desafio-row-label">${esc(e)}</span><button class="desafio-del" data-email="${esc(e)}" onclick="removerDaSaude(this.dataset.email)" title="Remover" aria-label="Remover ${esc(e)}">×</button></div>`).join('')}</div>` : ''}`}
+    </div>`;
+  const campo = document.getElementById('saude-convidado');
+  if(campo) campo.value = digitado;
+}
+
+async function liberarSaude(){
+  const campo = document.getElementById('saude-convidado');
+  const email = campo.value.trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showToast('Confere o email', 'erro'); campo.focus(); return; }
+  if(email === DESAFIO_EMAIL){ showToast('Essa conta já é a sua', 'erro'); return; }
+  if((state.saude.convidados || []).includes(email)){ showToast('Esse email já está liberado', 'erro'); return; }
+  const {error} = await sb.from('saude_convidados').insert({email});
+  if(error){ showToast('Não deu pra liberar. Tenta de novo.', 'erro'); return; }
+  campo.value = '';
+  state.saude.convidados = [...(state.saude.convidados || []), email].sort();
+  desenharConvidadosSaude();
+  document.getElementById('saude-convidado').focus();
+  showToast('Liberado. A Saúde aparece quando a pessoa abrir ou recarregar o site.');
+}
+
+async function removerDaSaude(email){
+  if(!await confirmar('A pessoa perde a área e o celular dela para de enviar. Os dados ficam guardados e voltam se você liberar de novo.', {title: `Remover ${email}?`, okLabel: 'Remover'})) return;
+  const {error} = await sb.from('saude_convidados').delete().eq('email', email);
+  if(error){ showToast('Não deu pra remover. Tenta de novo.', 'erro'); return; }
+  state.saude.convidados = (state.saude.convidados || []).filter(e=>e !== email);
+  desenharConvidadosSaude();
+  showToast('Acesso removido');
+}
+
+function renderSaudeConsentimento(){
+  return `
+    <div class="saude-tela">
+      <div class="desafio-topo"><h1>Saúde</h1><p class="desafio-resumo">você foi convidado para usar esta área</p></div>
+      <div class="glass panel saude-aceite">
+        <div class="panel-head"><h2 class="panel-title">Antes de começar</h2></div>
+        <ul class="saude-leitura">
+          <li><strong>O que fica guardado:</strong> passos, calorias, sono, batimentos, peso e treinos que o seu celular enviar, e a comida e as medidas que você registrar.</li>
+          <li><strong>Quem vê:</strong> só você, com a sua conta. O responsável pelo aplicativo cuida do banco de dados, mas não tem uma tela com os seus números.</li>
+          <li><strong>Foto da refeição:</strong> vai para o Gemini, do Google, que estima as calorias. O aplicativo não guarda a foto, mas o Google pode usar para melhorar os produtos dele.</li>
+          <li><strong>Mudou de ideia:</strong> dá para apagar tudo em Configurações, na seção Integrações.</li>
+        </ul>
+        <div class="saude-aceite-acoes">
+          <button class="btn-primary" id="saude-aceitar" onclick="aceitarSaude()">Aceito guardar meus dados de saúde</button>
+          <a href="privacidade.html" target="_blank" rel="noopener">Ler a política de privacidade</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function aceitarSaude(){
+  const botao = document.getElementById('saude-aceitar');
+  if(botao) botao.disabled = true;
+  const {error} = await sb.from('saude_consentimentos').insert({user_id: session.user.id});
+  // 23505: já tinha aceitado em outra aba.
+  if(error && error.code !== '23505'){
+    if(botao) botao.disabled = false;
+    showToast('Não deu pra salvar. Tenta de novo.', 'erro');
+    return;
+  }
+  state.saude.consentiu = true;
+  render();
+  window.scrollTo(0,0);
+}
+
+async function apagarMinhaSaude(){
+  if(!await confirmar('Apaga passos, sono, batimentos, treinos, comida, medidas e metas da Saúde, e desconecta o celular. Não dá para desfazer.', {title: 'Apagar meus dados de saúde?', okLabel: 'Apagar tudo'})) return;
+  const {error} = await sb.rpc('apagar_minha_saude');
+  if(error){ showToast('Não deu pra apagar. Tenta de novo.', 'erro'); return; }
+  conexoesSaudeVersao++;
+  state.saude = Object.assign(saudeVazia(), {liberadaPara: state.saude.liberadaPara});
+  state.desafio.entries = [];
+  render();
+  desenharIntegracoes();
+  showToast('Dados de saúde apagados');
 }
 
 async function copiarSaude(id){
@@ -9676,7 +10084,9 @@ async function copiarSaude(id){
 async function salvarMetasSaude(){
   const ler = (id)=>parseInt(String(document.getElementById(id).value).replace(/\D/g, ''), 10);
   const m = {kcal: ler('saude-meta-kcal'), proteina: ler('saude-meta-prot'), passos: ler('saude-meta-passos')};
-  const altura = ler('saude-meta-altura');
+  // "175,5" e "1,75" valem 175.
+  const alt = parseFloat(String(document.getElementById('saude-meta-altura').value).replace(',', '.'));
+  const altura = Math.floor(alt > 0 && alt < 3 ? Math.round(alt * 100) : alt) || 0;
   if(!(m.kcal >= 1500 && m.kcal <= 5000)){ showToast('Calorias entre 1.500 e 5.000. Menos que isso, só com nutricionista.', 'erro'); return; }
   if(!(m.proteina >= 40 && m.proteina <= 300)){ showToast('Proteína entre 40 e 300g', 'erro'); return; }
   if(!(m.passos >= 1000 && m.passos <= 40000)){ showToast('Passos entre 1.000 e 40.000', 'erro'); return; }
@@ -9696,9 +10106,17 @@ function treinosDaSaude(){
   const fimDe = (t)=>new Date(t.fim || t.inicio).getTime();
   const iniDe = (t)=>new Date(t.inicio).getTime();
   const hevy = state.saude.treinos.filter(t=>t.fonte === 'hevy').map(t=>({...t}));
-  const soltos = state.saude.treinos.filter(t=>t.fonte === 'apple').filter(a=>{
+  // No Android dois apps podem guardar a mesma corrida: fica a que tem mais dados.
+  const dados = (t)=>['distancia_km', 'fc_media', 'fc_max', 'kcal'].filter(k=>saudeTem(t[k])).length;
+  const perto = (a, b)=>Math.abs(a - b) < 5 * 60000;
+  const doCelular = state.saude.treinos.filter(t=>t.fonte !== 'hevy').sort((a, b)=>dados(b) - dados(a))
+    .filter((t, i, l)=>t.fonte !== 'android' || !l.slice(0, i).some(o=>o.fonte === 'android' && perto(iniDe(o), iniDe(t)) && perto(fimDe(o), fimDe(t))));
+  const soltos = doCelular.filter(a=>{
     const par = hevy.find(h=>iniDe(a) <= fimDe(h) && iniDe(h) <= fimDe(a));
-    if(par) par.kcal = Math.max(par.kcal || 0, a.kcal || 0) || null;
+    if(par){
+      par.kcal = Math.max(par.kcal || 0, a.kcal || 0) || null;
+      ['distancia_km', 'fc_media', 'fc_max'].forEach(k=>{ if(!saudeTem(par[k])) par[k] = a[k]; });
+    }
     return !par;
   });
   return [...hevy, ...soltos].sort((a, b)=>iniDe(b) - iniDe(a));
@@ -9709,10 +10127,19 @@ function comidaDoDia(iso){
   return {n: l.length, kcal: l.reduce((s, c)=>s + (c.value || 0), 0), prot: l.reduce((s, c)=>s + (c.protein || 0), 0)};
 }
 
+// O peso do app Saúde entra nos dias em que a pessoa não registrou um aqui.
+function medidasDaSaude(kind){
+  const minhas = desafioDoTipo(kind);
+  if(kind !== 'peso') return minhas;
+  const tem = new Set(minhas.map(e=>e.date));
+  const doIphone = Object.values(state.saude.dias).filter(d=>Number(d.peso_kg) && !tem.has(d.day)).map(d=>({date: d.day, value: Number(d.peso_kg), doIphone: true}));
+  return [...minhas, ...doIphone].sort((a, b)=>a.date.localeCompare(b.date));
+}
+
 // Diferença entre a última medida e a mais antiga dos últimos 35 dias. Menos
 // de duas semanas entre elas é variação de água e de fita, não tendência.
 function tendenciaSaude(kind){
-  const l = desafioDoTipo(kind).filter(e=>e.date >= desafioAddDays(todayIso(), -35));
+  const l = medidasDaSaude(kind).filter(e=>e.date >= desafioAddDays(todayIso(), -35));
   if(l.length < 2) return null;
   const a = l[0], b = l[l.length - 1];
   const dias = desafioDiff(a.date, b.date);
@@ -9751,33 +10178,359 @@ function leituraDaSemana(){
   return linhas;
 }
 
+/* Análises: regras fixas sobre os dados da própria pessoa. Rodam no navegador e
+   nada sai daqui. Cada uma só fala com dias suficientes, compara com o normal
+   dela ou com uma recomendação pública, e nunca dá nome de doença. */
+
+const SAUDE_FONTES = {
+  sono: {nome:'CDC', url:'https://www.cdc.gov/sleep/about/'},
+  exercicio: {nome:'OMS', url:'https://www.who.int/news-room/fact-sheets/detail/physical-activity'},
+  coracao: {nome:'Cleveland Clinic', url:'https://my.clevelandclinic.org/health/articles/heart-rate'}
+};
+
+// Valores de um campo entre "de" e "ate" dias atrás, sem os dias vazios.
+function saudeValores(key, de, ate){
+  const l = [];
+  for(let n = de; n <= ate; n++){
+    const d = state.saude.dias[desafioAddDays(todayIso(), -n)];
+    if(d && saudeTem(d[key])) l.push(Number(d[key]));
+  }
+  return l;
+}
+const saudeMedia = (l)=>l.reduce((s, v)=>s + v, 0) / l.length;
+
+// tipo: ajustar (vale mudar algo), padrao (só para saber) ou bom.
+function analisesSaude(){
+  const lista = [];
+  const add = (tipo, titulo, texto, dica, fonte)=>lista.push({tipo, titulo, texto, dica: dica || '', fonte: SAUDE_FONTES[fonte] || null});
+  const hoje = state.saude.dias[todayIso()] || {};
+
+  const repouso = saudeValores('fc_repouso', 0, 2), repousoNormal = saudeValores('fc_repouso', 7, 28);
+  const repousoSemana = saudeValores('fc_repouso', 0, 6);
+  if(repousoSemana.length >= 4 && saudeMedia(repousoSemana) > 100){
+    add('ajustar', `Coração em repouso em ${desafioNum(saudeMedia(repousoSemana))} bpm`, 'Na maioria dos adultos fica entre 60 e 100. O relógio pode errar, mas a semana inteira acima disso merece atenção.', 'Mostra esse número pra um médico. Com dor no peito, falta de ar ou desmaio, procura atendimento na hora.', 'coracao');
+  }else if(repouso.length >= 2 && repousoNormal.length >= 7 && saudeMedia(repouso) - saudeMedia(repousoNormal) >= 5){
+    add('ajustar', `Coração em repouso ${desafioNum(saudeMedia(repouso) - saudeMedia(repousoNormal))} bpm acima do seu normal`, `Seu normal é ${desafioNum(saudeMedia(repousoNormal))} bpm. Noite ruim, álcool, estresse, treino pesado ou um resfriado começando costumam subir esse número.`, 'Pega leve hoje e dorme mais cedo. Se passar de uma semana assim ou vier com sintomas, fala com um médico.', 'coracao');
+  }
+
+  const sono = saudeValores('sono_min', 0, 6);
+  if(saudeTem(hoje.sono_min) && Number(hoje.sono_min) < 360){
+    add('ajustar', `Noite curta: ${saudeHoras(hoje.sono_min)}`, 'Com pouco sono, treino pesado rende menos e a fome costuma aumentar.', 'Se der, troca o treino pesado por um leve, corta o café no fim da tarde e deita mais cedo.');
+  }
+  if(sono.length >= 4){
+    const m = saudeMedia(sono);
+    if(m < 420){
+      add('ajustar', `Média de ${saudeHoras(m)} de sono por noite`, `O recomendado pra adultos é 7 horas ou mais. Faltam uns ${desafioNum(Math.max(5, Math.round((420 - m) / 5) * 5))} minutos por noite.`, 'Adianta a hora de deitar em 15 minutos por vez, em vez de tentar tudo de uma noite pra outra.', 'sono');
+    }else{
+      add('bom', `Sono em dia: média de ${saudeHoras(m)}`, 'Você está nas 7 horas ou mais recomendadas pra adultos.', '', 'sono');
+    }
+    const menor = Math.min(...sono), maior = Math.max(...sono);
+    if(maior - menor >= 180) add('ajustar', 'Seu sono varia muito de uma noite pra outra', `Nesta semana foi de ${saudeHoras(menor)} a ${saudeHoras(maior)}.`, 'Escolhe uma hora fixa pra acordar, inclusive no fim de semana. A hora de dormir se ajusta atrás dela.');
+  }
+
+  const exercicio = saudeValores('exercicio_min', 0, 6);
+  if(exercicio.length >= 4){
+    const total = exercicio.reduce((s, v)=>s + v, 0);
+    if(total < 150) add('ajustar', `${desafioNum(total)} minutos de exercício em 7 dias`, 'A recomendação é de pelo menos 150 minutos por semana de atividade moderada.', 150 - total > 45 ? `Faltam ${desafioNum(150 - total)} minutos: dá pra dividir em ${Math.ceil((150 - total) / 30)} caminhadas rápidas de até meia hora.` : `Uma caminhada rápida de ${desafioNum(150 - total)} minutos fecha a semana.`, 'exercicio');
+    else add('bom', `${desafioNum(total)} minutos de exercício em 7 dias`, 'Passou dos 150 minutos por semana recomendados.', '', 'exercicio');
+  }
+
+  const treinos = treinosDaSaude().map(t=>({dia: desafioIso(new Date(t.inicio)), forca: t.fonte === 'hevy' || /muscula|funcional|for[çc]a|strength/i.test(t.titulo)}));
+  if(treinos.length){
+    const semana = treinos.filter(t=>t.dia > desafioAddDays(todayIso(), -7));
+    const comForca = new Set(semana.filter(t=>t.forca).map(t=>t.dia)).size;
+    if(comForca >= 2) add('bom', `Treino de força em ${comForca} dias da semana`, 'Você está nos 2 dias ou mais recomendados.', '', 'exercicio');
+    else add('ajustar', comForca ? 'Só 1 treino de força nesta semana' : 'Nenhum treino de força nesta semana', 'O recomendado é 2 dias ou mais, com os principais grupos musculares.', 'Marca o próximo treino agora, com dia e hora.', 'exercicio');
+    const dias = new Set(treinos.map(t=>t.dia));
+    if([1,2,3,4,5,6,7].every(n=>dias.has(desafioAddDays(todayIso(), -n)))) add('ajustar', 'Sete dias seguidos de treino', 'O músculo se recupera no descanso.', 'Tira um dia leve: caminhada ou alongamento já basta.');
+  }
+
+  const passos = saudeValores('passos', 1, 7), passosAntes = saudeValores('passos', 8, 14), meta = metaDePassos();
+  const faltam = meta - Number(hoje.passos || 0);
+  if(saudeTem(hoje.passos) && faltam > 0 && faltam <= 3000 && new Date().getHours() >= 15){
+    add('ajustar', `Faltam ${desafioNum(faltam)} passos pra meta de hoje`, `Você já fez ${desafioNum(hoje.passos)} de ${desafioNum(meta)}.`, `Uma caminhada de uns ${Math.max(5, Math.ceil(faltam / 500) * 5)} minutos fecha a conta.`);
+  }
+  if(passos.length >= 4){
+    const m = saudeMedia(passos), bateu = passos.filter(v=>v >= meta).length;
+    if(m >= meta) add('bom', `Média de ${desafioNum(m)} passos por dia`, `Acima da sua meta de ${desafioNum(meta)}. Você bateu em ${bateu} de ${passos.length} dias.`);
+    else add('ajustar', `Média de ${desafioNum(m)} passos por dia`, `Sua meta é ${desafioNum(meta)}, e você bateu em ${bateu} de ${passos.length} dias.`, 'Dez minutos andando depois do almoço e do jantar somam uns 2.000 passos.');
+    if(passosAntes.length >= 4){
+      const dif = Math.round((m / saudeMedia(passosAntes) - 1) * 100);
+      if(Math.abs(dif) >= 20) add('padrao', `Você andou ${Math.abs(dif)}% ${dif > 0 ? 'mais' : 'menos'} que na semana anterior`, `Foram ${desafioNum(m)} passos por dia, contra ${desafioNum(saudeMedia(passosAntes))}.`);
+    }
+  }
+
+  const vfc = saudeValores('vfc_ms', 0, 6), vfcNormal = saudeValores('vfc_ms', 7, 28);
+  if(vfc.length >= 4 && vfcNormal.length >= 7){
+    const dif = Math.round((saudeMedia(vfc) / saudeMedia(vfcNormal) - 1) * 100);
+    if(dif <= -20) add('padrao', `Variabilidade do coração ${-dif}% abaixo do seu normal`, `Está em ${desafioNum(saudeMedia(vfc))} ms, contra ${desafioNum(saudeMedia(vfcNormal))} ms nas semanas anteriores. Costuma cair com cansaço, estresse ou pouco sono. Um dia sozinho não quer dizer nada.`);
+    else if(dif >= 20) add('padrao', `Variabilidade do coração ${dif}% acima do seu normal`, `Está em ${desafioNum(saudeMedia(vfc))} ms, contra ${desafioNum(saudeMedia(vfcNormal))} ms nas semanas anteriores. Costuma subir quando você está descansado.`);
+  }
+
+  const mes = Array.from({length: 30}, (_, n)=>({iso: desafioAddDays(todayIso(), -n), n})).map(x=>({...x, d: state.saude.dias[x.iso]})).filter(x=>x.d);
+  const comparar = (campo, curto)=>mes.filter(x=>saudeTem(x.d.sono_min) && saudeTem(x.d[campo]) && (campo !== 'passos' || x.n > 0) && (curto ? x.d.sono_min < 390 : x.d.sono_min >= 420)).map(x=>Number(x.d[campo]));
+  const fcCurto = comparar('fc_repouso', true), fcBom = comparar('fc_repouso', false);
+  if(fcCurto.length >= 4 && fcBom.length >= 4 && saudeMedia(fcCurto) - saudeMedia(fcBom) >= 2){
+    add('padrao', `Quando dorme menos de 6h30, seu coração em repouso sobe ${desafioNum(saudeMedia(fcCurto) - saudeMedia(fcBom))} bpm`, `Comparação entre ${fcCurto.length} noites curtas e ${fcBom.length} com 7 horas ou mais, nos últimos 30 dias.`);
+  }
+  const psCurto = comparar('passos', true), psBom = comparar('passos', false);
+  if(psCurto.length >= 4 && psBom.length >= 4 && saudeMedia(psCurto) / saudeMedia(psBom) <= 0.8){
+    add('padrao', `Depois de noite curta você anda ${Math.round((1 - saudeMedia(psCurto) / saudeMedia(psBom)) * 100)}% menos`, `Comparação entre ${psCurto.length} noites com menos de 6h30 e ${psBom.length} com 7 horas ou mais, nos últimos 30 dias.`);
+  }
+  const doFimDeSemana = (x)=>[0, 6].includes(desafioDate(x.iso).getDay());
+  const cheios = mes.filter(x=>x.n > 0 && saudeTem(x.d.passos));
+  const fds = cheios.filter(doFimDeSemana).map(x=>Number(x.d.passos)), uteis = cheios.filter(x=>!doFimDeSemana(x)).map(x=>Number(x.d.passos));
+  if(fds.length >= 4 && uteis.length >= 8){
+    const dif = Math.round((saudeMedia(fds) / saudeMedia(uteis) - 1) * 100);
+    if(Math.abs(dif) >= 30) add('padrao', `No fim de semana você anda ${Math.abs(dif)}% ${dif > 0 ? 'mais' : 'menos'}`, `São ${desafioNum(saudeMedia(fds))} passos por dia, contra ${desafioNum(saudeMedia(uteis))} de segunda a sexta.`);
+  }
+  return lista;
+}
+
 /* ---------- Render ---------- */
+
+function renderSaudeDicas(lista){
+  return `<ul class="saude-dicas">${lista.map(a=>`
+    <li class="${a.tipo}">
+      <strong>${esc(a.titulo)}</strong>
+      <p>${esc(a.texto)}${a.fonte ? ` <a href="${a.fonte.url}" target="_blank" rel="noopener noreferrer">Fonte: ${a.fonte.nome}</a>` : ''}</p>
+      ${a.dica ? `<p class="saude-dica-fazer">${esc(a.dica)}</p>` : ''}
+    </li>`).join('')}</ul>`;
+}
+
+// Na aba Hoje entram no máximo três, só com o que fazer: a explicação e a fonte
+// ficam na Análise. O que dá para ajustar vem antes.
+function renderSaudeDicasHoje(){
+  const todas = analisesSaude();
+  const lista = ['ajustar', 'padrao', 'bom'].flatMap(t=>todas.filter(a=>a.tipo === t)).slice(0, 3);
+  const versao = esc(lista.map(a=>a.titulo).join('|') + todas.length);
+  if(!lista.length) return `<div id="saude-dicas" data-versao="${versao}" hidden></div>`;
+  return `
+    <div class="glass panel" id="saude-dicas" data-versao="${versao}">
+      <div class="panel-head"><h2 class="panel-title">Dicas pra você</h2></div>
+      <ul class="saude-dicas">${lista.map(a=>`<li class="${a.tipo}"><strong>${esc(a.titulo)}</strong><p>${esc(a.dica || a.texto)}</p></li>`).join('')}</ul>
+      <button class="desafio-add" onclick="setSaudeAba('analise')">${todas.length > lista.length ? `Ver todas (${todas.length})` : 'Abrir a análise'}</button>
+    </div>`;
+}
+
+function renderSaudeAnalise(){
+  const todas = analisesSaude();
+  const grupo = (tipo, titulo)=>{
+    const l = todas.filter(a=>a.tipo === tipo);
+    const comPar = tipo !== 'ajustar' && todas.some(a=>a.tipo === (tipo === 'bom' ? 'padrao' : 'bom'));
+    return l.length ? `<div class="glass panel${comPar ? '' : ' saude-larga'}"><div class="panel-head"><h2 class="panel-title">${titulo}</h2></div>${renderSaudeDicas(l)}</div>` : '';
+  };
+  return `
+    <div class="desafio-progresso">
+      ${todas.length ? grupo('ajustar', 'Vale ajustar') + grupo('bom', 'Indo bem') + grupo('padrao', 'Seus padrões')
+        : '<div class="glass panel saude-larga"><div class="desafio-empty">Com 4 dias de dados do relógio, as análises aparecem aqui.</div></div>'}
+      <div class="glass panel saude-larga">
+        <div class="panel-head"><h2 class="panel-title">Comida e medidas</h2><div class="panel-hint">últimos 7 dias</div></div>
+        <ul class="saude-leitura">${leituraDaSemana().map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
+      </div>
+      <p class="saude-texto saude-larga">Foto e relógio dão estimativas. As dicas mostram a direção, não são diagnóstico e não substituem um médico.</p>
+    </div>`;
+}
+
+const saudeTem = (v)=>v !== null && v !== undefined;
+const saudeDado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
+function saudeHoras(min){
+  const v = Math.round(min);
+  return v < 60 ? `${v} min` : `${Math.floor(v / 60)}h${String(v % 60).padStart(2, '0')}`;
+}
+
+// Tudo o que vem do relógio fica junto: chega de uma vez e troca de uma vez.
+function renderSaudeRelogio(){
+  const d = state.saude.dias[todayIso()];
+  return `
+    <div class="saude-coluna" id="saude-relogio" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : todayIso())}">
+      ${renderSaudeMovimento()}${renderSaudeSono()}${renderSaudeCoracao()}
+    </div>`;
+}
+
+const SAUDE_FASES = [
+  {key:'sono_profundo', nome:'Profundo', cor:'var(--accent)'},
+  {key:'sono_rem', nome:'REM', cor:'color-mix(in srgb, var(--accent) 66%, var(--bg-base))'},
+  {key:'sono_leve', nome:'Leve', cor:'color-mix(in srgb, var(--accent) 36%, var(--bg-base))'},
+  {key:'sono_acordado', nome:'Acordado', cor:'var(--waiting)'}
+];
+
+function renderSaudeSono(){
+  const d = state.saude.dias[todayIso()];
+  if(!d || !saudeTem(d.sono_min)) return '';
+  const fases = SAUDE_FASES.filter(f=>Number(d[f.key]) > 0);
+  return `
+    <div class="glass panel">
+      <div class="panel-head"><h2 class="panel-title">Sono</h2><div class="panel-hint">última noite</div></div>
+      <div class="desafio-meta-line"><strong>${saudeHoras(d.sono_min)}</strong><span>dormindo</span></div>
+      ${fases.length ? `
+        <div class="saude-fases" aria-hidden="true">${fases.map(f=>`<i style="flex-grow:${Number(d[f.key])};--cor:${f.cor}"></i>`).join('')}</div>
+        <dl class="saude-dados">${fases.map(f=>saudeDado(`<i class="saude-cor" style="--cor:${f.cor}"></i>${f.nome}`, saudeHoras(d[f.key]))).join('')}</dl>` : ''}
+    </div>`;
+}
+
+function renderSaudeCoracao(){
+  const d = state.saude.dias[todayIso()];
+  if(!d || ![d.fc_repouso, d.fc_media, d.vfc_ms].some(saudeTem)) return '';
+  const repouso = saudeTem(d.fc_repouso);
+  const horas = renderSaudeFcHoras(d);
+  return `
+    <div class="glass panel">
+      <div class="panel-head"><h2 class="panel-title">Coração</h2><div class="panel-hint">hoje</div></div>
+      ${repouso || saudeTem(d.fc_media) ? `<div class="desafio-meta-line"><strong>${desafioNum(repouso ? d.fc_repouso : d.fc_media)}</strong><span>bpm ${repouso ? 'em repouso' : 'de média'}</span></div>` : ''}
+      ${horas}
+      <dl class="saude-dados">
+        ${repouso && saudeTem(d.fc_media) ? saudeDado('Média do dia', `${desafioNum(d.fc_media)} bpm`) : ''}
+        ${!horas && saudeTem(d.fc_min) ? saudeDado('Menor e maior', `${desafioNum(d.fc_min)} a ${desafioNum(d.fc_max)} bpm`) : ''}
+        ${saudeTem(d.vfc_ms) ? saudeDado('Variabilidade', `${desafioNum(d.vfc_ms)} ms`) : ''}
+      </dl>
+    </div>`;
+}
+
+// Uma barra por hora, do menor ao maior batimento, como no app Saúde.
+function renderSaudeFcHoras(d){
+  const horas = (Array.isArray(d.fc_horas) ? d.fc_horas : []).map(h=>h.map(Number));
+  if(horas.length < 2) return '';
+  const min = Math.min(...horas.map(h=>h[1])), max = Math.max(...horas.map(h=>h[2]));
+  const pct = (v)=>max > min ? (v - min) / (max - min) * 100 : 0;
+  return saudeFigura({
+    nome: 'Hora a hora', padrao: `${min} a ${max} bpm`, resumo: `Batimentos por hora: de ${min} a ${max} bpm`,
+    marcas: Array.from({length: 24}, (_, n)=>{
+      const h = horas.find(x=>x[0] === n);
+      return h ? {cls:'faixa', base: pct(h[1]), alt: pct(h[2]) - pct(h[1]), txt: `${n}h: ${h[1] === h[2] ? h[1] : `${h[1]} a ${h[2]}`} bpm`} : null;
+    }),
+    eixo: ['0h', '12h', '23h']
+  });
+}
+
+/* Gráfico de barras ou pontos. O valor de cada um aparece ao passar o mouse ou o
+   dedo; quem usa leitor de tela tem o resumo e a tabela com os números. */
+function saudeFigura(g){
+  return `
+    <figure class="saude-graf" tabindex="0" onkeydown="lerGrafTeclado(event)" onblur="lerGrafSaude(event, true)" onpointermove="lerGrafSaude(event)" onpointerdown="lerGrafSaude(event)" onpointerleave="lerGrafSaude(event, true)">
+      <figcaption><span>${g.nome}</span><output data-padrao="${esc(g.padrao)}" aria-live="off">${esc(g.padrao)}</output></figcaption>
+      <div class="saude-graf-area" role="img" aria-label="${esc(g.resumo)}">
+        ${g.meta ? `<b class="saude-graf-meta" style="bottom:${g.meta.toFixed(1)}%"></b>` : ''}
+        ${g.marcas.map(m=>m ? `<span data-txt="${esc(m.txt)}"><i class="${m.cls}" style="bottom:${m.base.toFixed(1)}%;height:${m.alt.toFixed(1)}%"></i></span>` : '<span></span>').join('')}
+      </div>
+      <div class="saude-graf-eixo" aria-hidden="true">${g.eixo.map(e=>`<span>${e}</span>`).join('')}</div>
+      ${g.nota ? `<p>${g.nota}</p>` : ''}
+    </figure>`;
+}
+
+// O alvo é a coluna inteira, não a barra: com 30 dias ela tem poucos pixels.
+function lerGrafSaude(ev, saiu){
+  const fig = ev.currentTarget;
+  const saida = fig.querySelector('output');
+  const colunas = [...fig.querySelectorAll('.saude-graf-area > span')];
+  const area = fig.querySelector('.saude-graf-area').getBoundingClientRect();
+  const n = Math.floor((ev.clientX - area.left) / area.width * colunas.length);
+  const alvo = saiu ? null : colunas[Math.max(0, Math.min(colunas.length - 1, n))];
+  const txt = alvo && alvo.dataset.txt;
+  colunas.forEach(c=>c.classList.toggle('lida', !!txt && c === alvo));
+  saida.textContent = txt || saida.dataset.padrao;
+}
+
+// Setas andam pelos dias que têm valor.
+function lerGrafTeclado(ev){
+  const passo = {ArrowRight: 1, ArrowLeft: -1}[ev.key];
+  if(!passo) return;
+  ev.preventDefault();
+  const fig = ev.currentTarget;
+  const cheias = [...fig.querySelectorAll('.saude-graf-area > span[data-txt]')];
+  if(!cheias.length) return;
+  const i = cheias.findIndex(c=>c.classList.contains('lida'));
+  const alvo = cheias[i < 0 ? (passo > 0 ? 0 : cheias.length - 1) : Math.max(0, Math.min(cheias.length - 1, i + passo))];
+  cheias.forEach(c=>c.classList.toggle('lida', c === alvo));
+  const saida = fig.querySelector('output');
+  saida.setAttribute('aria-live', 'polite');
+  saida.textContent = alvo.dataset.txt;
+}
+
+const SAUDE_TENDENCIAS = [
+  {key:'passos', nome:'Passos', fmt:(v)=>desafioNum(v)},
+  {key:'kcal_ativas', nome:'Calorias ativas', fmt:(v)=>`${desafioNum(v)} kcal`},
+  {key:'exercicio_min', nome:'Exercício', fmt:(v)=>`${desafioNum(v)} min`},
+  {key:'sono_min', nome:'Sono', inteiro:true, fmt:saudeHoras},
+  {key:'fc_repouso', nome:'Coração em repouso', ponto:true, fmt:(v)=>`${desafioNum(v)} bpm`},
+  {key:'vfc_ms', nome:'Variabilidade do coração', ponto:true, fmt:(v)=>`${desafioNum(v)} ms`}
+];
+
+function renderSaudeTendencia(t, dias){
+  const lidos = dias.map(iso=>({iso, v: state.saude.dias[iso] && saudeTem(state.saude.dias[iso][t.key]) ? Number(state.saude.dias[iso][t.key]) : null}));
+  const valores = lidos.filter(l=>l.v !== null).map(l=>l.v);
+  if(valores.length < 2) return '';
+  // Hoje ainda não terminou: entra no gráfico, mas não na média. A noite, sim.
+  const media = (ini, fim)=>{
+    const l = lidos.slice(ini, fim).filter(x=>x.v !== null).map(x=>x.v);
+    return l.length >= 4 ? l.reduce((s, v)=>s + v, 0) / l.length : null;
+  };
+  const fim = t.inteiro ? dias.length : dias.length - 1;
+  const semana = media(fim - 7, fim), anterior = media(fim - 14, fim - 7);
+  const meta = t.key === 'passos' ? metaDePassos() : 0;
+  const menor = Math.min(...valores), maior = Math.max(...valores);
+  const min = t.ponto ? menor - 2 : 0, max = Math.max(t.ponto ? maior + 2 : maior, meta) || 1;
+  const pct = (v)=>(v - min) / (max - min) * 100;
+  const dif = semana && anterior ? Math.round((semana / anterior - 1) * 100) : null;
+  return saudeFigura({
+    nome: t.nome,
+    padrao: semana === null ? `${valores.length} dias` : `média ${t.fmt(semana)}`,
+    resumo: `${t.nome}, últimos ${dias.length} dias: de ${t.fmt(menor)} a ${t.fmt(maior)}`,
+    meta: meta ? pct(meta) : 0,
+    marcas: lidos.map((l, i)=>l.v === null ? null : {
+      cls: `${t.ponto ? 'ponto' : 'barra'}${!t.ponto && !t.inteiro && i === lidos.length - 1 ? ' parcial' : ''}`,
+      base: t.ponto ? pct(l.v) : 0, alt: t.ponto ? 0 : pct(l.v),
+      txt: `${i === lidos.length - 1 ? 'Hoje' : desafioFmt(l.iso)}: ${t.fmt(l.v)}`
+    }),
+    eixo: [desafioFmt(dias[0]), ...(t.ponto ? [`${desafioNum(menor)} a ${desafioNum(maior)}`] : []), 'Hoje'],
+    nota: dif === null ? '' : dif === 0 ? 'Igual à semana anterior' : `${Math.abs(dif)}% ${dif > 0 ? 'acima' : 'abaixo'} da semana anterior`
+  });
+}
+
+function renderSaudeTendencias(){
+  const dias = Array.from({length: 30}, (_, n)=>desafioAddDays(todayIso(), n - 29));
+  const graficos = SAUDE_TENDENCIAS.map(t=>renderSaudeTendencia(t, dias)).join('');
+  if(!graficos.trim()) return '';
+  const cel = (d, k, f)=>`<td>${saudeTem(d[k]) ? f(d[k]) : '—'}</td>`;
+  const num = (v)=>desafioNum(v);
+  return `
+    <div class="glass panel saude-larga">
+      <div class="panel-head"><h2 class="panel-title">Últimos 30 dias</h2><div class="panel-hint">médias dos últimos 7 dias</div></div>
+      <div class="saude-grafs">${graficos}</div>
+      <details class="saude-numeros">
+        <summary>Ver os números de cada dia</summary>
+        <div class="saude-tabela-wrap" tabindex="0" role="region" aria-label="Números de cada dia"><table class="saude-tabela">
+          <thead><tr>${['Dia', 'Passos', 'Ativas (kcal)', 'Exercício (min)', 'Sono', 'Repouso (bpm)', 'Média (bpm)', 'Menor e maior', 'Variab. (ms)', 'Peso (kg)'].map(t=>`<th scope="col">${t}</th>`).join('')}</tr></thead>
+          <tbody>${[...dias].reverse().filter(iso=>state.saude.dias[iso]).map(iso=>{
+            const d = state.saude.dias[iso];
+            return `<tr${iso === todayIso() ? ' class="hoje"' : ''}><th scope="row">${iso === todayIso() ? 'Hoje' : desafioFmt(iso)}</th>${cel(d, 'passos', num)}${cel(d, 'kcal_ativas', num)}${cel(d, 'exercicio_min', num)}${cel(d, 'sono_min', saudeHoras)}${cel(d, 'fc_repouso', num)}${cel(d, 'fc_media', num)}${cel(d, 'fc_min', v=>`${num(v)} a ${num(d.fc_max)}`)}${cel(d, 'vfc_ms', num)}${cel(d, 'peso_kg', v=>desafioNum(v, 1))}</tr>`;
+          }).join('')}</tbody>
+        </table></div>
+      </details>
+    </div>`;
+}
 
 function renderSaudeMovimento(){
   const hoje = todayIso();
   const d = state.saude.dias[hoje];
   const c = state.saude.conexoes;
   const passos = d && d.passos !== null ? d.passos : null;
-  const minutos = (v)=>`${Math.floor(v / 60)}h${String(Math.round(v % 60)).padStart(2, '0')}`;
-  const dado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
   return `
-    <div class="glass panel" id="saude-movimento" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : hoje)}">
+    <div class="glass panel" id="saude-movimento">
       <div class="panel-head">
-        <div class="panel-title">Movimento</div>
-        <div class="panel-hint">Apple Watch</div>
+        <h2 class="panel-title">Movimento</h2>
+        <div class="panel-hint">${d && d.updated_at && !Number.isNaN(Date.parse(d.updated_at)) ? `atualizado às ${new Date(d.updated_at).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}` : 'hoje'}</div>
       </div>
       ${d ? `
         <div class="desafio-meta-line"><strong>${passos === null ? '—' : desafioNum(passos)}</strong><span>de ${desafioNum(metaDePassos())} passos</span></div>
         ${renderDesafioBarra((passos || 0) / metaDePassos())}
         <dl class="saude-dados">
-          ${d.kcal_ativas !== null ? dado('Calorias ativas', `${desafioNum(d.kcal_ativas)} kcal`) : ''}
-          ${d.kcal_ativas !== null && d.kcal_repouso !== null ? dado('Gasto até agora', `${desafioNum(Number(d.kcal_ativas) + Number(d.kcal_repouso))} kcal`) : ''}
-          ${d.exercicio_min !== null ? dado('Exercício', `${desafioNum(d.exercicio_min)} min`) : ''}
-          ${d.sono_min !== null ? dado('Sono', minutos(Math.round(d.sono_min))) : ''}
-          ${d.fc_repouso !== null ? dado('Coração em repouso', `${desafioNum(d.fc_repouso)} bpm`) : ''}
+          ${saudeTem(d.kcal_ativas) ? saudeDado('Calorias ativas', `${desafioNum(d.kcal_ativas)} kcal`) : ''}
+          ${saudeTem(d.kcal_ativas) && saudeTem(d.kcal_repouso) ? saudeDado('Gasto até agora', `${desafioNum(Number(d.kcal_ativas) + Number(d.kcal_repouso))} kcal`) : ''}
+          ${saudeTem(d.exercicio_min) ? saudeDado('Exercício', `${desafioNum(d.exercicio_min)} min`) : ''}
         </dl>` : `
-        <div class="desafio-empty">${c && c.iphone ? 'O iPhone ainda não mandou os dados de hoje.' : 'Liga o iPhone pra ver passos, calorias gastas e sono.'}</div>
-        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o iPhone</button>`}`}
+        <div class="desafio-empty">${c && c.iphone ? 'O celular ainda não mandou os dados de hoje.' : 'Conecta o celular pra ver passos, calorias gastas e sono.'}</div>
+        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Conectar o celular</button>`}`}
     </div>`;
 }
 
@@ -9788,7 +10541,7 @@ function renderSaudeTreinos(limite){
   return `
     <div class="glass panel">
       <div class="panel-head">
-        <div class="panel-title">Treinos</div>
+        <h2 class="panel-title">Treinos</h2>
         <div class="panel-hint">${semana} nos últimos 7 dias</div>
       </div>
       ${lista.length ? `<div class="desafio-list">${lista.slice(0, limite).map(t=>{
@@ -9796,12 +10549,17 @@ function renderSaudeTreinos(limite){
         const resumo = [min ? `${min} min` : '', t.volume_kg ? `${desafioNum(t.volume_kg)}kg` : '', t.kcal ? `${desafioNum(t.kcal)} kcal` : ''].filter(Boolean).join(' · ');
         const ex = Array.isArray(t.exercicios) ? t.exercicios : [];
         const linha = `<span class="desafio-row-date">${desafioFmt(desafioIso(new Date(t.inicio)))}</span><span class="desafio-row-label">${esc(t.titulo)}</span><span class="desafio-row-val">${resumo}</span>`;
-        return ex.length ? `
+        const relogio = [
+          Number(t.distancia_km) ? ['Distância', `${desafioNum(t.distancia_km, 2)} km`] : null,
+          saudeTem(t.fc_media) ? ['Coração, média', `${desafioNum(t.fc_media)} bpm`] : null,
+          saudeTem(t.fc_max) ? ['Coração, máximo', `${desafioNum(t.fc_max)} bpm`] : null
+        ].filter(Boolean);
+        return ex.length || relogio.length ? `
           <details class="saude-treino"><summary class="desafio-row">${linha}</summary>
-            <ul>${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
+            <ul>${relogio.map(([nome, v])=>`<li><span>${nome}</span><span>${v}</span></li>`).join('')}${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
           </details>` : `<div class="desafio-row">${linha}</div>`;
-      }).join('')}</div>` : `<div class="desafio-empty">${c && c.hevy ? 'Nenhum treino nos últimos meses.' : 'Liga o Hevy pra trazer seus treinos.'}</div>`}
-      ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : '<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o Hevy</button>'}
+      }).join('')}</div>` : `<div class="desafio-empty">${c && (c.hevy || c.iphone) ? 'Nenhum treino nos últimos meses.' : 'Conecta o celular ou o Hevy pra trazer seus treinos.'}</div>`}
+      ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">${isDesafioOwner() || (c && c.iphone) ? 'Ligar o Hevy' : 'Conectar o celular'}</button>`}
     </div>`;
 }
 
@@ -9822,7 +10580,7 @@ function saudeGrafico(pontos, rotulo, unidade){
 
 function renderSaudeMedida(kind){
   const cintura = kind === 'cintura';
-  const lista = desafioDoTipo(kind);
+  const lista = medidasDaSaude(kind);
   const ultimo = lista[lista.length - 1];
   const un = cintura ? 'cm' : 'kg';
   const altura = state.saude.metas && state.saude.metas.altura_cm;
@@ -9831,7 +10589,7 @@ function renderSaudeMedida(kind){
   return `
     <div class="glass panel">
       <div class="panel-head">
-        <div class="panel-title">${cintura ? 'Cintura' : 'Peso'}</div>
+        <h2 class="panel-title">${cintura ? 'Cintura' : 'Peso'}</h2>
         <div class="panel-hint">${cintura && altura ? `referência: abaixo de ${desafioNum(altura / 2)}cm` : 'uma vez por semana'}</div>
       </div>
       <div class="desafio-meta-line"><strong>${ultimo ? `${desafioNum(ultimo.value, 1)}${un}` : '—'}</strong><span>${t ? `${t.delta > 0 ? '+' : ''}${desafioNum(t.delta, 1)}${un} em ${t.dias} dias` : ultimo ? `em ${desafioFmt(ultimo.date)}` : 'nenhuma medida ainda'}</span></div>
@@ -9844,7 +10602,7 @@ function renderSaudeMedida(kind){
         <div class="desafio-row">
           <span class="desafio-row-date">${desafioFmt(e.date)}</span>
           <span class="desafio-row-label">${desafioNum(e.value, 1)}${un}</span>
-          <button class="desafio-del" onclick="deleteDesafioEntry('${e.id}')" title="Apagar" aria-label="Apagar">×</button>
+          ${e.doIphone ? '<span class="panel-hint">do celular</span>' : `<button class="desafio-del" onclick="deleteDesafioEntry('${e.id}')" title="Apagar" aria-label="Apagar">×</button>`}
         </div>`).join('')}</div>` : ''}
     </div>`;
 }
@@ -9857,7 +10615,7 @@ function renderSaudeSemana(){
   return `
     <div class="glass panel saude-larga">
       <div class="panel-head">
-        <div class="panel-title">Últimos 7 dias</div>
+        <h2 class="panel-title">Últimos 7 dias</h2>
         <div class="panel-hint">meta de ${desafioNum(alvo.kcal)} kcal</div>
       </div>
       <div class="saude-tabela-wrap"><table class="saude-tabela">
@@ -9874,22 +10632,36 @@ function renderSaudeSemana(){
           </tr>`;
         }).join('')}</tbody>
       </table></div>
-      <ul class="saude-leitura">${leituraDaSemana().map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
-      <p class="desafio-empty">Foto e relógio dão estimativas. Servem pra ver a direção da semana, não pra diagnóstico.</p>
     </div>`;
 }
 
-// Hevy e iPhone dentro de Configurações → Integrações. Só a conta dona vê.
+// Celular e Hevy dentro de Configurações → Integrações, só para quem tem a Saúde.
 function desenharIntegracoes(){
   const wrap = document.getElementById('integracoes-saude');
   if(!wrap) return;
-  if(!isDesafioOwner()){ wrap.innerHTML = ''; return; }
+  desenharConvidadosSaude();
+  const apagar = `
+    <div class="set-integracao">
+      <div class="set-integracao-topo"><h4 class="set-sub-titulo">Meus dados de saúde</h4></div>
+      <p class="set-painel-desc">${temSaude() ? 'Apaga o que veio do celular e do Hevy e o que você registrou na Saúde.' : 'Você não tem mais acesso à Saúde, mas seus dados continuam guardados.'}</p>
+      <div class="set-integracao-acoes"><button class="btn-secondary" onclick="apagarMinhaSaude()">Apagar meus dados de saúde</button></div>
+    </div>`;
+  if(!temSaude()){ wrap.innerHTML = state.saude.temDados ? apagar : ''; return; }
+  if(faltaAceitarSaude()){
+    wrap.innerHTML = `
+      <div class="set-integracao">
+        <div class="set-integracao-topo"><h4 class="set-sub-titulo">Saúde do celular</h4></div>
+        <p class="set-painel-desc">Antes de conectar, abra a Saúde e veja o que fica guardado.</p>
+        <div class="set-integracao-acoes"><button class="btn-secondary" onclick="closeSettings();goSaude()">Abrir a Saúde</button></div>
+      </div>`;
+    return;
+  }
   const c = state.saude.conexoes;
   const digitada = document.getElementById('saude-hevy-chave');
   const chaveHevy = digitada ? digitada.value : '';
   const comFoco = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.id : '';
   const quando = (v)=>v ? new Date(v).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
-  const tutorial = c && c.iphone && state.saude.tutorial;
+  const tutorial = c && state.saude.tutorial;
   const bloco = (nome, ligado, corpo, espera)=>`
     <div class="set-integracao">
       <div class="set-integracao-topo">
@@ -9898,15 +10670,16 @@ function desenharIntegracoes(){
       </div>
       ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
     </div>`;
-  wrap.innerHTML = bloco('Saúde da Apple', c && c.iphone && c.iphone_recebido_em, ()=>`
-      <p class="set-painel-desc">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Traz os dados do iPhone e do Apple Watch. Um site não consegue ler o app Saúde, então o iPhone manda pra cá, com uma chave que só ele tem.'}</p>
-      ${tutorial ? tutorialIphone() : ''}
-      <div class="set-integracao-acoes">${c.iphone ? `<button class="btn-secondary" id="iphone-tutorial" onclick="${tutorial ? 'fecharTutorialIphone()' : 'irPassoIphone(0)'}">${tutorial ? 'Fechar tutorial' : 'Ver tutorial'}</button>` : ''}<button class="btn-secondary" id="iphone-gerar" onclick="gerarChaveIphone()">${c.iphone ? 'Gerar outra chave' : 'Gerar chave'}</button>${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
+  wrap.innerHTML = bloco('Saúde do celular', c && c.iphone && c.iphone_recebido_em, ()=>`
+      <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o celular mandar os primeiros dados.' : 'Traz passos, calorias, sono, batimentos, peso e treinos do iPhone ou do Android, com ou sem relógio.'}</p>
+      ${!tutorial ? '' : tutorial.modo === 'app' ? renderConectarIphone() : tutorialIphone()}
+      <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">Fechar</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone ? 'Continuar' : 'Conectar'}</button>`}${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
   + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
       <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
       <div class="set-integracao-acoes"><button class="btn-secondary" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="btn-secondary" onclick="desligarHevy()">Desconectar</button></div>` : `
-      <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo iPhone, sem as séries.</p>
-      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-secondary" onclick="ligarHevy()">Conectar</button></div>`);
+      <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo celular, sem as séries.</p>
+      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-secondary" onclick="ligarHevy()">Conectar</button></div>`)
+  + (isDesafioOwner() ? '' : apagar);
   // A situação chega depois de abrir: não pode apagar a chave que está sendo colada.
   const campoHevy = document.getElementById('saude-hevy-chave');
   if(campoHevy) campoHevy.value = chaveHevy;
@@ -9921,20 +10694,22 @@ function renderSaudeMetas(){
   return `
     <div class="desafio-progresso">
       <div class="glass panel saude-larga">
-        <div class="panel-head"><div class="panel-title">Metas do dia</div><div class="panel-hint">${m ? 'salvas' : 'sugestão, ainda não salva'}</div></div>
+        <div class="panel-head"><h2 class="panel-title">Metas do dia</h2><div class="panel-hint">${m ? 'salvas' : 'sugestão'}</div></div>
+        ${m ? '' : `<p class="saude-texto">${isDesafioOwner() ? 'Hoje valem as metas do Desafio' : 'Por enquanto vale a referência dos rótulos de alimentos'}: ${desafioNum(metasComida().kcal)} kcal e ${desafioNum(metasComida().proteina)}g de proteína. ${isDesafioOwner() ? 'Salve as sugeridas aqui embaixo, ou as suas, pra trocar.' : 'Coloque as suas aqui embaixo pra trocar.'}</p>`}
         <div class="saude-metas-form">
-          ${campo('saude-meta-kcal', 'Calorias', m ? m.kcal : SAUDE_PADRAO.kcal)}
-          ${campo('saude-meta-prot', 'Proteína (g)', m ? m.proteina : SAUDE_PADRAO.proteina)}
-          ${campo('saude-meta-passos', 'Passos', m ? m.passos : SAUDE_PADRAO.passos)}
+          ${campo('saude-meta-kcal', 'Calorias', m ? m.kcal : saudePadrao().kcal)}
+          ${campo('saude-meta-prot', 'Proteína (g)', m ? m.proteina : saudePadrao().proteina)}
+          ${campo('saude-meta-passos', 'Passos', m ? m.passos : saudePadrao().passos)}
           ${campo('saude-meta-altura', 'Altura (cm)', m && m.altura_cm ? m.altura_cm : '')}
         </div>
         <div class="desafio-preview-acoes"><button class="btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
       </div>
-      <p class="saude-texto saude-larga">Saúde da Apple e Hevy ficam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
+      <p class="saude-texto saude-larga">O celular e o Hevy se conectam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
     </div>`;
 }
 
 function renderSaude(){
+  if(faltaAceitarSaude()) return renderSaudeConsentimento();
   if(!state.saude.carregado && !state.saude.carregando) loadSaude();
   else if(Date.now() - saudeDiasEm > 15000) atualizarDiasSaude();
   if(!state.saude.carregado || !state.desafio.loaded){
@@ -9947,18 +10722,27 @@ function renderSaude(){
   const hoje = comidaDoDia(todayIso());
   const resta = alvo.kcal - hoje.kcal;
   const corpo = aba === 'metas' ? renderSaudeMetas()
-    : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
-    : `<div class="desafio-hoje saude-hoje">${renderDesafioComida()}<div class="saude-coluna">${renderSaudeMovimento()}${renderSaudeTreinos(5)}</div></div>`;
+    : aba === 'analise' ? renderSaudeAnalise()
+    : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeTendencias()}${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
+    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeDicasHoje()}${renderSaudeTreinos(5)}</div>${renderSaudeRelogio()}</div>`;
+  // O que falta de comida só interessa em Hoje; nas outras abas vale saber de
+  // quando são os dados.
+  const envio = state.saude.conexoes && state.saude.conexoes.iphone_recebido_em;
+  const resumo = aba === 'hoje'
+    ? `${resta >= 0 ? `faltam ${desafioNum(resta)} kcal` : `${desafioNum(-resta)} kcal acima da meta`} <span aria-hidden="true">·</span> ${hoje.prot >= alvo.proteina ? 'proteína batida' : `faltam ${desafioNum(alvo.proteina - hoje.prot)}g de proteína`}`
+    : envio ? `dados do celular até ${new Date(envio).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'celular ainda não conectado';
   return `
+    <div class="saude-tela">
     <div class="desafio-topo">
       <h1>Saúde</h1>
-      <p class="desafio-resumo">${resta >= 0 ? `faltam ${desafioNum(resta)} kcal` : `${desafioNum(-resta)} kcal acima da meta`} <span aria-hidden="true">·</span> ${hoje.prot >= alvo.proteina ? 'proteína batida' : `faltam ${desafioNum(alvo.proteina - hoje.prot)}g de proteína`}</p>
+      <p class="desafio-resumo">${resumo}</p>
     </div>
     ${state.saude.precisaSql ? '<div class="desafio-aviso">Relógio, Hevy, cintura e metas precisam do <strong>supabase/saude.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>' : ''}
-    <div class="desafio-abas" role="tablist" aria-label="Seções da Saúde">
-      ${SAUDE_ABAS.map(a=>`<button role="tab" aria-selected="${a.key === aba}" class="desafio-aba ${a.key === aba ? 'ativa' : ''}" onclick="setSaudeAba('${a.key}')">${a.label}</button>`).join('')}
+    <div class="desafio-abas" role="tablist" aria-label="Seções da Saúde" onkeydown="saudeAbasTeclado(event)">
+      ${SAUDE_ABAS.map(a=>`<button role="tab" id="saude-aba-${a.key}" aria-controls="saude-painel" aria-selected="${a.key === aba}" tabindex="${a.key === aba ? 0 : -1}" class="desafio-aba ${a.key === aba ? 'ativa' : ''}" onclick="setSaudeAba('${a.key}')">${a.label}</button>`).join('')}
     </div>
-    <div role="tabpanel">${corpo}</div>
+    <div role="tabpanel" id="saude-painel" aria-labelledby="saude-aba-${aba}">${corpo}</div>
+    </div>
   `;
 }
 
@@ -10015,6 +10799,14 @@ function numMeta(v){
   if(v === null || v === undefined || String(v).trim() === '') return null;
   const n = Number(String(v).replace(',', '.'));
   return Number.isFinite(n) ? n : null;
+}
+
+// O campo numérico do navegador segue o idioma dele: num Chrome em inglês,
+// "80,5" virava 805 sem aviso. Aqui vale vírgula ou ponto, e "10.000" é dez mil.
+function numeroDigitado(v){
+  const s = String(v ?? '').replace(/\s/g, '');
+  if(s.includes(',')) return s.replace(/\./g, '').replace(',', '.');
+  return /^-?\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s;
 }
 
 function metaLinha(r){
@@ -10452,11 +11244,11 @@ function passoMedidaMeta(r){
       <div class="field-row">
         <div class="field">
           <label for="meta-inicio">Começo</label>
-          <input type="number" inputmode="decimal" step="any" class="input" id="meta-inicio" placeholder="0" value="${esc(r.start)}" oninput="metaRascunho.start=this.value">
+          <input type="text" inputmode="decimal" autocomplete="off" class="input" id="meta-inicio" placeholder="0" value="${esc(String(r.start ?? '').replace('.', ','))}" oninput="metaRascunho.start=numeroDigitado(this.value)">
         </div>
         <div class="field">
           <label for="meta-alvo">Alvo</label>
-          <input type="number" inputmode="decimal" step="any" class="input" id="meta-alvo" placeholder="12" value="${esc(r.target)}" oninput="metaRascunho.target=this.value">
+          <input type="text" inputmode="decimal" autocomplete="off" class="input" id="meta-alvo" placeholder="12" value="${esc(String(r.target ?? '').replace('.', ','))}" oninput="metaRascunho.target=numeroDigitado(this.value)">
         </div>
       </div>
       <div class="field">
@@ -10834,6 +11626,7 @@ async function atualizarMeta(r){
   if(!g) return false;
   const linha = linhaDaMeta(r);
   let routineId = g.routineId;
+  let criarRotina = false;
   if(g.kind === 'habito'){
     const existente = routineId ? state.routines.find(x=>x.id === routineId) : null;
     if(routineId && !existente) routineId = null;
@@ -10841,9 +11634,9 @@ async function atualizarMeta(r){
       if(!await updateRoutineRemote(routineId, rotinaDoHabito(linha, existente))) return false;
       await generateRoutineInstances();
     }else if(r.virarRotina && !routineId){
-      const rotina = await createRoutine(rotinaDoHabito(linha));
-      if(!rotina) return false;
-      routineId = rotina.id;
+      // Só depois da meta, como em criarMeta: com a meta falhando, cada
+      // tentativa deixava mais uma rotina solta.
+      criarRotina = true;
     }else if(!r.virarRotina && routineId){
       if(!await deleteRoutineRemote(routineId)) return false;
       routineId = null;
@@ -10856,10 +11649,17 @@ async function atualizarMeta(r){
     return false;
   }
   Object.assign(g, metaLinha(data));
+  let avisoRotina = '';
+  if(criarRotina){
+    const rotina = await createRoutine(rotinaDoHabito(linha));
+    const {error: errLiga} = rotina ? await sb.from('goals').update({routine_id: rotina.id}).eq('id', g.id) : {error: null};
+    if(rotina && !errLiga) g.routineId = rotina.id;
+    else avisoRotina = rotina ? ' A rotina foi criada, mas não ficou ligada à meta.' : ' A tarefa nos dias marcados não foi criada; ligue de novo em Editar.';
+  }
   fecharNovaMeta();
   metaRerender();
   if(metaNoAlvo(g)){ await concluirMeta(g.id, true); return true; }
-  showToast('Meta salva');
+  showToast(`Meta salva.${avisoRotina}`, avisoRotina ? 'erro' : undefined);
   return true;
 }
 
@@ -10927,13 +11727,14 @@ async function excluirMeta(id){
     : `Os registros dela, a rotina ligada e ${daRotina.length === 1 ? 'a tarefa que ela criou somem' : `as ${daRotina.length} tarefas que ela criou somem`} junto. Não tem como desfazer.`
     : 'Os registros dela somem junto. Não tem como desfazer.';
   if(!await confirmar(texto, {title: 'Excluir esta meta?', okLabel: 'Excluir meta'})) return;
+  // A meta primeiro: falhando ela, a rotina e as tarefas ficam como estavam.
+  const {error} = await sb.from('goals').delete().eq('id', g.id);
+  if(error){ console.error(error); showToast('Não deu para excluir a meta. Tente de novo em instantes.', 'erro'); return; }
   for(const t of daRotina){
     await forgetTaskInGoogle(t);
     if(await deleteTaskRemote(t.id)) state.tasks = state.tasks.filter(x=>x.id !== t.id);
   }
-  if(g.routineId && !await deleteRoutineRemote(g.routineId)) return;
-  const {error} = await sb.from('goals').delete().eq('id', g.id);
-  if(error){ console.error(error); showToast('Não deu para excluir a meta. Tente de novo em instantes.', 'erro'); return; }
+  if(g.routineId) await deleteRoutineRemote(g.routineId);
   state.metas.lista = state.metas.lista.filter(x=>x.id !== g.id);
   delete state.metas.registros[g.id];
   voltarDaMeta();
@@ -10965,12 +11766,17 @@ async function gravarRegistroMeta(g, iso, value){
 async function registrarValorMeta(id){
   const g = metaPorId(id);
   const input = document.getElementById('meta-valor');
-  if(!g || !input) return;
-  const n = numMeta(input.value);
+  if(!g || !input || input.readOnly) return;
+  const n = numMeta(numeroDigitado(input.value));
   if(n === null){ showToast('Digite um número para registrar.', 'erro'); input.focus(); return; }
   const absoluto = metaModoAbsoluto(g);
   const novo = absoluto ? n : metaValorAtual(g) + n;
-  if(!await gravarRegistroMeta(g, todayIso(), novo)) return;
+  if(novo < 0 && (g.start ?? 0) >= 0 && (g.target ?? 0) >= 0){ showToast('O total não pode ficar abaixo de zero.', 'erro'); input.focus(); return; }
+  // Dois registros seguidos partiam do mesmo total, e o segundo apagava o primeiro.
+  input.readOnly = true;
+  const ok = await gravarRegistroMeta(g, todayIso(), novo);
+  input.readOnly = false;
+  if(!ok) return;
   metaRerender();
   if(metaNoAlvo(g)){ await concluirMeta(g.id, true); return; }
   showToast(`Registrado: ${fmtMetaValor(novo, g.unit)}`);
@@ -11068,7 +11874,7 @@ function barraMeta(pct, esperado){
 
 function textoRitmo(g, p){
   const esperado = metaRitmoEsperado(g);
-  if(esperado === null || p.pct >= 1 || g.status === 'concluida') return '';
+  if(esperado === null || p.pct >= 1 || g.status === 'concluida' || (g.due && diasAte(g.due) < 0)) return '';
   const diff = Math.round((p.pct - esperado) * 100);
   const quando = Math.abs(diff) <= 2 ? 'No ritmo' : diff > 0 ? 'À frente do ritmo' : 'Atrás do ritmo';
   return `<p class="meta-dica">${quando}: a marca na barra é onde você deveria estar hoje.</p>`;
@@ -11118,7 +11924,7 @@ function renderMetaNumero(g, p){
         <button type="button" class="${absoluto ? '' : 'ativo'}" aria-pressed="${!absoluto}" onclick="modoRegistroMeta('${g.id}', false)">Somar</button>
         <button type="button" class="${absoluto ? 'ativo' : ''}" aria-pressed="${absoluto}" onclick="modoRegistroMeta('${g.id}', true)">Valor de hoje</button>
       </div>
-      <input type="number" inputmode="decimal" step="any" class="input" id="meta-valor" autocomplete="off" placeholder="${absoluto ? `Ex: ${NUM_META.format(atual)}` : 'Ex: 1'}" aria-label="${absoluto ? 'Valor de hoje' : 'Quanto somar'}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();registrarValorMeta('${g.id}')}">
+      <input type="text" inputmode="decimal" class="input" id="meta-valor" autocomplete="off" placeholder="${absoluto ? `Ex: ${NUM_META.format(atual)}` : 'Ex: 1'}" aria-label="${absoluto ? 'Valor de hoje' : 'Quanto somar'}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();registrarValorMeta('${g.id}')}">
       <button class="btn-primary" onclick="registrarValorMeta('${g.id}')">Registrar</button>
     </div>`}
     <h2 class="meta-sub">Registros</h2>
@@ -11669,6 +12475,12 @@ let canalNotas = null;
 let criarNotaAoCarregar = null;
 const notasCarregando = new Set();
 async function carregarNotasProjeto(pid){
+  // Com o salvamento ainda na espera, recarregar trazia o texto antigo por cima.
+  if(notesSaveTimer){
+    clearTimeout(notesSaveTimer);
+    notesSaveTimer = null;
+    await saveProjectNotes();
+  }
   const anterior = state.notasProjeto[pid];
   notasCarregando.add(pid);
   const {data, error} = await sb.from('project_notes').select('*').eq('project_id', pid).order('created_at', {ascending: false});
@@ -11679,6 +12491,11 @@ async function carregarNotasProjeto(pid){
     // (permissão, por exemplo) aparece na tela com o código, em vez de se
     // disfarçar de "o SQL não rodou".
     const semTabela = error.code === '42P01' || error.code === 'PGRST205';
+    // Falha de rede ao atualizar: ficam na tela as que já estavam.
+    if(!semTabela && anterior && anterior.lista.length){
+      showToast('Não deu para atualizar as notas. Confira a conexão e tente de novo.', 'erro');
+      return false;
+    }
     state.notasProjeto[pid] = {lista: [], semTabela, aberta: null, lendo: false, erro: semTabela ? null : `${error.code || 'erro'}: ${error.message || ''}`};
     if(semTabela) console.warn('Notas do projeto: a tabela project_notes não foi encontrada (rode supabase/notas_projeto.sql). Usando a nota única.', error);
     else showToast('Não deu para carregar as notas. Confira a conexão e tente de novo.', 'erro');
@@ -11733,7 +12550,14 @@ function voltarListaNotas(){
   render();
 }
 
+let criandoNota = false;
 async function novaNotaProjeto(){
+  if(criandoNota) return;
+  criandoNota = true;
+  try{ await criarNotaProjeto(); }finally{ criandoNota = false; }
+}
+
+async function criarNotaProjeto(){
   flushNotesIfPending();
   const pid = state.currentProjectId;
   const n = notasDoProjetoAtual();
@@ -12656,6 +13480,8 @@ function receberMensagemChat(m){
     marcarLidoNaChamada();
     return;
   }
+  // Voltar à conversa abre na mensagem nova, e não onde a leitura tinha parado.
+  if(c) c.doFim = 0;
   if(chave) chatNaoLidasCanal[chave] = (chatNaoLidasCanal[chave] || 0) + 1;
   chatNaoLidas[pid] = (chatNaoLidas[pid] || 0) + 1;
   renderSidebarProjects();
@@ -12800,9 +13626,10 @@ function perfilAutorChat(p, authorId){
 // texto já escapado, só com https. A quebra de linha vem do CSS (pre-wrap).
 function textoChatHtml(body){
   return esc(body).replace(/https:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<])+/g, (url)=>{
-    const fim = url.match(/[.,;:!?)\]]+$/);
-    const corte = fim ? url.slice(0, -fim[0].length) : url;
-    const resto = fim ? fim[0] : '';
+    // O parêntese que fecha um aberto dentro do link faz parte dele (Wikipédia).
+    let corte = url.replace(/[.,;:!?)\]]+$/, '');
+    while(url[corte.length] === ')' && corte.split('(').length > corte.split(')').length) corte += ')';
+    const resto = url.slice(corte.length);
     return `<a href="${corte}" target="_blank" rel="noopener noreferrer">${corte}</a>${resto}`;
   });
 }
@@ -13295,12 +14122,25 @@ function atualizarListaChat(canalId, manterTopo){
     // Lendo o histórico: a mensagem nova entra lá embaixo e a leitura não pula.
     lista.scrollTop = topoAntes;
     rolagemChat(lista);
+    if(c.doFim && lista.querySelectorAll('.chat-msg').length > quantasAntes) mostrarNovasNoChat(lista);
   }else{
     lista.scrollTop = lista.scrollHeight - lista.clientHeight;
     const msgs = lista.querySelectorAll('.chat-msg');
     const nova = msgs.length > quantasAntes && msgs[msgs.length - 1];
     if(nova && !semMovimento()) nova.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220, easing: MOV_CURVA});
   }
+}
+
+// Lendo o histórico, a mensagem que chegava embaixo não dava nenhum sinal.
+function mostrarNovasNoChat(lista){
+  if(document.getElementById('chat-novas')) return;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'chat-novas';
+  b.className = 'chat-novas';
+  b.textContent = 'Novas mensagens';
+  b.onclick = ()=>lista.scrollTo({top: lista.scrollHeight, behavior: semMovimento() ? 'auto' : 'smooth'});
+  lista.after(b);
 }
 
 function conversaAberta(){
@@ -13314,6 +14154,8 @@ function rolagemChat(lista){
   const doFim = lista.scrollHeight - lista.clientHeight - lista.scrollTop;
   // Perto do fim conta como no fim: mensagem nova continua aparecendo.
   c.doFim = doFim < 40 ? 0 : doFim;
+  const novas = !c.doFim && document.getElementById('chat-novas');
+  if(novas) novas.remove();
 }
 
 function ajustarAlturaChat(campo){
@@ -14721,6 +15563,21 @@ function tocarAudioRemoto(par, tipo, track){
   el.play().catch(()=>{});
 }
 
+// Uma ligação ou o áudio de outro app pode pausar o som no Android, e o
+// navegador não retoma sozinho: a chamada seguia muda até a pessoa sair. A
+// vigia confere a cada 3 s; o toque na tela libera quando o navegador exige.
+function retomarSomChamada(){
+  if(!chamada) return;
+  let reforcado = false;
+  for(const par of chamada.pares.values()){
+    for(const el of Object.values(par.audio)) if(el.paused && el.srcObject) el.play().catch(()=>{});
+    if(Object.keys(par.reforcos || {}).length) reforcado = true;
+  }
+  if(reforcado) contextoReforcoChamada();
+}
+document.addEventListener('pointerdown', retomarSomChamada, true);
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) retomarSomChamada(); });
+
 // Volume que cada um escolhe para os outros, só neste aparelho. A chave é o
 // id da pessoa (voz) ou `<id>:tela` (som da transmissão), e o valor vai de 0
 // a 2 (200%), com "silenciado para mim" à parte, para o volume voltar igual.
@@ -14853,6 +15710,7 @@ function estadoConexaoChamada(par){
 function vigiarConexoesChamada(){
   const c = chamada;
   if(!c) return;
+  retomarSomChamada();
   const agora = Date.now();
   const eu = session.user.id;
   for(const p of c.participantes.values()){
@@ -15357,10 +16215,14 @@ function mensagemErroMidia(e, oque){
   return `Não deu para ligar ${oque}.`;
 }
 
+// No Android não há lista de saídas: o som sai pelo aparelho do microfone
+// escolhido, e o Chrome mostra os nomes em inglês.
+const NOMES_AUDIO_ANDROID = {'Speakerphone': 'Alto-falante', 'Headset earpiece': 'Fone do aparelho (som baixo, no ouvido)', 'Wired headset': 'Fone com fio', 'Bluetooth headset': 'Fone Bluetooth', 'USB audio': 'Áudio USB'};
+
 async function carregarDispositivosChamada(){
   try{
     const lista = await navigator.mediaDevices.enumerateDevices();
-    const rotulo = (d, i, base)=>d.label || `${base} ${i + 1}`;
+    const rotulo = (d, i, base)=>(noAndroid() && NOMES_AUDIO_ANDROID[d.label]) || d.label || `${base} ${i + 1}`;
     const doTipo = (kind, base)=>lista.filter(d=>d.kind === kind && d.deviceId).map((d, i)=>({deviceId: d.deviceId, label: rotulo(d, i, base)}));
     dispositivosChamada = {
       mic: doTipo('audioinput', 'Microfone'),
@@ -15379,7 +16241,7 @@ function seletoresDispositivo(atual, acao){
       <select class="select" onchange="${acao}('${tipo}', this.value)">
         ${sel ? '' : '<option value="" selected>Padrão do sistema</option>'}
         ${lista.map(d=>`<option value="${esc(d.deviceId)}" ${d.deviceId === sel ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}
-      </select></label>`;
+      </select>${tipo === 'mic' && noAndroid() ? '<small>O som da chamada também sai por aqui. Não está ouvindo? Escolha Alto-falante.</small>' : ''}</label>`;
   };
   const ruido = `<label class="ch-disp-ruido">
       <span class="ch-disp-ruido-texto"><span>Supressão de ruído</span><small>Tira o barulho de fundo, como teclado e ventilador. Desligue para tocar música.</small></span>
@@ -15394,7 +16256,7 @@ function seletoresDispositivo(atual, acao){
       </label>
       ${ptt.ativo ? `<div class="ch-disp-tecla"><span>Tecla</span><button type="button" class="ch-tecla" id="${idTecla}" onclick="capturarTeclaPtt(this)" title="Clique e aperte a tecla que quer usar">${esc(ptt.nome)}</button></div>` : ''}
     </div>`;
-  return campo('mic', 'Microfone') + campo('cam', 'Câmera') + campo('saida', 'Saída de áudio') + ruido + aperteParaFalar;
+  return campo('mic', noAndroid() ? 'Microfone e som' : 'Microfone') + campo('cam', 'Câmera') + campo('saida', 'Saída de áudio') + ruido + aperteParaFalar;
 }
 
 /* --- prévia (Q22) --- */
@@ -16500,11 +17362,12 @@ function chamadaAbrirVolume(chave, e){
 // próprio clique).
 document.addEventListener('click', (e)=>{
   const c = chamada;
-  if(!c || !(c.volumeAberto || c.painelSalas)) return;
+  if(!c || !(c.volumeAberto || c.painelSalas || c.painelDisp)) return;
   const dentro = (sel)=>e.target.closest && e.target.closest(sel);
   let mudou = false;
   if(c.volumeAberto && !dentro('.ch-volume, [data-volume-botao]')){ c.volumeAberto = null; mudou = true; }
   if(c.painelSalas && !dentro('.ch-salas, #ch-btn-salas')){ c.painelSalas = false; mudou = true; }
+  if(c.painelDisp && !dentro('.ch-painel-disp, #ch-btn-disp')){ c.painelDisp = false; mudou = true; }
   if(mudou) desenharChamada();
 });
 
@@ -17383,7 +18246,9 @@ function ladrilhoChamadaHtml(l, opts){
   // transmissão no ladrilho da tela, quando ela vem com som.
   const chaveVol = eu || o.mini ? null : tela ? (l.p.telaSom ? `${l.uid}:tela` : null) : l.uid;
   const aVol = chaveVol ? ajusteDeVolume(chaveVol) : null;
-  const silenciado = chaveVol && aVol.mudo ? `<span class="ch-rotulo-icone" title="Silenciado para você">${iconeChamada('volumeOff', 14)}</span>` : '';
+  // Volume em 0% é o mesmo que silenciado: sem o ícone, parecia defeito.
+  const semSom = !!chaveVol && (aVol.mudo || aVol.v === 0);
+  const silenciado = semSom ? `<span class="ch-rotulo-icone" title="Silenciado para você">${iconeChamada('volumeOff', 14)}</span>` : '';
   // Silenciado por um moderador (ou sem poder falar na sala de silêncio):
   // aparece assim mesmo que o app da pessoa diga que o microfone está aberto.
   const semVoz = !tela && !podeFalarNaSala(c.pid, c.sala, l.uid);
@@ -17392,7 +18257,7 @@ function ladrilhoChamadaHtml(l, opts){
   const volAberto = !!chaveVol && c.volumeAberto === chaveVol;
   const rotuloVol = tela ? 'Som da tela' : 'Volume';
   const volume = chaveVol ? `
-      <button type="button" class="ch-acao ${aVol.mudo ? 'silenciado' : ''}" id="ch-vol-btn-${idVolume(chaveVol)}" data-volume-botao onclick="chamadaAbrirVolume('${chaveVol}', event)" aria-expanded="${volAberto}" aria-label="${rotuloVol} de ${esc(nome)}: ${textoVolume(aVol)}"${volAberto ? '' : ` title="${rotuloVol}"`}>${iconeChamada(aVol.mudo ? 'volumeOff' : 'volume', 15)}</button>` : '';
+      <button type="button" class="ch-acao ${semSom ? 'silenciado' : ''}" id="ch-vol-btn-${idVolume(chaveVol)}" data-volume-botao onclick="chamadaAbrirVolume('${chaveVol}', event)" aria-expanded="${volAberto}" aria-label="${rotuloVol} de ${esc(nome)}: ${textoVolume(aVol)}"${volAberto ? '' : ` title="${rotuloVol}"`}>${iconeChamada(semSom ? 'volumeOff' : 'volume', 15)}</button>` : '';
   let painelVolume = '';
   if(volAberto){
     const id = idVolume(chaveVol);
