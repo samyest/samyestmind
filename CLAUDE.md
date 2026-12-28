@@ -9,7 +9,8 @@ O `README.md` cobre a configuração do Google, do Supabase e das variáveis de 
 Sem framework e sem build step. Não existe `package.json`; nada é compilado.
 
 - **Front** — `index.html`, `styles.css` (~2.600 linhas), `script.js` (~4.000 linhas),
-  em HTML/CSS/JS puro. Todo o app vive nesses três arquivos.
+  em HTML/CSS/JS puro. Todo o app vive nesses três arquivos. O `alimentos.js` é só
+  dado: o banco de comidas da área Saúde, com a fonte de cada valor.
 - **Back** — funções serverless da Vercel em `api/` (ESM, `.mjs`), mais Supabase
   (Postgres com RLS) para persistência.
 - **SQL** — versionado em `supabase/*.sql` e aplicado à mão no SQL Editor do Supabase.
