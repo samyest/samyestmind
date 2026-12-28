@@ -5450,6 +5450,29 @@
   .saude-dado dt{color:var(--text-muted);}
   .saude-dado dd{font-weight:500;color:var(--text-strong);font-variant-numeric:tabular-nums;}
 
+  .saude-cor{display:inline-block;width:9px;height:9px;margin-right:8px;border-radius:3px;background:var(--cor);}
+  .saude-fases{display:flex;gap:2px;height:14px;margin:12px 0 10px;}
+  .saude-fases i{flex:1 1 0;min-width:3px;border-radius:3px;background:var(--cor);}
+
+  .saude-graf{margin:0;touch-action:pan-y;}
+  .saude-graf figcaption{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;font-size:13px;color:var(--text);}
+  .saude-graf output{font-weight:500;white-space:nowrap;color:var(--text-strong);font-variant-numeric:tabular-nums;}
+  .saude-graf-area{position:relative;display:flex;height:72px;border-bottom:1px solid var(--line-strong);}
+  .saude-graf-area > span{position:relative;flex:1 1 0;min-width:0;}
+  .saude-graf-area i{position:absolute;left:1px;right:1px;max-width:14px;margin:0 auto;border-radius:3px 3px 0 0;background:var(--accent);opacity:.78;transition:opacity .15s ease;}
+  .saude-graf-area .parcial{opacity:.42;}
+  .saude-graf-area .faixa{min-height:5px;border-radius:3px;}
+  .saude-graf-area .ponto{width:7px;height:7px !important;margin-bottom:-3px;border-radius:50%;}
+  .saude-graf-area .lida i{opacity:1;background:var(--text-strong);}
+  .saude-graf-meta{position:absolute;left:0;right:0;border-top:1px dashed var(--done);}
+  .saude-graf-eixo{display:flex;justify-content:space-between;margin-top:5px;font-size:12px;color:var(--text-muted);font-variant-numeric:tabular-nums;}
+  .saude-graf p{margin-top:2px;font-size:12.5px;color:var(--text-muted);}
+  #saude-relogio .saude-graf{margin:14px 0 12px;}
+  .saude-grafs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 32px;}
+  .saude-numeros{margin-top:22px;}
+  .saude-numeros summary{width:max-content;max-width:100%;padding:6px 0;font-size:13px;color:var(--accent);cursor:pointer;}
+  .saude-numeros td, .saude-numeros thead th{white-space:nowrap;padding-left:14px;}
+
   .saude-treino summary{cursor:pointer;list-style:none;}
   .saude-treino summary::-webkit-details-marker{display:none;}
   .saude-treino summary:hover{background:var(--glass-strong);}
@@ -5469,6 +5492,12 @@
 
   @media (max-width:1180px){
     .saude-hoje{grid-template-columns:minmax(0,1fr);}
+    .saude-hoje > .saude-coluna:first-child{display:contents;}
+    .saude-hoje > .saude-coluna:first-child > :last-child{order:1;}
+    .saude-grafs{grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
+  @media (max-width:640px){
+    .saude-grafs{grid-template-columns:minmax(0,1fr);}
   }
   @media (max-width:900px){
     .saude-metas-form{grid-template-columns:repeat(2,minmax(0,1fr));}

@@ -434,7 +434,7 @@ navegador só lê `saude_dias` e `saude_treinos`; quem grava é a service role.
 no servidor, qualquer conta gastaria a cota da IA. **Verificação:** auto (rota de
 `api/saude/` sem `saudeLiberada()`) + revisão.
 
-### SEC-094 — Entrada do iPhone só com chave própria, e só grava *(atendido em `api/saude/apple.mjs` e `supabase/saude_amostras.sql`; falta aplicar no Supabase)*
+### SEC-094 — Entrada do iPhone só com chave própria, e só grava *(atendido em `api/saude/apple.mjs`, `supabase/saude_amostras.sql` e `supabase/saude_completa.sql`; falta aplicar o último no Supabase)*
 É a única rota sem `userFromRequest()` além do `callback`. O dono sai da chave (256
 bits, comparada por hash), nunca do corpo. A chave não lê nada e não abre outra rota.
 Cada campo tem teto, e um envio leva no máximo 400 dias, 500 treinos e 5.000 leituras.

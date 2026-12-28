@@ -24,7 +24,8 @@ reduzir a barriga sem perder músculo, e para isso faltam a cintura e a média d
 4. **Envio parcial não apaga o dia.** No Atalhos, contadores guardam o maior valor
    recebido. O app grátis manda leituras avulsas, uma vez cada: elas ficam em
    `saude_amostras` por 60 dias e o total do dia é refeito a cada envio. Quando iPhone e
-   relógio medem o mesmo horário, vale o relógio.
+   relógio medem o mesmo horário, vale o relógio. A Saúde mostra tudo o que o app envia:
+   movimento, sono por fase, batimentos por hora, variabilidade, peso e treinos.
 5. **Hevy pela API oficial** (`/v1/workouts/events`), que exige o Hevy Pro. A busca roda
    ao abrir a tela, no máximo a cada 30 minutos, sem cron.
 6. **Treino repetido:** o Hevy também grava no app Saúde. Quando os horários se cruzam,
