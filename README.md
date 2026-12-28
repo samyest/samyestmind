@@ -189,8 +189,8 @@ Rode `supabase/saude.sql` (depois do `desafio_v2.sql`). A última linha deve vir
   <https://hevy.com/settings?developer>. Precisa do Hevy Pro.
 - **Saúde da Apple:** em **Configurações → Integrações**, no iPhone. Quem envia pode ser:
   - o app grátis [Actually Free Health Data](https://apps.apple.com/br/app/id6847408042)
-    (código aberto, sem conta), que envia sozinho. Rode antes `supabase/saude_amostras.sql`,
-    com a última linha toda `true`; depois toque em **Conectar** pelo iPhone e siga os
+    (código aberto, sem conta), que envia sozinho. Rode antes `supabase/saude_amostras.sql` e
+    depois `supabase/saude_completa.sql`, com a última linha toda `true` nos dois; depois toque em **Conectar** pelo iPhone e siga os
     três passos;
   - o **Atalhos**, também de graça: buscar as amostras de hoje no app Saúde, somar, e
     **Obter Conteúdo de URL** com método POST, o mesmo cabeçalho e um JSON com

@@ -8944,7 +8944,7 @@ async function loadSaude(){
 
 // O iPhone envia quando quer, e a tela só mostrava o que já existia ao abrir.
 // Busca de novo a cada minuto com a Saúde aberta, ao voltar para a aba e ao
-// entrar na tela. Troca só o cartão: um render() apagaria a comida ou o peso
+// entrar na tela. Troca só os cartões do relógio: um render() apagaria a comida ou o peso
 // que a pessoa está digitando.
 const SAUDE_DIAS_A_CADA = 60 * 1000;
 let saudeTimer = null;
@@ -8955,10 +8955,10 @@ async function atualizarDiasSaude(){
   const {data, error} = await sb.from('saude_dias').select('*').gte('day', desafioAddDays(todayIso(), -1));
   if(error){ console.error(error); return; }
   (data || []).forEach(d=>{ state.saude.dias[d.day] = d; });
-  const cartao = document.getElementById('saude-movimento');
+  const cartao = document.getElementById('saude-relogio');
   if(!cartao) return;
   const novo = document.createElement('div');
-  novo.innerHTML = renderSaudeMovimento();
+  novo.innerHTML = renderSaudeRelogio();
   const el = novo.firstElementChild;
   if(el.dataset.versao === cartao.dataset.versao) return;
   cartao.replaceWith(el);
@@ -9546,11 +9546,11 @@ function renderConectarIphone(){
     passo('Toque em Conectar', 'São três passos, tudo grátis.')
   ] : [
     passo('Instale o app grátis', 'É o <b>Actually Free Health Data</b>, em inglês. Sem assinatura, conta ou anúncio.', '<a class="btn-primary" href="https://apps.apple.com/br/app/id6847408042" target="_blank" rel="noopener noreferrer">Abrir na App Store</a>'),
-    passo('Libere os dados', 'No app, toque em <b>Get started</b>. Desligue <b>Heart rate</b>, <b>Heart rate variability</b> e <b>Body weight</b>, que não usamos. Toque em <b>Allow Health access</b> e ative tudo no aviso da Apple.'),
-    passo('Cole o endereço e a chave', 'Abra <b>Destinations</b>, toque em <b>Webhook</b> e preencha estes dois campos:', '', `
+    passo('Libere os dados', 'No app, toque em <b>Get started</b> e deixe tudo ligado. Toque em <b>Allow Health access</b> e ative tudo no aviso da Apple.'),
+    passo('Cole o endereço e a chave', 'Abra <b>Destinations</b> e toque em <b>Webhook</b>. O endereço vai em <b>URL</b>. A chave vai mais abaixo, onde está escrito <b>Bearer</b>, dentro de <b>Authorization</b>.', '', `
       ${acaoTut('url', 'var(--palette-8)', 'Webhook', [
         ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="btn-secondary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
-        ['Value', `<input class="tut-copia" id="saude-cabecalho" aria-label="Chave (Value)" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" id="iphone-chave" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '<button class="btn-secondary" id="iphone-chave" onclick="gerarChaveIphone()">Criar chave</button>']
+        ['Bearer', `<input class="tut-copia" id="saude-cabecalho" aria-label="Chave (Bearer)" value="${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" id="iphone-chave" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '<button class="btn-secondary" id="iphone-chave" onclick="gerarChaveIphone()">Criar chave</button>']
       ])}
       <p>${chave ? 'Copie a chave antes de fechar esta tela. ' : ''}Toque em <b>Send test</b>: ficou verde, toque em <b>Save</b>. Daí em diante ele envia sozinho.</p>`)
   ];
@@ -9738,7 +9738,10 @@ function treinosDaSaude(){
   const hevy = state.saude.treinos.filter(t=>t.fonte === 'hevy').map(t=>({...t}));
   const soltos = state.saude.treinos.filter(t=>t.fonte === 'apple').filter(a=>{
     const par = hevy.find(h=>iniDe(a) <= fimDe(h) && iniDe(h) <= fimDe(a));
-    if(par) par.kcal = Math.max(par.kcal || 0, a.kcal || 0) || null;
+    if(par){
+      par.kcal = Math.max(par.kcal || 0, a.kcal || 0) || null;
+      ['distancia_km', 'fc_media', 'fc_max'].forEach(k=>{ if(!saudeTem(par[k])) par[k] = a[k]; });
+    }
     return !par;
   });
   return [...hevy, ...soltos].sort((a, b)=>iniDe(b) - iniDe(a));
@@ -9749,10 +9752,19 @@ function comidaDoDia(iso){
   return {n: l.length, kcal: l.reduce((s, c)=>s + (c.value || 0), 0), prot: l.reduce((s, c)=>s + (c.protein || 0), 0)};
 }
 
+// O peso do app Saúde entra nos dias em que a pessoa não registrou um aqui.
+function medidasDaSaude(kind){
+  const minhas = desafioDoTipo(kind);
+  if(kind !== 'peso') return minhas;
+  const tem = new Set(minhas.map(e=>e.date));
+  const doIphone = Object.values(state.saude.dias).filter(d=>Number(d.peso_kg) && !tem.has(d.day)).map(d=>({date: d.day, value: Number(d.peso_kg), doIphone: true}));
+  return [...minhas, ...doIphone].sort((a, b)=>a.date.localeCompare(b.date));
+}
+
 // Diferença entre a última medida e a mais antiga dos últimos 35 dias. Menos
 // de duas semanas entre elas é variação de água e de fita, não tendência.
 function tendenciaSaude(kind){
-  const l = desafioDoTipo(kind).filter(e=>e.date >= desafioAddDays(todayIso(), -35));
+  const l = medidasDaSaude(kind).filter(e=>e.date >= desafioAddDays(todayIso(), -35));
   if(l.length < 2) return null;
   const a = l[0], b = l[l.length - 1];
   const dias = desafioDiff(a.date, b.date);
@@ -9793,15 +9805,174 @@ function leituraDaSemana(){
 
 /* ---------- Render ---------- */
 
+const saudeTem = (v)=>v !== null && v !== undefined;
+const saudeDado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
+function saudeHoras(min){
+  const v = Math.round(min);
+  return `${Math.floor(v / 60)}h${String(v % 60).padStart(2, '0')}`;
+}
+
+// Tudo o que vem do relógio fica junto: chega de uma vez e troca de uma vez.
+function renderSaudeRelogio(){
+  const d = state.saude.dias[todayIso()];
+  return `
+    <div class="saude-coluna" id="saude-relogio" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : todayIso())}">
+      ${renderSaudeMovimento()}${renderSaudeSono()}${renderSaudeCoracao()}
+    </div>`;
+}
+
+const SAUDE_FASES = [
+  {key:'sono_profundo', nome:'Profundo', cor:'var(--accent)'},
+  {key:'sono_rem', nome:'REM', cor:'color-mix(in srgb, var(--accent) 66%, var(--bg-base))'},
+  {key:'sono_leve', nome:'Leve', cor:'color-mix(in srgb, var(--accent) 36%, var(--bg-base))'},
+  {key:'sono_acordado', nome:'Acordado', cor:'var(--waiting)'}
+];
+
+function renderSaudeSono(){
+  const d = state.saude.dias[todayIso()];
+  if(!d || !saudeTem(d.sono_min)) return '';
+  const fases = SAUDE_FASES.filter(f=>Number(d[f.key]) > 0);
+  return `
+    <div class="glass panel">
+      <div class="panel-head"><div class="panel-title">Sono</div><div class="panel-hint">última noite</div></div>
+      <div class="desafio-meta-line"><strong>${saudeHoras(d.sono_min)}</strong><span>dormindo</span></div>
+      ${fases.length ? `
+        <div class="saude-fases" aria-hidden="true">${fases.map(f=>`<i style="flex-grow:${Number(d[f.key])};--cor:${f.cor}"></i>`).join('')}</div>
+        <dl class="saude-dados">${fases.map(f=>saudeDado(`<i class="saude-cor" style="--cor:${f.cor}"></i>${f.nome}`, saudeHoras(d[f.key]))).join('')}</dl>` : ''}
+    </div>`;
+}
+
+function renderSaudeCoracao(){
+  const d = state.saude.dias[todayIso()];
+  if(!d || ![d.fc_repouso, d.fc_media, d.vfc_ms].some(saudeTem)) return '';
+  const repouso = saudeTem(d.fc_repouso);
+  return `
+    <div class="glass panel">
+      <div class="panel-head"><div class="panel-title">Coração</div><div class="panel-hint">hoje</div></div>
+      ${repouso || saudeTem(d.fc_media) ? `<div class="desafio-meta-line"><strong>${desafioNum(repouso ? d.fc_repouso : d.fc_media)}</strong><span>bpm ${repouso ? 'em repouso' : 'de média'}</span></div>` : ''}
+      ${renderSaudeFcHoras(d)}
+      <dl class="saude-dados">
+        ${repouso && saudeTem(d.fc_media) ? saudeDado('Média do dia', `${desafioNum(d.fc_media)} bpm`) : ''}
+        ${saudeTem(d.fc_min) ? saudeDado('Menor e maior', `${desafioNum(d.fc_min)} a ${desafioNum(d.fc_max)} bpm`) : ''}
+        ${saudeTem(d.vfc_ms) ? saudeDado('Variabilidade', `${desafioNum(d.vfc_ms)} ms`) : ''}
+      </dl>
+    </div>`;
+}
+
+// Uma barra por hora, do menor ao maior batimento, como no app Saúde.
+function renderSaudeFcHoras(d){
+  const horas = (Array.isArray(d.fc_horas) ? d.fc_horas : []).map(h=>h.map(Number));
+  if(horas.length < 2) return '';
+  const min = Math.min(...horas.map(h=>h[1])), max = Math.max(...horas.map(h=>h[2]));
+  const pct = (v)=>max > min ? (v - min) / (max - min) * 100 : 0;
+  return saudeFigura({
+    nome: 'Hora a hora', padrao: 'bpm', resumo: `Batimentos por hora: de ${min} a ${max} bpm`,
+    marcas: Array.from({length: 24}, (_, n)=>{
+      const h = horas.find(x=>x[0] === n);
+      return h ? {cls:'faixa', base: pct(h[1]), alt: pct(h[2]) - pct(h[1]), txt: `${n}h: ${h[1] === h[2] ? h[1] : `${h[1]} a ${h[2]}`} bpm`} : null;
+    }),
+    eixo: ['0h', '12h', '23h']
+  });
+}
+
+/* Gráfico de barras ou pontos. O valor de cada um aparece ao passar o mouse ou o
+   dedo; quem usa leitor de tela tem o resumo e a tabela com os números. */
+function saudeFigura(g){
+  return `
+    <figure class="saude-graf" onpointermove="lerGrafSaude(event)" onpointerdown="lerGrafSaude(event)" onpointerleave="lerGrafSaude(event, true)">
+      <figcaption><span>${g.nome}</span><output data-padrao="${esc(g.padrao)}" aria-live="off">${esc(g.padrao)}</output></figcaption>
+      <div class="saude-graf-area" role="img" aria-label="${esc(g.resumo)}">
+        ${g.meta ? `<b class="saude-graf-meta" style="bottom:${g.meta.toFixed(1)}%"></b>` : ''}
+        ${g.marcas.map(m=>m ? `<span data-txt="${esc(m.txt)}"><i class="${m.cls}" style="bottom:${m.base.toFixed(1)}%;height:${m.alt.toFixed(1)}%"></i></span>` : '<span></span>').join('')}
+      </div>
+      <div class="saude-graf-eixo" aria-hidden="true">${g.eixo.map(e=>`<span>${e}</span>`).join('')}</div>
+      ${g.nota ? `<p>${g.nota}</p>` : ''}
+    </figure>`;
+}
+
+// O alvo é a coluna inteira, não a barra: com 30 dias ela tem poucos pixels.
+function lerGrafSaude(ev, saiu){
+  const fig = ev.currentTarget;
+  const saida = fig.querySelector('output');
+  const colunas = [...fig.querySelectorAll('.saude-graf-area > span')];
+  const area = fig.querySelector('.saude-graf-area').getBoundingClientRect();
+  const n = Math.floor((ev.clientX - area.left) / area.width * colunas.length);
+  const alvo = saiu ? null : colunas[Math.max(0, Math.min(colunas.length - 1, n))];
+  const txt = alvo && alvo.dataset.txt;
+  colunas.forEach(c=>c.classList.toggle('lida', !!txt && c === alvo));
+  saida.textContent = txt || saida.dataset.padrao;
+}
+
+const SAUDE_TENDENCIAS = [
+  {key:'passos', nome:'Passos', fmt:(v)=>desafioNum(v)},
+  {key:'kcal_ativas', nome:'Calorias ativas', fmt:(v)=>`${desafioNum(v)} kcal`},
+  {key:'exercicio_min', nome:'Exercício', fmt:(v)=>`${desafioNum(v)} min`},
+  {key:'sono_min', nome:'Sono', inteiro:true, fmt:saudeHoras},
+  {key:'fc_repouso', nome:'Coração em repouso', ponto:true, fmt:(v)=>`${desafioNum(v)} bpm`},
+  {key:'vfc_ms', nome:'Variabilidade do coração', ponto:true, fmt:(v)=>`${desafioNum(v)} ms`}
+];
+
+function renderSaudeTendencia(t, dias){
+  const lidos = dias.map(iso=>({iso, v: state.saude.dias[iso] && saudeTem(state.saude.dias[iso][t.key]) ? Number(state.saude.dias[iso][t.key]) : null}));
+  const valores = lidos.filter(l=>l.v !== null).map(l=>l.v);
+  if(valores.length < 2) return '';
+  // Hoje ainda não terminou: entra no gráfico, mas não na média. A noite, sim.
+  const media = (ini, fim)=>{
+    const l = lidos.slice(ini, fim).filter(x=>x.v !== null).map(x=>x.v);
+    return l.length >= 4 ? l.reduce((s, v)=>s + v, 0) / l.length : null;
+  };
+  const fim = t.inteiro ? dias.length : dias.length - 1;
+  const semana = media(fim - 7, fim), anterior = media(fim - 14, fim - 7);
+  const meta = t.key === 'passos' ? metaDePassos() : 0;
+  const menor = Math.min(...valores), maior = Math.max(...valores);
+  const min = t.ponto ? menor - 2 : 0, max = Math.max(t.ponto ? maior + 2 : maior, meta) || 1;
+  const pct = (v)=>(v - min) / (max - min) * 100;
+  const dif = semana && anterior ? Math.round((semana / anterior - 1) * 100) : null;
+  return saudeFigura({
+    nome: t.nome,
+    padrao: semana === null ? `${valores.length} dias` : `média ${t.fmt(semana)}`,
+    resumo: `${t.nome}, últimos ${dias.length} dias: de ${t.fmt(menor)} a ${t.fmt(maior)}`,
+    meta: meta ? pct(meta) : 0,
+    marcas: lidos.map((l, i)=>l.v === null ? null : {
+      cls: `${t.ponto ? 'ponto' : 'barra'}${!t.ponto && !t.inteiro && i === lidos.length - 1 ? ' parcial' : ''}`,
+      base: t.ponto ? pct(l.v) : 0, alt: t.ponto ? 0 : pct(l.v),
+      txt: `${i === lidos.length - 1 ? 'Hoje' : desafioFmt(l.iso)}: ${t.fmt(l.v)}`
+    }),
+    eixo: [desafioFmt(dias[0]), ...(t.ponto ? [`${desafioNum(menor)} a ${desafioNum(maior)}`] : []), 'Hoje'],
+    nota: dif === null ? '' : dif === 0 ? 'Igual à semana anterior' : `${Math.abs(dif)}% ${dif > 0 ? 'acima' : 'abaixo'} da semana anterior`
+  });
+}
+
+function renderSaudeTendencias(){
+  const dias = Array.from({length: 30}, (_, n)=>desafioAddDays(todayIso(), n - 29));
+  const graficos = SAUDE_TENDENCIAS.map(t=>renderSaudeTendencia(t, dias)).join('');
+  if(!graficos.trim()) return '';
+  const cel = (d, k, f)=>`<td>${saudeTem(d[k]) ? f(d[k]) : '—'}</td>`;
+  const num = (v)=>desafioNum(v);
+  return `
+    <div class="glass panel saude-larga">
+      <div class="panel-head"><div class="panel-title">Últimos 30 dias</div><div class="panel-hint">média dos últimos 7</div></div>
+      <div class="saude-grafs">${graficos}</div>
+      <details class="saude-numeros">
+        <summary>Ver os números de cada dia</summary>
+        <div class="saude-tabela-wrap" tabindex="0" role="region" aria-label="Números de cada dia"><table class="saude-tabela">
+          <thead><tr>${['Dia', 'Passos', 'Ativas (kcal)', 'Exercício (min)', 'Sono', 'Repouso (bpm)', 'Média (bpm)', 'Menor e maior', 'Variab. (ms)', 'Peso (kg)'].map(t=>`<th scope="col">${t}</th>`).join('')}</tr></thead>
+          <tbody>${[...dias].reverse().filter(iso=>state.saude.dias[iso]).map(iso=>{
+            const d = state.saude.dias[iso];
+            return `<tr${iso === todayIso() ? ' class="hoje"' : ''}><th scope="row">${iso === todayIso() ? 'Hoje' : desafioFmt(iso)}</th>${cel(d, 'passos', num)}${cel(d, 'kcal_ativas', num)}${cel(d, 'exercicio_min', num)}${cel(d, 'sono_min', saudeHoras)}${cel(d, 'fc_repouso', num)}${cel(d, 'fc_media', num)}${cel(d, 'fc_min', v=>`${num(v)} a ${num(d.fc_max)}`)}${cel(d, 'vfc_ms', num)}${cel(d, 'peso_kg', v=>desafioNum(v, 1))}</tr>`;
+          }).join('')}</tbody>
+        </table></div>
+      </details>
+    </div>`;
+}
+
 function renderSaudeMovimento(){
   const hoje = todayIso();
   const d = state.saude.dias[hoje];
   const c = state.saude.conexoes;
   const passos = d && d.passos !== null ? d.passos : null;
-  const minutos = (v)=>`${Math.floor(v / 60)}h${String(Math.round(v % 60)).padStart(2, '0')}`;
-  const dado = (rotulo, valor)=>`<div class="saude-dado"><dt>${rotulo}</dt><dd>${valor}</dd></div>`;
   return `
-    <div class="glass panel" id="saude-movimento" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : hoje)}">
+    <div class="glass panel" id="saude-movimento">
       <div class="panel-head">
         <div class="panel-title">Movimento</div>
         <div class="panel-hint">Apple Watch</div>
@@ -9810,11 +9981,9 @@ function renderSaudeMovimento(){
         <div class="desafio-meta-line"><strong>${passos === null ? '—' : desafioNum(passos)}</strong><span>de ${desafioNum(metaDePassos())} passos</span></div>
         ${renderDesafioBarra((passos || 0) / metaDePassos())}
         <dl class="saude-dados">
-          ${d.kcal_ativas !== null ? dado('Calorias ativas', `${desafioNum(d.kcal_ativas)} kcal`) : ''}
-          ${d.kcal_ativas !== null && d.kcal_repouso !== null ? dado('Gasto até agora', `${desafioNum(Number(d.kcal_ativas) + Number(d.kcal_repouso))} kcal`) : ''}
-          ${d.exercicio_min !== null ? dado('Exercício', `${desafioNum(d.exercicio_min)} min`) : ''}
-          ${d.sono_min !== null ? dado('Sono', minutos(Math.round(d.sono_min))) : ''}
-          ${d.fc_repouso !== null ? dado('Coração em repouso', `${desafioNum(d.fc_repouso)} bpm`) : ''}
+          ${saudeTem(d.kcal_ativas) ? saudeDado('Calorias ativas', `${desafioNum(d.kcal_ativas)} kcal`) : ''}
+          ${saudeTem(d.kcal_ativas) && saudeTem(d.kcal_repouso) ? saudeDado('Gasto até agora', `${desafioNum(Number(d.kcal_ativas) + Number(d.kcal_repouso))} kcal`) : ''}
+          ${saudeTem(d.exercicio_min) ? saudeDado('Exercício', `${desafioNum(d.exercicio_min)} min`) : ''}
         </dl>` : `
         <div class="desafio-empty">${c && c.iphone ? 'O iPhone ainda não mandou os dados de hoje.' : 'Liga o iPhone pra ver passos, calorias gastas e sono.'}</div>
         ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o iPhone</button>`}`}
@@ -9836,9 +10005,14 @@ function renderSaudeTreinos(limite){
         const resumo = [min ? `${min} min` : '', t.volume_kg ? `${desafioNum(t.volume_kg)}kg` : '', t.kcal ? `${desafioNum(t.kcal)} kcal` : ''].filter(Boolean).join(' · ');
         const ex = Array.isArray(t.exercicios) ? t.exercicios : [];
         const linha = `<span class="desafio-row-date">${desafioFmt(desafioIso(new Date(t.inicio)))}</span><span class="desafio-row-label">${esc(t.titulo)}</span><span class="desafio-row-val">${resumo}</span>`;
-        return ex.length ? `
+        const relogio = [
+          Number(t.distancia_km) ? ['Distância', `${desafioNum(t.distancia_km, 2)} km`] : null,
+          saudeTem(t.fc_media) ? ['Coração, média', `${desafioNum(t.fc_media)} bpm`] : null,
+          saudeTem(t.fc_max) ? ['Coração, máximo', `${desafioNum(t.fc_max)} bpm`] : null
+        ].filter(Boolean);
+        return ex.length || relogio.length ? `
           <details class="saude-treino"><summary class="desafio-row">${linha}</summary>
-            <ul>${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
+            <ul>${relogio.map(([nome, v])=>`<li><span>${nome}</span><span>${v}</span></li>`).join('')}${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
           </details>` : `<div class="desafio-row">${linha}</div>`;
       }).join('')}</div>` : `<div class="desafio-empty">${c && c.hevy ? 'Nenhum treino nos últimos meses.' : 'Liga o Hevy pra trazer seus treinos.'}</div>`}
       ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : '<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o Hevy</button>'}
@@ -9862,7 +10036,7 @@ function saudeGrafico(pontos, rotulo, unidade){
 
 function renderSaudeMedida(kind){
   const cintura = kind === 'cintura';
-  const lista = desafioDoTipo(kind);
+  const lista = medidasDaSaude(kind);
   const ultimo = lista[lista.length - 1];
   const un = cintura ? 'cm' : 'kg';
   const altura = state.saude.metas && state.saude.metas.altura_cm;
@@ -9884,7 +10058,7 @@ function renderSaudeMedida(kind){
         <div class="desafio-row">
           <span class="desafio-row-date">${desafioFmt(e.date)}</span>
           <span class="desafio-row-label">${desafioNum(e.value, 1)}${un}</span>
-          <button class="desafio-del" onclick="deleteDesafioEntry('${e.id}')" title="Apagar" aria-label="Apagar">×</button>
+          ${e.doIphone ? '<span class="panel-hint">do iPhone</span>' : `<button class="desafio-del" onclick="deleteDesafioEntry('${e.id}')" title="Apagar" aria-label="Apagar">×</button>`}
         </div>`).join('')}</div>` : ''}
     </div>`;
 }
@@ -9939,7 +10113,7 @@ function desenharIntegracoes(){
       ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
     </div>`;
   wrap.innerHTML = bloco('Saúde da Apple', c && c.iphone && c.iphone_recebido_em, ()=>`
-      <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o iPhone mandar os primeiros dados.' : 'Traz passos, calorias, exercício e sono do iPhone e do Apple Watch.'}</p>
+      <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o iPhone mandar os primeiros dados.' : 'Traz passos, calorias, sono, batimentos, peso e treinos do iPhone e do Apple Watch.'}</p>
       ${!tutorial ? '' : tutorial.modo === 'app' ? renderConectarIphone() : tutorialIphone()}
       <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">Fechar</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone ? 'Continuar' : 'Conectar'}</button>`}${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
   + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
@@ -9987,8 +10161,8 @@ function renderSaude(){
   const hoje = comidaDoDia(todayIso());
   const resta = alvo.kcal - hoje.kcal;
   const corpo = aba === 'metas' ? renderSaudeMetas()
-    : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
-    : `<div class="desafio-hoje saude-hoje">${renderDesafioComida()}<div class="saude-coluna">${renderSaudeMovimento()}${renderSaudeTreinos(5)}</div></div>`;
+    : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeSemana()}${renderSaudeTendencias()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
+    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeTreinos(5)}</div>${renderSaudeRelogio()}</div>`;
   return `
     <div class="desafio-topo">
       <h1>Saúde</h1>

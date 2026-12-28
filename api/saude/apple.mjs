@@ -204,7 +204,8 @@ function treinosDoExport(userId, treinos){
       volume_kg: null,
       kcal: kcal !== null && kcal >= 0 && kcal <= LIMITES.kcal_ativas ? Math.round(kcal) : null,
       exercicios: [],
-      updated_at: new Date().toISOString()
+      updated_at: new Date().toISOString(),
+      ...w.detalhes
     });
   });
   return [...linhas.values()];
@@ -215,24 +216,40 @@ function treinosDoExport(userId, treinos){
 
 const ehLivre = (body)=>typeof body.schema === 'string' && body.schema.startsWith('open-health-export/');
 
-// Batimento, variabilidade e peso também podem vir: são descartados aqui.
+// [tipo, menor valor, maior valor]
+const LEITURAS = {
+  step_count: ['passos', 0, LIMITES.passos],
+  active_energy: ['kcal_ativas', 0, LIMITES.kcal_ativas],
+  apple_exercise_time: ['exercicio_min', 0, LIMITES.exercicio_min],
+  resting_heart_rate: ['fc_repouso', 20, LIMITES.fc_repouso],
+  heart_rate: ['fc', 20, 250],
+  heart_rate_variability: ['vfc_ms', 0, 500],
+  weight_body_mass: ['peso_kg', 20, 400]
+};
+const FASES = {deep: 'profundo', rem: 'rem', core: 'leve', awake: 'acordado', asleep: 'dormindo'};
+
+const entre = (v, min, max)=>{
+  const n = lerNumero(v);
+  return n !== null && n >= min && n <= max ? n : null;
+};
+
 export function amostrasDoLivre(body){
   const amostras = [];
-  const guardar = (tipo, p, de, ate, valor, atraso)=>{
+  const guardar = (tipo, p, de, ate, valor, atraso, fase)=>{
     const inicio = p && lerInstante(de);
     const fim = p && (lerInstante(ate) || inicio);
-    if(!inicio || fim < inicio || !UUID_RE.test(p.id) || valor === null || valor < 0 || valor > LIMITES[tipo]) return;
+    if(!inicio || fim < inicio || !UUID_RE.test(p.id) || valor === null) return;
     const day = DIA_SP.format(new Date((atraso ? fim : inicio).getTime() + (atraso || 0)));
-    amostras.push({id: p.id, tipo, day, origem: String(p.source || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120), inicio: inicio.toISOString(), fim: fim.toISOString(), valor});
+    amostras.push({id: p.id, tipo, day, origem: String(p.source || '').replace(/[\u0000-\u001f]/g, '').slice(0, 120), inicio: inicio.toISOString(), fim: fim.toISOString(), valor, fase: fase || null});
   };
   (Array.isArray(body.metrics) ? body.metrics : []).forEach(m=>{
-    const tipo = m && Object.prototype.hasOwnProperty.call(METRICAS, m.name) ? METRICAS[m.name] : null;
-    if(!tipo || tipo === 'kcal_repouso' || !Array.isArray(m.data)) return;
-    m.data.forEach(p=>guardar(tipo, p, p && p.date, p && p.end, p && (tipo === 'kcal_ativas' ? emKcal(p.qty, m.units) : lerNumero(p.qty))));
+    if(!m || !Object.prototype.hasOwnProperty.call(LEITURAS, m.name) || !Array.isArray(m.data)) return;
+    const [tipo, min, max] = LEITURAS[m.name];
+    m.data.forEach(p=>p && guardar(tipo, p, p.date, p.end, entre(tipo === 'kcal_ativas' ? emKcal(p.qty, m.units) : p.qty, min, max)));
   });
   // A noite vem em trechos: das 18h em diante, conta no dia em que a pessoa acorda.
   (Array.isArray(body.sleep) ? body.sleep : []).forEach(p=>{
-    if(p && /^(asleep|core|deep|rem|awake)$/.test(p.stage)) guardar('sono_min', p, p.start, p.end, p.stage === 'awake' ? 0 : 1, 6 * 3600000);
+    if(p && Object.prototype.hasOwnProperty.call(FASES, p.stage)) guardar('sono_min', p, p.start, p.end, p.stage === 'awake' ? 0 : 1, 6 * 3600000, FASES[p.stage]);
   });
   return amostras.slice(0, MAX_AMOSTRAS);
 }
@@ -249,7 +266,8 @@ async function receberLivre(userId, body){
   const treinos = treinosDoExport(userId, (Array.isArray(body.workouts) ? body.workouts : []).filter(Boolean).map(w=>({
     id: w.id, start: w.start, end: w.end,
     name: Object.prototype.hasOwnProperty.call(NOMES_TREINO, w.type) ? NOMES_TREINO[w.type] : w.type,
-    activeEnergyBurned: {qty: w.activeKcal, units: 'kcal'}
+    activeEnergyBurned: {qty: w.activeKcal, units: 'kcal'},
+    detalhes: {distancia_km: entre(w.distanceKm, 0, 1000), fc_media: entre(w.avgHr, 20, 250), fc_max: entre(w.maxHr, 20, 250)}
   })));
   const amostras = amostrasDoLivre(body);
   const apagadas = (Array.isArray(body.deleted) ? body.deleted : []).filter(d=>d && UUID_RE.test(d.id)).slice(0, MAX_AMOSTRAS);
