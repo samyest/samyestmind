@@ -5928,7 +5928,7 @@ function desenharTela(){
   else if(state.view === 'project') m.innerHTML = renderProjectPage();
   else if(state.view === 'projects') m.innerHTML = renderProjectsList();
   else if(state.view === 'desafio') m.innerHTML = isDesafioOwner() ? renderDesafio() : renderDashboard();
-  else if(state.view === 'saude') m.innerHTML = isDesafioOwner() ? renderSaude() : renderDashboard();
+  else if(state.view === 'saude') m.innerHTML = temSaude() ? renderSaude() : renderDashboard();
   else if(state.view === 'meta') m.innerHTML = renderMetaPage();
 
   m.classList.toggle('no-entrance', sameView || skipEntranceOnce);
@@ -7823,7 +7823,8 @@ state.desafio = {days: {}, entries: [], loaded: false, comidaTexto: '', comidaPr
 
 // Quantos dias de comida, relógio e treino ficam carregados.
 const SAUDE_DIAS = 120;
-state.saude = {carregado: false, carregando: false, sincronizando: false, precisaSql: false, erroConexoes: '', metas: null, dias: {}, treinos: [], conexoes: null, fotos: [], chaveNova: null, aba: 'hoje'};
+const saudeVazia = ()=>({carregado: false, carregando: false, sincronizando: false, precisaSql: false, erroConexoes: '', metas: null, dias: {}, treinos: [], conexoes: null, fotos: [], chaveNova: null, tutorial: null, aba: 'hoje', liberadaPara: null, consentiu: false, temDados: false, convidados: undefined});
+state.saude = saudeVazia();
 
 function setDesafioAba(aba){
   state.desafio.aba = aba;
@@ -7836,6 +7837,30 @@ function isDesafioOwner(){
   return !!(session && session.user && (session.user.email || '').toLowerCase() === DESAFIO_EMAIL);
 }
 
+// A Saúde é do dono e de quem ele liberou por email (RFC 0008). Isto só decide
+// o que aparece: quem barra de verdade é o banco, com saude_liberada().
+function temSaude(){
+  return isDesafioOwner() || !!(session && session.user && state.saude.liberadaPara === session.user.id);
+}
+
+function faltaAceitarSaude(){
+  return !isDesafioOwner() && !state.saude.consentiu;
+}
+
+async function conferirAcessoSaude(){
+  const {data, error} = await sb.rpc('saude_liberada');
+  if(error || !session) return temSaude();
+  state.saude.liberadaPara = data === true ? session.user.id : null;
+  setupDesafioNav();
+  if(data !== true){
+    if(state.view === 'saude') state.view = 'dashboard';
+    return false;
+  }
+  const aceite = await sb.from('saude_consentimentos').select('aceito_em').maybeSingle();
+  if(!aceite.error) state.saude.consentiu = !!aceite.data;
+  return true;
+}
+
 // As Metas são de todo mundo; só o Desafio, dentro da mesma seção, é da
 // conta dona.
 function setupDesafioNav(){
@@ -7846,8 +7871,8 @@ function setupDesafioNav(){
   if(mob) mob.hidden = !dono;
   const saude = document.getElementById('saude-nav-item');
   const saudeMob = document.getElementById('saude-btn-mobile');
-  if(saude) saude.hidden = !dono;
-  if(saudeMob) saudeMob.hidden = !dono;
+  if(saude) saude.hidden = !temSaude();
+  if(saudeMob) saudeMob.hidden = !temSaude();
 }
 
 function goDesafio(){
@@ -7873,12 +7898,13 @@ function desafioLinha(r){
 }
 
 async function loadDesafio(){
-  if(!isDesafioOwner()) return;
+  const dono = isDesafioOwner();
+  if(!dono && !await conferirAcessoSaude()) return;
   // A comida vem à parte e só dos últimos meses: são várias linhas por dia, e o
   // Supabase devolve no máximo 1.000 por consulta. Tudo junto, as mais novas
   // sumiriam da tela quando passasse disso.
   const [dias, lanc, comida, metasSaude] = await Promise.all([
-    sb.from('challenge_days').select('day, checks').gte('day', DESAFIO_INICIO).lte('day', DESAFIO_FIM),
+    dono ? sb.from('challenge_days').select('day, checks').gte('day', DESAFIO_INICIO).lte('day', DESAFIO_FIM) : {data: []},
     sb.from('challenge_entries').select('*').neq('kind', 'comida').order('date', {ascending: true}).order('created_at', {ascending: true}),
     sb.from('challenge_entries').select('*').eq('kind', 'comida').gte('date', desafioAddDays(todayIso(), -SAUDE_DIAS)).order('date', {ascending: true}).order('created_at', {ascending: true}),
     sb.from('saude_metas').select('*').maybeSingle()
@@ -7895,6 +7921,7 @@ async function loadDesafio(){
   state.desafio.entries = [...(lanc.data || []), ...(comida.data || [])].map(desafioLinha);
   state.desafio.loaded = true;
   state.desafio.error = false;
+  if(!dono) return;
   await seedDesafioMetas();
   await seedDesafioEstudos();
 }
@@ -8611,9 +8638,9 @@ function renderDesafioComida(){
         <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 banana" aria-label="O que você comeu" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
         <button class="btn-primary" onclick="desafioCalcularComida()">Calcular</button>
       </div>
-      <div class="desafio-refeicoes" role="group" aria-label="Refeições do plano">
+      ${isDesafioOwner() ? `<div class="desafio-refeicoes" role="group" aria-label="Refeições do plano">
         ${DESAFIO_REFEICOES.map((r, i)=>`<button type="button" class="desafio-refeicao" onclick="desafioUsarRefeicao(${i})">${esc(r.nome)}</button>`).join('')}
-      </div>
+      </div>` : ''}
       ${preview}
       ${comidas.length ? `<div class="desafio-list">${[...comidas].reverse().map(c=>`
         <div class="desafio-row">
@@ -8858,7 +8885,8 @@ function renderDesafio(){
 }
 
 // ============================================================================
-//  Saúde — Apple Watch, Hevy e foto da refeição (RFC 0007). Só da conta dona.
+//  Saúde — iPhone, Android, Hevy e foto da refeição (RFC 0007 e 0008). Do dono
+//  e de quem ele liberar; cada um só vê o que é seu.
 //  Comida, peso e cintura são os mesmos lançamentos do Desafio
 //  (challenge_entries); o que vem do relógio e do Hevy tem tabela própria
 //  (supabase/saude.sql) e só as funções em api/saude/ gravam.
@@ -8866,6 +8894,9 @@ function renderDesafio(){
 
 const SAUDE_HEVY_A_CADA = 30 * 60 * 1000;
 const SAUDE_PADRAO = {kcal: 2350, proteina: 140, passos: 8000};
+// Convidado não herda as metas do dono: começa pela referência dos rótulos.
+const SAUDE_PADRAO_CONVIDADO = {kcal: 2000, proteina: 50, passos: 8000};
+const saudePadrao = ()=>isDesafioOwner() ? SAUDE_PADRAO : SAUDE_PADRAO_CONVIDADO;
 const SAUDE_ABAS = [
   {key:'hoje', label:'Hoje'},
   {key:'analise', label:'Análise'},
@@ -8877,15 +8908,15 @@ const FOTO_LADO_MAX = 1280;
 // Quem ainda não salvou metas na Saúde segue com as do Desafio.
 function metasComida(){
   const m = state.saude.metas;
-  return m ? {kcal: m.kcal, proteina: m.proteina} : DESAFIO_METAS;
+  return m ? {kcal: m.kcal, proteina: m.proteina} : isDesafioOwner() ? DESAFIO_METAS : SAUDE_PADRAO_CONVIDADO;
 }
 
 function metaDePassos(){
-  return state.saude.metas ? state.saude.metas.passos : SAUDE_PADRAO.passos;
+  return state.saude.metas ? state.saude.metas.passos : saudePadrao().passos;
 }
 
 function goSaude(){
-  if(!isDesafioOwner()) return;
+  if(!temSaude()) return;
   flushNotesIfPending();
   state.selecting = false;
   state.selected.clear();
@@ -8928,7 +8959,7 @@ async function apiSaude(rota, corpo){
 }
 
 async function loadSaude(){
-  if(!isDesafioOwner() || state.saude.carregando) return;
+  if(!temSaude() || state.saude.carregando) return;
   state.saude.carregando = true;
   const desde = desafioAddDays(todayIso(), -SAUDE_DIAS);
   const [metas, dias, treinos, conexoes] = await Promise.all([
@@ -8954,7 +8985,7 @@ async function loadSaude(){
   if(c && c.hevy && Date.now() - new Date(c.hevy_sync_em || 0).getTime() > SAUDE_HEVY_A_CADA) sincronizarHevy(true);
 }
 
-// O iPhone envia quando quer, e a tela só mostrava o que já existia ao abrir.
+// O celular envia quando quer, e a tela só mostrava o que já existia ao abrir.
 // Busca de novo a cada minuto com a Saúde aberta, ao voltar para a aba e ao
 // entrar na tela. Troca só os cartões do relógio: um render() apagaria a comida ou o peso
 // que a pessoa está digitando.
@@ -8962,7 +8993,7 @@ const SAUDE_DIAS_A_CADA = 60 * 1000;
 let saudeTimer = null;
 let saudeDiasEm = 0;
 async function atualizarDiasSaude(){
-  if(!session || !isDesafioOwner() || !state.saude.carregado || state.saude.carregando || state.saude.precisaSql || document.hidden) return;
+  if(!session || !temSaude() || !state.saude.carregado || state.saude.carregando || state.saude.precisaSql || document.hidden) return;
   saudeDiasEm = Date.now();
   const {data, error} = await sb.from('saude_dias').select('*').gte('day', desafioAddDays(todayIso(), -1));
   if(error){ console.error(error); return; }
@@ -9444,11 +9475,21 @@ function redesenharConexoes(){
   desenharIntegracoes();
 }
 
-// Relê a situação ao abrir a seção: o último envio do iPhone muda sozinho.
+// Relê a situação ao abrir a seção: o último envio do celular muda sozinho.
 // O número evita que esta leitura desfaça o que a pessoa ligou no meio dela.
 let conexoesSaudeVersao = 0;
 async function carregarConexoesSaude(){
-  if(!isDesafioOwner() || state.saude.carregando) return;
+  if(isDesafioOwner() && state.saude.convidados === undefined) carregarConvidadosSaude();
+  // Quem saiu da lista perde a área, mas ainda pode apagar o que ficou guardado.
+  if(!temSaude()){
+    const {data} = await sb.from('saude_consentimentos').select('aceito_em').maybeSingle();
+    if(state.saude.temDados !== !!data){
+      state.saude.temDados = !!data;
+      desenharIntegracoes();
+    }
+    return;
+  }
+  if(faltaAceitarSaude() || state.saude.carregando) return;
   const versao = conexoesSaudeVersao;
   const {dados, erro} = await apiSaude('conexoes');
   if(versao !== conexoesSaudeVersao) return;
@@ -9457,7 +9498,7 @@ async function carregarConexoesSaude(){
   state.saude.erroConexoes = erro || '';
   const chegou = dados && antes && !antes.iphone_recebido_em && dados.iphone_recebido_em;
   if(chegou){
-    showToast('O iPhone mandou os primeiros dados');
+    showToast('O celular mandou os primeiros dados');
     if(state.view === 'saude') atualizarDiasSaude();
   }
   // Com o tutorial aberto isto roda a cada 5s: redesenhar sem mudança reiniciaria
@@ -9521,15 +9562,44 @@ async function desligarHevy(){
 // Só pergunta se algo já funciona: a chave nova derruba a que está em uso.
 async function gerarChaveIphone(){
   const c = state.saude.conexoes;
-  if(c && c.iphone_recebido_em && !await confirmar('O envio atual para na hora, até você configurar o iPhone de novo.', {title: 'Conectar de novo?', okLabel: 'Conectar de novo'})) return false;
+  if(c && c.iphone_recebido_em && !await confirmar('O envio atual para na hora, até você configurar o celular de novo.', {title: 'Conectar de novo?', okLabel: 'Conectar de novo'})) return false;
   return !!await acaoConexaoSaude({acao: 'gerar_chave_iphone'});
 }
 
-/* Saúde da Apple pelo app grátis ------------------------------------------- */
+/* Saúde do celular pelo app grátis ------------------------------------------ */
+// A conexão é uma só por pessoa. Os nomes com "iphone" vêm de antes do Android.
 
 const noIphone = ()=>/iPhone/.test(navigator.userAgent);
+const noAndroid = ()=>/Android/.test(navigator.userAgent);
+const APP_ANDROID = 'https://github.com/mcnaveen/health-connect-webhook/releases/latest/download/app-foss-release.apk';
 
-// No computador a chave não serve para nada: quem precisa dela é o iPhone. Quem
+// O app do Android importa um arquivo pronto, então ninguém copia endereço nem
+// chave. -1 manda o total do dia, 0 manda tudo e 10 resume de 10 em 10 minutos.
+function configAndroid(){
+  return {
+    appVersion: 1,
+    exportedAt: Date.now(),
+    webhookConfigs: [{url: `${location.origin}/api/saude/android`, name: 'samyest.mind', headers: {Authorization: `Bearer ${state.saude.chaveNova}`}, isEnabled: true}],
+    enabledDataTypes: ['STEPS', 'SLEEP', 'HEART_RATE', 'HEART_RATE_VARIABILITY', 'RESTING_HEART_RATE', 'ACTIVE_CALORIES', 'TOTAL_CALORIES', 'WEIGHT', 'EXERCISE', 'DISTANCE'],
+    syncMode: 'INTERVAL',
+    syncIntervalMinutes: 60,
+    dataTypeResolutions: {STEPS: -1, ACTIVE_CALORIES: -1, TOTAL_CALORIES: -1, HEART_RATE: 10, HEART_RATE_VARIABILITY: 10, SLEEP: 0},
+    timestampStyle: 'LOCAL',
+    bucketDedup: true
+  };
+}
+
+async function baixarConfigAndroid(){
+  if(!state.saude.chaveNova && !await gerarChaveIphone()) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(configAndroid())], {type: 'application/json'}));
+  a.download = 'samyest-mind-saude.json';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
+  showToast('Configuração baixada');
+}
+
+// No computador a chave não serve para nada: quem precisa dela é o celular. Quem
 // já criou uma e voltou para ver se chegou não pode perdê-la só por abrir a tela.
 async function conectarIphone(){
   const c = state.saude.conexoes;
@@ -9547,15 +9617,20 @@ function renderEnvioIphone(){
   return `
     <div class="tut-envio ${veio ? 'chegou' : ''}" role="status">
       ${iconeTut('iphone')}<div class="tut-fio"></div>${iconeTut('tela')}
-      <p>${veio ? `Chegou! Último envio às ${new Date(veio).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}.` : 'Esperando o iPhone. Esta tela avisa sozinha quando chegar.'}</p>
+      <p>${veio ? `Chegou! Último envio às ${new Date(veio).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}.` : 'Esperando o celular. Esta tela avisa sozinha quando chegar.'}</p>
     </div>`;
 }
 
 function renderConectarIphone(){
   const passo = (titulo, texto, botoes, resto)=>`<li><strong>${titulo}</strong><p>${texto}</p>${botoes ? `<div class="set-integracao-acoes">${botoes}</div>` : ''}${resto || ''}</li>`;
   const chave = state.saude.chaveNova;
-  const passos = !noIphone() ? [
-    passo('Abra este site no iPhone', 'É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
+  const c = state.saude.conexoes;
+  const passos = noAndroid() ? [
+    passo('Instale o app grátis', 'É o <b>HC Webhook</b>, de código aberto. Na Play Store ele é pago; aqui você baixa a versão grátis do próprio autor. O Android pede para permitir a instalação pelo navegador.', `<a class="btn-primary" href="${APP_ANDROID}" rel="noopener noreferrer">Baixar o app</a>`),
+    passo('Importe a configuração', 'Baixe o arquivo. No app, abra <b>Configurações</b>, toque em <b>Backup de configurações</b>, depois em <b>Importar</b>, e escolha ele.', `<button class="btn-primary" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outra configuração' : 'Baixar configuração'}</button>`, `<p class="tut-nota">${!chave && c.iphone ? 'O arquivo que você já baixou deixa de valer. ' : ''}Ele tem a sua chave: não mande para ninguém e apague depois de importar.</p>`),
+    passo('Libere os dados e sincronize', 'No app, toque em <b>Permitir acesso</b> e ative tudo. Em <b>Início</b>, toque em <b>Sincronizar agora</b> e escolha <b>Últimos 30 dias</b>. Daí em diante ele envia sozinho, de hora em hora.')
+  ] : !noIphone() ? [
+    passo('Abra este site no celular', 'Serve iPhone ou Android. É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
     passo('Vá em Configurações → Integrações', 'É esta mesma tela.'),
     passo('Toque em Conectar', 'São três passos, tudo grátis.')
   ] : [
@@ -9569,12 +9644,14 @@ function renderConectarIphone(){
       <p>${chave ? 'Copie a chave antes de fechar esta tela. ' : ''}Toque em <b>Send test</b>: ficou verde, toque em <b>Save</b>. Daí em diante ele envia sozinho.</p>`)
   ];
   return `
-    <div class="tut" id="tut-iphone" role="group" aria-label="Conectar a Saúde da Apple">
-      <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${noIphone() ? 'Conecte em três passos' : 'Continue no iPhone'}</h5>
+    <div class="tut" id="tut-iphone" role="group" aria-label="Conectar a saúde do celular">
+      <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${noIphone() || noAndroid() ? 'Conecte em três passos' : 'Continue no celular'}</h5>
       <ol class="tut-lista">${passos.join('')}</ol>
       ${renderEnvioIphone()}
     </div>
-    <p class="tut-outro">Prefere não instalar nada? Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, também grátis e mais demorado.</p>`;
+    <p class="tut-outro">${noAndroid()
+      ? 'Sincronizou e não veio nada? O app do seu relógio (Samsung Health, Google Fit, Zepp) precisa estar ligado ao <b>Health Connect</b>, onde o Android junta os dados de saúde. A opção fica nas configurações desse app.'
+      : `${noIphone() ? 'Prefere não instalar nada?' : 'No iPhone, prefere não instalar nada?'} Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, também grátis e mais demorado.`}</p>`;
 }
 
 /* Tutorial da Saúde da Apple ---------------------------------------------- */
@@ -9712,8 +9789,111 @@ async function copiarChaveIphone(){
 }
 
 async function desligarIphone(){
-  if(!await confirmar('O iPhone para de conseguir enviar. O que já veio continua aqui.', {title: 'Desconectar o iPhone?', okLabel: 'Desconectar'})) return;
-  acaoConexaoSaude({acao: 'desligar_iphone'}, 'iPhone desconectado');
+  if(!await confirmar('Ele para de conseguir enviar. O que já veio continua aqui.', {title: 'Desconectar o celular?', okLabel: 'Desconectar'})) return;
+  acaoConexaoSaude({acao: 'desligar_iphone'}, 'Celular desconectado');
+}
+
+/* Convidados, consentimento e apagar (RFC 0008, SEC-096) ------------------- */
+
+async function carregarConvidadosSaude(){
+  const {data, error} = await sb.from('saude_convidados').select('email').order('email', {ascending: true});
+  if(error) console.error(error);
+  state.saude.convidados = error ? null : (data || []).map(c=>c.email);
+  desenharConvidadosSaude();
+}
+
+function desenharConvidadosSaude(){
+  const wrap = document.getElementById('saude-convidados');
+  if(!wrap) return;
+  if(!isDesafioOwner()){ wrap.innerHTML = ''; return; }
+  const lista = state.saude.convidados;
+  const antigo = document.getElementById('saude-convidado');
+  const digitado = antigo ? antigo.value : '';
+  wrap.innerHTML = `
+    <div class="set-integracao">
+      <div class="set-integracao-topo"><h4 class="set-sub-titulo">Quem pode usar a Saúde</h4></div>
+      <p class="set-painel-desc">A pessoa entra com a conta dela no samyest.mind e vê só os próprios dados. Você não vê os dela.</p>
+      ${lista === null ? '<div class="desafio-aviso">Isto precisa do <strong>supabase/saude_convidados.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>' : `
+      <div class="desafio-form">
+        <input class="input" type="email" id="saude-convidado" placeholder="Email da conta dela" aria-label="Email de quem vai usar a Saúde" autocomplete="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();liberarSaude();}">
+        <button class="btn-secondary" onclick="liberarSaude()">Liberar</button>
+      </div>
+      ${lista && lista.length ? `<div class="desafio-list saude-convidados">${lista.map(e=>`
+        <div class="desafio-row"><span class="desafio-row-label">${esc(e)}</span><button class="desafio-del" data-email="${esc(e)}" onclick="removerDaSaude(this.dataset.email)" title="Remover" aria-label="Remover ${esc(e)}">×</button></div>`).join('')}</div>` : ''}`}
+    </div>`;
+  const campo = document.getElementById('saude-convidado');
+  if(campo) campo.value = digitado;
+}
+
+async function liberarSaude(){
+  const campo = document.getElementById('saude-convidado');
+  const email = campo.value.trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){ showToast('Confere o email', 'erro'); campo.focus(); return; }
+  if(email === DESAFIO_EMAIL){ showToast('Essa conta já é a sua', 'erro'); return; }
+  if((state.saude.convidados || []).includes(email)){ showToast('Esse email já está liberado', 'erro'); return; }
+  const {error} = await sb.from('saude_convidados').insert({email});
+  if(error){ showToast('Não deu pra liberar. Tenta de novo.', 'erro'); return; }
+  campo.value = '';
+  state.saude.convidados = [...(state.saude.convidados || []), email].sort();
+  desenharConvidadosSaude();
+  document.getElementById('saude-convidado').focus();
+  showToast('Liberado. A Saúde aparece quando a pessoa abrir ou recarregar o site.');
+}
+
+async function removerDaSaude(email){
+  if(!await confirmar('A pessoa perde a área e o celular dela para de enviar. Os dados ficam guardados e voltam se você liberar de novo.', {title: `Remover ${email}?`, okLabel: 'Remover'})) return;
+  const {error} = await sb.from('saude_convidados').delete().eq('email', email);
+  if(error){ showToast('Não deu pra remover. Tenta de novo.', 'erro'); return; }
+  state.saude.convidados = (state.saude.convidados || []).filter(e=>e !== email);
+  desenharConvidadosSaude();
+  showToast('Acesso removido');
+}
+
+function renderSaudeConsentimento(){
+  return `
+    <div class="saude-tela">
+      <div class="desafio-topo"><h1>Saúde</h1><p class="desafio-resumo">você foi convidado para usar esta área</p></div>
+      <div class="glass panel saude-aceite">
+        <div class="panel-head"><h2 class="panel-title">Antes de começar</h2></div>
+        <ul class="saude-leitura">
+          <li><strong>O que fica guardado:</strong> passos, calorias, sono, batimentos, peso e treinos que o seu celular enviar, e a comida e as medidas que você registrar.</li>
+          <li><strong>Quem vê:</strong> só você, com a sua conta. O responsável pelo aplicativo cuida do banco de dados, mas não tem uma tela com os seus números.</li>
+          <li><strong>Foto da refeição:</strong> vai para o Gemini, do Google, que estima as calorias. O aplicativo não guarda a foto, mas o Google pode usar para melhorar os produtos dele.</li>
+          <li><strong>Mudou de ideia:</strong> dá para apagar tudo em Configurações, na seção Integrações.</li>
+        </ul>
+        <div class="saude-aceite-acoes">
+          <button class="btn-primary" id="saude-aceitar" onclick="aceitarSaude()">Aceito guardar meus dados de saúde</button>
+          <a href="privacidade.html" target="_blank" rel="noopener">Ler a política de privacidade</a>
+        </div>
+      </div>
+    </div>`;
+}
+
+async function aceitarSaude(){
+  const botao = document.getElementById('saude-aceitar');
+  if(botao) botao.disabled = true;
+  const {error} = await sb.from('saude_consentimentos').insert({user_id: session.user.id});
+  // 23505: já tinha aceitado em outra aba.
+  if(error && error.code !== '23505'){
+    if(botao) botao.disabled = false;
+    showToast('Não deu pra salvar. Tenta de novo.', 'erro');
+    return;
+  }
+  state.saude.consentiu = true;
+  render();
+  window.scrollTo(0,0);
+}
+
+async function apagarMinhaSaude(){
+  if(!await confirmar('Apaga passos, sono, batimentos, treinos, comida, medidas e metas da Saúde, e desconecta o celular. Não dá para desfazer.', {title: 'Apagar meus dados de saúde?', okLabel: 'Apagar tudo'})) return;
+  const {error} = await sb.rpc('apagar_minha_saude');
+  if(error){ showToast('Não deu pra apagar. Tenta de novo.', 'erro'); return; }
+  conexoesSaudeVersao++;
+  state.saude = Object.assign(saudeVazia(), {liberadaPara: state.saude.liberadaPara});
+  state.desafio.entries = [];
+  render();
+  desenharIntegracoes();
+  showToast('Dados de saúde apagados');
 }
 
 async function copiarSaude(id){
@@ -9750,7 +9930,12 @@ function treinosDaSaude(){
   const fimDe = (t)=>new Date(t.fim || t.inicio).getTime();
   const iniDe = (t)=>new Date(t.inicio).getTime();
   const hevy = state.saude.treinos.filter(t=>t.fonte === 'hevy').map(t=>({...t}));
-  const soltos = state.saude.treinos.filter(t=>t.fonte === 'apple').filter(a=>{
+  // No Android dois apps podem guardar a mesma corrida: fica a que tem mais dados.
+  const dados = (t)=>['distancia_km', 'fc_media', 'fc_max', 'kcal'].filter(k=>saudeTem(t[k])).length;
+  const perto = (a, b)=>Math.abs(a - b) < 5 * 60000;
+  const doCelular = state.saude.treinos.filter(t=>t.fonte !== 'hevy').sort((a, b)=>dados(b) - dados(a))
+    .filter((t, i, l)=>t.fonte !== 'android' || !l.slice(0, i).some(o=>o.fonte === 'android' && perto(iniDe(o), iniDe(t)) && perto(fimDe(o), fimDe(t))));
+  const soltos = doCelular.filter(a=>{
     const par = hevy.find(h=>iniDe(a) <= fimDe(h) && iniDe(h) <= fimDe(a));
     if(par){
       par.kcal = Math.max(par.kcal || 0, a.kcal || 0) || null;
@@ -10152,8 +10337,8 @@ function renderSaudeMovimento(){
           ${saudeTem(d.kcal_ativas) && saudeTem(d.kcal_repouso) ? saudeDado('Gasto até agora', `${desafioNum(Number(d.kcal_ativas) + Number(d.kcal_repouso))} kcal`) : ''}
           ${saudeTem(d.exercicio_min) ? saudeDado('Exercício', `${desafioNum(d.exercicio_min)} min`) : ''}
         </dl>` : `
-        <div class="desafio-empty">${c && c.iphone ? 'O iPhone ainda não mandou os dados de hoje.' : 'Liga o iPhone pra ver passos, calorias gastas e sono.'}</div>
-        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o iPhone</button>`}`}
+        <div class="desafio-empty">${c && c.iphone ? 'O celular ainda não mandou os dados de hoje.' : 'Conecta o celular pra ver passos, calorias gastas e sono.'}</div>
+        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Conectar o celular</button>`}`}
     </div>`;
 }
 
@@ -10181,7 +10366,7 @@ function renderSaudeTreinos(limite){
           <details class="saude-treino"><summary class="desafio-row">${linha}</summary>
             <ul>${relogio.map(([nome, v])=>`<li><span>${nome}</span><span>${v}</span></li>`).join('')}${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
           </details>` : `<div class="desafio-row">${linha}</div>`;
-      }).join('')}</div>` : `<div class="desafio-empty">${c && c.hevy ? 'Nenhum treino nos últimos meses.' : 'Liga o Hevy pra trazer seus treinos.'}</div>`}
+      }).join('')}</div>` : `<div class="desafio-empty">${c && (c.hevy || c.iphone) ? 'Nenhum treino nos últimos meses.' : 'Conecta o celular ou o Hevy pra trazer seus treinos.'}</div>`}
       ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : '<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o Hevy</button>'}
     </div>`;
 }
@@ -10225,7 +10410,7 @@ function renderSaudeMedida(kind){
         <div class="desafio-row">
           <span class="desafio-row-date">${desafioFmt(e.date)}</span>
           <span class="desafio-row-label">${desafioNum(e.value, 1)}${un}</span>
-          ${e.doIphone ? '<span class="panel-hint">do iPhone</span>' : `<button class="desafio-del" onclick="deleteDesafioEntry('${e.id}')" title="Apagar" aria-label="Apagar">×</button>`}
+          ${e.doIphone ? '<span class="panel-hint">do celular</span>' : `<button class="desafio-del" onclick="deleteDesafioEntry('${e.id}')" title="Apagar" aria-label="Apagar">×</button>`}
         </div>`).join('')}</div>` : ''}
     </div>`;
 }
@@ -10258,11 +10443,27 @@ function renderSaudeSemana(){
     </div>`;
 }
 
-// Hevy e iPhone dentro de Configurações → Integrações. Só a conta dona vê.
+// Celular e Hevy dentro de Configurações → Integrações, só para quem tem a Saúde.
 function desenharIntegracoes(){
   const wrap = document.getElementById('integracoes-saude');
   if(!wrap) return;
-  if(!isDesafioOwner()){ wrap.innerHTML = ''; return; }
+  desenharConvidadosSaude();
+  const apagar = `
+    <div class="set-integracao">
+      <div class="set-integracao-topo"><h4 class="set-sub-titulo">Meus dados de saúde</h4></div>
+      <p class="set-painel-desc">${temSaude() ? 'Apaga o que veio do celular e do Hevy e o que você registrou na Saúde.' : 'Você não tem mais acesso à Saúde, mas seus dados continuam guardados.'}</p>
+      <div class="set-integracao-acoes"><button class="btn-secondary" onclick="apagarMinhaSaude()">Apagar meus dados de saúde</button></div>
+    </div>`;
+  if(!temSaude()){ wrap.innerHTML = state.saude.temDados ? apagar : ''; return; }
+  if(faltaAceitarSaude()){
+    wrap.innerHTML = `
+      <div class="set-integracao">
+        <div class="set-integracao-topo"><h4 class="set-sub-titulo">Saúde do celular</h4></div>
+        <p class="set-painel-desc">Antes de conectar, abra a Saúde e veja o que fica guardado.</p>
+        <div class="set-integracao-acoes"><button class="btn-secondary" onclick="closeSettings();goSaude()">Abrir a Saúde</button></div>
+      </div>`;
+    return;
+  }
   const c = state.saude.conexoes;
   const digitada = document.getElementById('saude-hevy-chave');
   const chaveHevy = digitada ? digitada.value : '';
@@ -10277,15 +10478,16 @@ function desenharIntegracoes(){
       </div>
       ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
     </div>`;
-  wrap.innerHTML = bloco('Saúde da Apple', c && c.iphone && c.iphone_recebido_em, ()=>`
-      <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o iPhone mandar os primeiros dados.' : 'Traz passos, calorias, sono, batimentos, peso e treinos do iPhone e do Apple Watch.'}</p>
+  wrap.innerHTML = bloco('Saúde do celular', c && c.iphone && c.iphone_recebido_em, ()=>`
+      <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o celular mandar os primeiros dados.' : 'Traz passos, calorias, sono, batimentos, peso e treinos do iPhone ou do Android, com ou sem relógio.'}</p>
       ${!tutorial ? '' : tutorial.modo === 'app' ? renderConectarIphone() : tutorialIphone()}
       <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">Fechar</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone ? 'Continuar' : 'Conectar'}</button>`}${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
   + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
       <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
       <div class="set-integracao-acoes"><button class="btn-secondary" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="btn-secondary" onclick="desligarHevy()">Desconectar</button></div>` : `
-      <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo iPhone, sem as séries.</p>
-      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-secondary" onclick="ligarHevy()">Conectar</button></div>`);
+      <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo celular, sem as séries.</p>
+      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="btn-secondary" onclick="ligarHevy()">Conectar</button></div>`)
+  + (isDesafioOwner() ? '' : apagar);
   // A situação chega depois de abrir: não pode apagar a chave que está sendo colada.
   const campoHevy = document.getElementById('saude-hevy-chave');
   if(campoHevy) campoHevy.value = chaveHevy;
@@ -10301,20 +10503,21 @@ function renderSaudeMetas(){
     <div class="desafio-progresso">
       <div class="glass panel saude-larga">
         <div class="panel-head"><h2 class="panel-title">Metas do dia</h2><div class="panel-hint">${m ? 'salvas' : 'sugestão'}</div></div>
-        ${m ? '' : `<p class="saude-texto">Hoje valem as metas do Desafio: ${desafioNum(metasComida().kcal)} kcal e ${desafioNum(metasComida().proteina)}g de proteína. Salve as sugeridas aqui embaixo, ou as suas, pra trocar.</p>`}
+        ${m ? '' : `<p class="saude-texto">${isDesafioOwner() ? 'Hoje valem as metas do Desafio' : 'Por enquanto vale a referência dos rótulos de alimentos'}: ${desafioNum(metasComida().kcal)} kcal e ${desafioNum(metasComida().proteina)}g de proteína. ${isDesafioOwner() ? 'Salve as sugeridas aqui embaixo, ou as suas, pra trocar.' : 'Coloque as suas aqui embaixo pra trocar.'}</p>`}
         <div class="saude-metas-form">
-          ${campo('saude-meta-kcal', 'Calorias', m ? m.kcal : SAUDE_PADRAO.kcal)}
-          ${campo('saude-meta-prot', 'Proteína (g)', m ? m.proteina : SAUDE_PADRAO.proteina)}
-          ${campo('saude-meta-passos', 'Passos', m ? m.passos : SAUDE_PADRAO.passos)}
+          ${campo('saude-meta-kcal', 'Calorias', m ? m.kcal : saudePadrao().kcal)}
+          ${campo('saude-meta-prot', 'Proteína (g)', m ? m.proteina : saudePadrao().proteina)}
+          ${campo('saude-meta-passos', 'Passos', m ? m.passos : saudePadrao().passos)}
           ${campo('saude-meta-altura', 'Altura (cm)', m && m.altura_cm ? m.altura_cm : '')}
         </div>
         <div class="desafio-preview-acoes"><button class="btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
       </div>
-      <p class="saude-texto saude-larga">Saúde da Apple e Hevy ficam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
+      <p class="saude-texto saude-larga">O celular e o Hevy se conectam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
     </div>`;
 }
 
 function renderSaude(){
+  if(faltaAceitarSaude()) return renderSaudeConsentimento();
   if(!state.saude.carregado && !state.saude.carregando) loadSaude();
   else if(Date.now() - saudeDiasEm > 15000) atualizarDiasSaude();
   if(!state.saude.carregado || !state.desafio.loaded){
@@ -10335,7 +10538,7 @@ function renderSaude(){
   const envio = state.saude.conexoes && state.saude.conexoes.iphone_recebido_em;
   const resumo = aba === 'hoje'
     ? `${resta >= 0 ? `faltam ${desafioNum(resta)} kcal` : `${desafioNum(-resta)} kcal acima da meta`} <span aria-hidden="true">·</span> ${hoje.prot >= alvo.proteina ? 'proteína batida' : `faltam ${desafioNum(alvo.proteina - hoje.prot)}g de proteína`}`
-    : envio ? `dados do iPhone até ${new Date(envio).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'iPhone ainda não conectado';
+    : envio ? `dados do celular até ${new Date(envio).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'celular ainda não conectado';
   return `
     <div class="saude-tela">
     <div class="desafio-topo">

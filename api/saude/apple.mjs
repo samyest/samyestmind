@@ -228,7 +228,7 @@ const LEITURAS = {
 };
 const FASES = {deep: 'profundo', rem: 'rem', core: 'leve', awake: 'acordado', asleep: 'dormindo'};
 
-const entre = (v, min, max)=>{
+export const entre = (v, min, max)=>{
   const n = lerNumero(v);
   return n !== null && n >= min && n <= max ? n : null;
 };

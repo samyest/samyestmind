@@ -208,6 +208,23 @@ export async function saudeLiberada(token){
   return await res.json() === true;
 }
 
+// O dono criou a área para si e não passa pela tela de consentimento.
+export async function consentiuSaude(userId, token){
+  const cabecalhos = {apikey: env('SUPABASE_ANON_KEY'), Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'};
+  const aceite = await buscar(`${env('SUPABASE_URL')}/rest/v1/saude_consentimentos?user_id=eq.${encodeURIComponent(userId)}&select=user_id`, {headers: cabecalhos});
+  // Sem a tabela (saude_convidados.sql ainda não rodou) só o dono passa em saudeLiberada().
+  if(aceite.status === 404) return true;
+  if(!aceite.ok) throw new Error(`Falha em saude_consentimentos: ${aceite.status} ${await aceite.text()}`);
+  if((await aceite.json()).length) return true;
+  const res = await buscar(`${env('SUPABASE_URL')}/rest/v1/rpc/saude_dono`, {
+    method: 'POST',
+    headers: cabecalhos,
+    body: '{}'
+  });
+  if(!res.ok) throw new Error(`Falha em saude_dono: ${res.status} ${await res.text()}`);
+  return await res.json() === true;
+}
+
 async function adminRest(caminho, opcoes){
   const o = opcoes || {};
   const res = await buscar(`${env('SUPABASE_URL')}/rest/v1/${caminho}`, {
