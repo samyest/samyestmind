@@ -1093,7 +1093,7 @@ function renderBulkBar(){
     <div class="bulk-bar">
       <div class="bulk-bar-count">${n === 0 ? 'Toque nas tarefas para selecionar' : `${n} selecionada${n!==1?'s':''}`}</div>
       <div class="bulk-bar-actions">
-        <select class="select" id="bulk-move" ${n===0?'disabled':''} onchange="bulkMove(this.value);this.value='';">
+        <select class="d-select" id="bulk-move" ${n===0?'disabled':''} onchange="bulkMove(this.value);this.value='';">
           <option value="">Mover para…</option>
           ${getColumns().map(c=>`<option value="${c.key}">${esc(c.name)}</option>`).join('')}
         </select>
@@ -4441,18 +4441,18 @@ function renderProjectPage(){
       <div class="proj-filtros">
         <div class="search-box">
           <svg class="search-box-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-          <input type="search" class="input" id="kf-search" name="kf-search" autocomplete="off" placeholder="Pesquisar tarefas…" aria-label="Pesquisar tarefas do projeto" value="${esc(state.filter.kanbanSearch)}">
+          <input type="search" class="d-input" id="kf-search" name="kf-search" autocomplete="off" placeholder="Pesquisar tarefas…" aria-label="Pesquisar tarefas do projeto" value="${esc(state.filter.kanbanSearch)}">
         </div>
         <div class="proj-filtros-selects">
-        <select class="select" id="kf-assignee" aria-label="Filtrar por pessoa">
+        <select class="d-select" id="kf-assignee" aria-label="Filtrar por pessoa">
           ${assigneeOptions.map(o=>`<option value="${o.id}" ${state.filter.kanbanAssignee===o.id?'selected':''}>${esc(o.label)}</option>`).join('')}
         </select>
-        <select class="select" id="kf-client" aria-label="Filtrar por cliente">
+        <select class="d-select" id="kf-client" aria-label="Filtrar por cliente">
           <option value="">Todos clientes</option>
           ${clientOptions.map(c=>`<option value="${esc(c)}" ${state.filter.kanbanClient===c?'selected':''}>${esc(c)}</option>`).join('')}
         </select>
         ${renderTagFilterSelect('kf-tag', tagOptions, state.filter.kanbanTag)}
-        ${asCalendar ? '' : `<select class="select" id="kf-date" aria-label="Filtrar por prazo">
+        ${asCalendar ? '' : `<select class="d-select" id="kf-date" aria-label="Filtrar por prazo">
           <option value="all" ${(!state.filter.kanbanDate||state.filter.kanbanDate==='all')?'selected':''}>Qualquer prazo</option>
           <option value="today" ${state.filter.kanbanDate==='today'?'selected':''}>Hoje</option>
           <option value="next3" ${state.filter.kanbanDate==='next3'?'selected':''}>Próximos dias</option>
@@ -4775,7 +4775,7 @@ function painelGeralProjeto(p){
       <div class="cp-nome-campos">
         <label class="set-rotulo" for="cp-nome">Nome do projeto</label>
         <div class="cp-nome-linha">
-          <input type="text" class="input" id="cp-nome" maxlength="80" autocomplete="off" value="${esc(p.name)}" ${pode ? '' : 'readonly aria-readonly="true"'} oninput="this.dataset.mexido='1';atualizarNomeConfig()" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarNomeProjeto();}">
+          <input type="text" class="d-input" id="cp-nome" maxlength="80" autocomplete="off" value="${esc(p.name)}" ${pode ? '' : 'readonly aria-readonly="true"'} oninput="this.dataset.mexido='1';atualizarNomeConfig()" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarNomeProjeto();}">
           ${pode ? '<button type="button" class="d-btn d-btn-primary" id="cp-nome-salvar" onclick="salvarNomeProjeto()" disabled>Salvar</button>' : ''}
         </div>
         ${pode && podeIcone ? '' : `<p class="cp-nota">${!pode && !podeIcone ? 'Seu cargo não muda o nome nem o ícone.' : !pode ? 'Seu cargo muda o ícone, mas não o nome.' : 'Seu cargo muda o nome, mas não o ícone.'} Quem decide é o dono, em Cargos.</p>`}
@@ -5089,7 +5089,7 @@ function painelMembrosProjeto(p){
         </span>
         ${!pendente && !sou && m.user_id && !canaisSemTabela ? `<button type="button" class="cn-acao cp-membro-dm" data-foco="dm-${m.id}" onclick="fecharConfigProjeto();abrirConversaDireta('${p.id}','${m.user_id}')" title="Mensagem direta" aria-label="${esc(`Mensagem direta para ${nome}`)}">${ICONE_DM}</button>` : ''}
         ${podeMudarCargoDe(p.id, m)
-          ? `<select class="select cp-membro-cargo" data-foco="cargo-${m.id}" aria-label="${esc(`Cargo de ${nome}`)}" onchange="mudarCargo('${m.id}', this.value, this)">${cargosParaDar(p.id).map(r=>`<option value="${r}" ${r === cargo ? 'selected' : ''}>${esc(nomeDoCargo(r, p))}</option>`).join('')}</select>`
+          ? `<select class="d-select d-select-sm cp-membro-cargo" data-foco="cargo-${m.id}" aria-label="${esc(`Cargo de ${nome}`)}" onchange="mudarCargo('${m.id}', this.value, this)">${cargosParaDar(p.id).map(r=>`<option value="${r}" ${r === cargo ? 'selected' : ''}>${esc(nomeDoCargo(r, p))}</option>`).join('')}</select>`
           : `<span class="cp-cargo-pilula nivel-${CARGOS[cargo].nivel}">${esc(nomeDoCargo(cargo, p))}</span>`}
         ${dono
           ? `<button type="button" class="cn-acao cp-membro-tirar" data-foco="tirar-${m.id}" onclick="removeMember('${m.id}')" title="${pendente ? 'Cancelar convite' : 'Remover do projeto'}" aria-label="${esc(`${pendente ? 'Cancelar o convite de' : 'Remover'} ${nome}`)}"><svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>`
@@ -5376,7 +5376,7 @@ function renderProjectsModal(){
     <div class="field" style="margin-bottom:18px;">
       <label for="join-code-input">Entrar com código de convite</label>
       <div class="invite-row">
-        <input type="text" class="input" id="join-code-input" placeholder="Código ou link, ex: 7F3K2A" autocomplete="off" spellcheck="false" autocapitalize="characters" onkeypress="if(event.key==='Enter')joinByCode()">
+        <input type="text" class="d-input" id="join-code-input" placeholder="Código ou link, ex: 7F3K2A" autocomplete="off" spellcheck="false" autocapitalize="characters" onkeypress="if(event.key==='Enter')joinByCode()">
         <button class="d-btn d-btn-primary" onclick="joinByCode()">Entrar</button>
       </div>
       <div class="invite-conta">Convites por email chegam para <strong>${esc(session.user.email || '')}</strong>. Se esperava um convite e ele não aparece, confira se entrou com a conta certa.</div>
@@ -5387,7 +5387,7 @@ function renderProjectsModal(){
     <div class="field" style="margin-bottom:18px;">
       <label>Criar novo projeto</label>
       <div class="invite-row">
-        <input type="text" class="input" id="new-project-name" placeholder="Nome do projeto" onkeypress="if(event.key==='Enter')createProject()">
+        <input type="text" class="d-input" id="new-project-name" placeholder="Nome do projeto" onkeypress="if(event.key==='Enter')createProject()">
         <button class="d-btn d-btn-primary" onclick="createProject()">Criar</button>
       </div>
     </div>
@@ -5438,7 +5438,7 @@ function renderProjectsModal(){
           ${membersHtml}
           ${podeConvidar(p.id) ? `
             <div class="invite-row">
-              <input type="email" class="input" id="invite-email-${p.id}" placeholder="Email pra convidar" aria-label="Email pra convidar para ${esc(p.name)}" onkeypress="if(event.key==='Enter')inviteToProject('${p.id}')">
+              <input type="email" class="d-input" id="invite-email-${p.id}" placeholder="Email pra convidar" aria-label="Email pra convidar para ${esc(p.name)}" onkeypress="if(event.key==='Enter')inviteToProject('${p.id}')">
               <select id="invite-role-${p.id}" aria-label="Cargo de quem for convidado">
                 ${opcoesDeConvite(p.id)}
               </select>
@@ -6474,14 +6474,14 @@ function renderKanban(){
     <div class="kanban-filter-row">
       <div class="search-box">
         <svg class="search-box-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-        <input type="search" class="input" id="kf-search" name="kf-search" autocomplete="off" placeholder="Pesquisar tarefas…" aria-label="Pesquisar tarefas" value="${esc(state.filter.kanbanSearch)}">
+        <input type="search" class="d-input" id="kf-search" name="kf-search" autocomplete="off" placeholder="Pesquisar tarefas…" aria-label="Pesquisar tarefas" value="${esc(state.filter.kanbanSearch)}">
       </div>
-      <select class="select" id="kf-client" style="width:auto;" aria-label="Filtrar por cliente">
+      <select class="d-select" id="kf-client" style="width:auto;" aria-label="Filtrar por cliente">
         <option value="">Todos clientes</option>
         ${clientOptions.map(c=>`<option value="${esc(c)}" ${state.filter.kanbanClient===c?'selected':''}>${esc(c)}</option>`).join('')}
       </select>
       ${renderTagFilterSelect('kf-tag', tagOptions, state.filter.kanbanTag)}
-      <select class="select" id="kf-date" style="width:auto;" aria-label="Filtrar por prazo">
+      <select class="d-select" id="kf-date" style="width:auto;" aria-label="Filtrar por prazo">
         <option value="all" ${(!state.filter.kanbanDate||state.filter.kanbanDate==='all')?'selected':''}>Qualquer prazo</option>
         <option value="today" ${state.filter.kanbanDate==='today'?'selected':''}>Hoje</option>
         <option value="next3" ${state.filter.kanbanDate==='next3'?'selected':''}>Próximos dias</option>
@@ -7007,25 +7007,25 @@ function renderTable(){
     </div>
     <div class="glass table-view">
       <div class="table-filters">
-        <input type="search" class="input search" id="f-search" name="f-search" autocomplete="off" placeholder="Buscar por título, cliente ou notas…" aria-label="Buscar tarefas" value="${esc(state.filter.search)}">
-        <select class="select" id="f-project" style="width:auto;">
+        <input type="search" class="d-input search" id="f-search" name="f-search" autocomplete="off" placeholder="Buscar por título, cliente ou notas…" aria-label="Buscar tarefas" value="${esc(state.filter.search)}">
+        <select class="d-select" id="f-project" style="width:auto;">
           <option value="">Minhas tarefas</option>
           ${myProjects.map(p=>`<option value="${p.id}" ${projectFilter===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
         </select>
         ${selectedProject ? `
-        <select class="select" id="f-assignee" style="width:auto;">
+        <select class="d-select" id="f-assignee" style="width:auto;">
           ${assigneeOptions.map(o=>`<option value="${o.id}" ${state.filter.assignee===o.id?'selected':''}>${esc(o.label)}</option>`).join('')}
         </select>` : ''}
-        <select class="select" id="f-status" style="width:auto;">
+        <select class="d-select" id="f-status" style="width:auto;">
           <option value="">Todos status</option>
           ${(selectedProject ? getProjectColumns(selectedProject) : getColumns()).map(c=>`<option value="${c.key}" ${state.filter.status===c.key?'selected':''}>${esc(c.name)}</option>`).join('')}
         </select>
-        <select class="select" id="f-client" style="width:auto;">
+        <select class="d-select" id="f-client" style="width:auto;">
           <option value="">Todos clientes</option>
           ${clientes.map(c=>`<option value="${esc(c)}" ${state.filter.client===c?'selected':''}>${esc(c)}</option>`).join('')}
         </select>
         ${renderTagFilterSelect('f-tag', tagOptions, state.filter.tag)}
-        <select class="select" id="f-table-date" style="width:auto;">
+        <select class="d-select" id="f-table-date" style="width:auto;">
           <option value="all" ${(!state.filter.tableDate || state.filter.tableDate==='all')?'selected':''}>Qualquer prazo</option>
           <option value="today" ${state.filter.tableDate==='today'?'selected':''}>Hoje</option>
           <option value="next3" ${state.filter.tableDate==='next3'?'selected':''}>Próximos dias</option>
@@ -7243,7 +7243,7 @@ function renderTagChipsInline(t, max){
 
 function renderTagFilterSelect(id, options, current){
   if(!options.length && !current) return '';
-  return `<select class="select" id="${id}" style="width:auto;" aria-label="Filtrar por tag">
+  return `<select class="d-select" id="${id}" style="width:auto;" aria-label="Filtrar por tag">
     <option value="">Todas as tags</option>
     ${options.map(tag=>`<option value="${esc(tag)}" ${tagKey(current)===tagKey(tag)?'selected':''}>🏷️ ${esc(tag)}</option>`).join('')}
   </select>`;
@@ -8780,9 +8780,9 @@ function renderDesafioComida(){
           <div class="desafio-desconhecido">Não reconheci <strong>“${esc(seg)}”</strong><button class="btn-format" onclick="desafioAbrirCadastro(this.dataset.seg)" data-seg="${esc(seg)}">Cadastrar</button></div>`).join('')}
         ${state.desafio.cadastro !== null ? `
           <div class="desafio-cadastro">
-            <input class="input" id="desafio-alim-nome" value="${esc(state.desafio.cadastro)}" placeholder="Nome" autocomplete="off">
-            <input class="input" id="desafio-alim-kcal" placeholder="kcal por porção" inputmode="decimal" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarAlimentoProprio();}">
-            <input class="input" id="desafio-alim-prot" placeholder="proteína (g)" inputmode="decimal" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarAlimentoProprio();}">
+            <input class="d-input" id="desafio-alim-nome" value="${esc(state.desafio.cadastro)}" placeholder="Nome" autocomplete="off">
+            <input class="d-input" id="desafio-alim-kcal" placeholder="kcal por porção" inputmode="decimal" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarAlimentoProprio();}">
+            <input class="d-input" id="desafio-alim-prot" placeholder="proteína (g)" inputmode="decimal" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();salvarAlimentoProprio();}">
             <button class="d-btn d-btn-primary" onclick="salvarAlimentoProprio()">Salvar</button>
           </div>
           <div class="desafio-empty">Olha no rótulo ou no app do mercado. Na próxima vez ele já reconhece.</div>` : ''}
@@ -8808,7 +8808,7 @@ function renderDesafioComida(){
       </div>
       ${renderFotoRefeicao()}
       <div class="desafio-form">
-        <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 banana" aria-label="O que você comeu" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
+        <input class="d-input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 banana" aria-label="O que você comeu" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
         <button class="d-btn d-btn-primary" onclick="desafioCalcularComida()">Calcular</button>
       </div>
       ${isDesafioOwner() ? `<div class="desafio-refeicoes" role="group" aria-label="Refeições do plano">
@@ -8862,8 +8862,8 @@ function renderDesafioMetas(){
       </div>` : ''}
       ${state.desafio.novaMeta ? `
       <div class="desafio-form desafio-form-meta">
-        <input class="input" id="desafio-meta" placeholder="O que você quer conquistar?" autocomplete="off" onkeydown="desafioOnEnter(event,'meta')">
-        <input class="input desafio-input-data" type="date" id="desafio-meta-prazo" value="${desafioAddDays(hoje, 7)}" aria-label="Prazo">
+        <input class="d-input" id="desafio-meta" placeholder="O que você quer conquistar?" autocomplete="off" onkeydown="desafioOnEnter(event,'meta')">
+        <input class="d-input desafio-input-data" type="date" id="desafio-meta-prazo" value="${desafioAddDays(hoje, 7)}" aria-label="Prazo">
         <button class="d-btn d-btn-primary" onclick="addDesafioEntry('meta')">Criar</button>
       </div>` : `<button class="desafio-add" onclick="state.desafio.novaMeta=true;desafioRerender();setTimeout(()=>document.getElementById('desafio-meta').focus(),30)">+ Nova meta</button>`}
       ${feitas.length ? `<details class="desafio-feitas"><summary>Concluídas (${feitas.length})</summary>${feitas.map(renderDesafioMetaLinha).join('')}</details>` : ''}
@@ -8952,7 +8952,7 @@ function renderDesafioProgresso(){
         ${renderDesafioBarra(ganho / (DESAFIO_METAS.pesoMeta - DESAFIO_METAS.pesoInicial))}
         ${renderDesafioGraficoPeso(pesos)}
         <div class="desafio-form">
-          <input class="input" id="desafio-peso" placeholder="Peso de hoje (kg)" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'peso')">
+          <input class="d-input" id="desafio-peso" placeholder="Peso de hoje (kg)" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'peso')">
           <button class="d-btn d-btn-primary" onclick="addDesafioEntry('peso')">Registrar</button>
         </div>
         ${pesos.length ? `<div class="desafio-list">${[...pesos].reverse().slice(0,3).map(p=>`
@@ -8980,8 +8980,8 @@ function renderDesafioProgresso(){
         <div class="desafio-meta-line"><strong>${desafioDinheiro(totalFreela)}</strong><span>de ${desafioDinheiro(DESAFIO_METAS.dinheiro)}</span></div>
         ${renderDesafioBarra(totalFreela / DESAFIO_METAS.dinheiro)}
         <div class="desafio-form">
-          <input class="input" id="desafio-freela-cliente" placeholder="Cliente" autocomplete="off" onkeydown="desafioOnEnter(event,'freela')">
-          <input class="input desafio-input-sm" id="desafio-freela-valor" placeholder="R$" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'freela')">
+          <input class="d-input" id="desafio-freela-cliente" placeholder="Cliente" autocomplete="off" onkeydown="desafioOnEnter(event,'freela')">
+          <input class="d-input desafio-input-sm" id="desafio-freela-valor" placeholder="R$" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'freela')">
           <button class="d-btn d-btn-primary" onclick="addDesafioEntry('freela')">Lançar</button>
         </div>
         ${freelas.length ? `<div class="desafio-list">${[...freelas].reverse().map(f=>`
@@ -9001,14 +9001,14 @@ function renderDesafioProgresso(){
         <div class="desafio-meta-line"><strong>${vagas.length}</strong><span>de ${DESAFIO_METAS.vagas} candidaturas</span></div>
         ${renderDesafioBarra(vagas.length / DESAFIO_METAS.vagas)}
         <div class="desafio-form">
-          <input class="input" id="desafio-vaga" placeholder="Empresa — vaga" autocomplete="off" onkeydown="desafioOnEnter(event,'vaga')">
+          <input class="d-input" id="desafio-vaga" placeholder="Empresa — vaga" autocomplete="off" onkeydown="desafioOnEnter(event,'vaga')">
           <button class="d-btn d-btn-primary" onclick="addDesafioEntry('vaga')">Adicionar</button>
         </div>
         ${vagas.length ? `<div class="desafio-list">${[...vagas].reverse().map(v=>`
           <div class="desafio-row">
             <span class="desafio-row-date">${desafioFmt(v.date)}</span>
             <span class="desafio-row-label">${esc(v.label)}</span>
-            <select class="select desafio-status" data-status="${esc(v.status)}" onchange="setDesafioVagaStatus('${v.id}', this.value)" aria-label="Status da vaga">
+            <select class="d-select d-select-sm desafio-status" data-status="${esc(v.status)}" onchange="setDesafioVagaStatus('${v.id}', this.value)" aria-label="Status da vaga">
               ${DESAFIO_STATUS_VAGA.map(s=>`<option value="${s.key}" ${s.key===v.status?'selected':''}>${s.label}</option>`).join('')}
             </select>
             ${btnApagar(v.id)}
@@ -9468,12 +9468,12 @@ function renderCartaoFoto(f){
   const obs = semIa ? `
     <label class="saude-rotulo" for="saude-foto-obs-${f.id}">Escreve o que tem no prato que eu calculo sem a IA</label>
     <div class="saude-foto-obs">
-      <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 2 waffles + 1 colher de mel" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();calcularFotoPorTexto(${f.id});}">
+      <input class="d-input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 2 waffles + 1 colher de mel" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();calcularFotoPorTexto(${f.id});}">
       <button class="d-btn d-btn-primary" onclick="calcularFotoPorTexto(${f.id})">Calcular</button>
     </div>` : `
     <label class="saude-rotulo" for="saude-foto-obs-${f.id}">${temItens ? 'Faltou algo? Escreve e calcula de novo' : 'Algo que a foto não mostra? (opcional)'}</label>
     <div class="saude-foto-obs">
-      <input class="input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 5 colheres de arroz, frango na air fryer" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();analisarFotoRefeicao(${f.id});}">
+      <input class="d-input" id="saude-foto-obs-${f.id}" maxlength="200" value="${esc(f.obs)}" placeholder="Ex: 5 colheres de arroz, frango na air fryer" autocomplete="off" oninput="fotoRefeicao(${f.id}).obs=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();analisarFotoRefeicao(${f.id});}">
       <button class="${temItens ? 'd-btn' : 'd-btn d-btn-primary'}" onclick="analisarFotoRefeicao(${f.id})">${f.estado === 'nova' ? 'Calcular' : 'Calcular de novo'}</button>
     </div>`;
   if(f.estado === 'nova'){
@@ -9504,7 +9504,7 @@ function renderCartaoFoto(f){
         <div class="desafio-preview-itens">${f.itens.map((i, n)=>`
           <div class="saude-item" style="--n:${n}">
             <span class="saude-item-nome">${esc(i.nome)}${i.confianca === 'baixa' ? ' <small>confere esse</small>' : ''}</span>
-            <span class="saude-item-gramas"><input class="input" id="saude-gramas-${f.id}-${n}" inputmode="decimal" value="${i.gramas}" aria-label="Gramas de ${esc(i.nome)}" oninput="mudarGramasDaFoto(${f.id}, ${n}, this.value)">g</span>
+            <span class="saude-item-gramas"><input class="d-input" id="saude-gramas-${f.id}-${n}" inputmode="decimal" value="${i.gramas}" aria-label="Gramas de ${esc(i.nome)}" oninput="mudarGramasDaFoto(${f.id}, ${n}, this.value)">g</span>
             <span class="saude-item-valor" id="saude-valor-${f.id}-${n}">${desafioNum(i.kcal)} kcal · ${desafioNum(i.proteina, 1)}g</span>
             <button class="desafio-del" onclick="tirarItemDaFoto(${f.id}, ${n})" title="Tirar" aria-label="Tirar ${esc(i.nome)}">×</button>
           </div>`).join('')}
@@ -9989,7 +9989,7 @@ function desenharConvidadosSaude(){
       <p class="set-painel-desc">A pessoa entra com a conta dela no samyest.mind e vê só os próprios dados. Você não vê os dela.</p>
       ${lista === null ? '<div class="desafio-aviso">Isto precisa do <strong>supabase/saude_convidados.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>' : `
       <div class="desafio-form">
-        <input class="input" type="email" id="saude-convidado" placeholder="Email da conta dela" aria-label="Email de quem vai usar a Saúde" autocomplete="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();liberarSaude();}">
+        <input class="d-input" type="email" id="saude-convidado" placeholder="Email da conta dela" aria-label="Email de quem vai usar a Saúde" autocomplete="off" autocapitalize="none" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();liberarSaude();}">
         <button class="d-btn" onclick="liberarSaude()">Liberar</button>
       </div>
       ${lista && lista.length ? `<div class="desafio-list saude-convidados">${lista.map(e=>`
@@ -10595,7 +10595,7 @@ function renderSaudeMedida(kind){
       <div class="desafio-meta-line"><strong>${ultimo ? `${desafioNum(ultimo.value, 1)}${un}` : '—'}</strong><span>${t ? `${t.delta > 0 ? '+' : ''}${desafioNum(t.delta, 1)}${un} em ${t.dias} dias` : ultimo ? `em ${desafioFmt(ultimo.date)}` : 'nenhuma medida ainda'}</span></div>
       ${saudeGrafico(lista, cintura ? 'Cintura' : 'Peso', un)}
       <div class="desafio-form saude-form-medida">
-        <input class="input" id="${id}" placeholder="${cintura ? 'Cintura no umbigo (cm)' : 'Peso de hoje (kg)'}" aria-label="${cintura ? 'Cintura em cm' : 'Peso em kg'}" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'${kind}')">
+        <input class="d-input" id="${id}" placeholder="${cintura ? 'Cintura no umbigo (cm)' : 'Peso de hoje (kg)'}" aria-label="${cintura ? 'Cintura em cm' : 'Peso em kg'}" inputmode="decimal" autocomplete="off" onkeydown="desafioOnEnter(event,'${kind}')">
         <button class="d-btn d-btn-primary" onclick="addDesafioEntry('${kind}')">Registrar</button>
       </div>
       ${lista.length ? `<div class="desafio-list">${[...lista].reverse().slice(0, 4).map(e=>`
@@ -10678,7 +10678,7 @@ function desenharIntegracoes(){
       <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
       <div class="set-integracao-acoes"><button class="d-btn" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="d-btn" onclick="desligarHevy()">Desconectar</button></div>` : `
       <p class="set-painel-desc">A chave sai em <a href="https://hevy.com/settings?developer" target="_blank" rel="noopener noreferrer">hevy.com, em Settings → Developer</a>, e precisa do Hevy Pro. Sem o Pro, os treinos vêm pelo celular, sem as séries.</p>
-      <div class="desafio-form"><input class="input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="d-btn" onclick="ligarHevy()">Conectar</button></div>`)
+      <div class="desafio-form"><input class="d-input" type="password" id="saude-hevy-chave" placeholder="Chave da API" aria-label="Chave da API do Hevy" autocomplete="off"><button class="d-btn" onclick="ligarHevy()">Conectar</button></div>`)
   + (isDesafioOwner() ? '' : apagar);
   // A situação chega depois de abrir: não pode apagar a chave que está sendo colada.
   const campoHevy = document.getElementById('saude-hevy-chave');
@@ -10690,7 +10690,7 @@ function desenharIntegracoes(){
 
 function renderSaudeMetas(){
   const m = state.saude.metas;
-  const campo = (id, rotulo, valor)=>`<div><label class="saude-rotulo" for="${id}">${rotulo}</label><input class="input" id="${id}" inputmode="numeric" autocomplete="off" value="${valor}"></div>`;
+  const campo = (id, rotulo, valor)=>`<div><label class="saude-rotulo" for="${id}">${rotulo}</label><input class="d-input" id="${id}" inputmode="numeric" autocomplete="off" value="${valor}"></div>`;
   return `
     <div class="desafio-progresso">
       <div class="glass panel saude-larga">
@@ -11223,7 +11223,7 @@ function passoNomeMeta(r){
     <h2 class="meta-pergunta" id="meta-pergunta" tabindex="-1">Qual é a meta?</h2>
     <div class="field">
       <label class="sr-only" for="meta-titulo">Nome da meta</label>
-      <input type="text" class="input meta-input-grande" id="meta-titulo" maxlength="120" autocomplete="off" placeholder="${esc(META_TIPOS[r.kind].placeholder)}" value="${esc(r.title)}" oninput="metaRascunho.title=this.value">
+      <input type="text" class="d-input d-input-lg meta-input-grande" id="meta-titulo" maxlength="120" autocomplete="off" placeholder="${esc(META_TIPOS[r.kind].placeholder)}" value="${esc(r.title)}" oninput="metaRascunho.title=this.value">
     </div>
     <div class="field">
       <label id="meta-area-rotulo">Área <span class="meta-opcional">opcional</span></label>
@@ -11244,11 +11244,11 @@ function passoMedidaMeta(r){
       <div class="field-row">
         <div class="field">
           <label for="meta-inicio">Começo</label>
-          <input type="text" inputmode="decimal" autocomplete="off" class="input" id="meta-inicio" placeholder="0" value="${esc(String(r.start ?? '').replace('.', ','))}" oninput="metaRascunho.start=numeroDigitado(this.value)">
+          <input type="text" inputmode="decimal" autocomplete="off" class="d-input" id="meta-inicio" placeholder="0" value="${esc(String(r.start ?? '').replace('.', ','))}" oninput="metaRascunho.start=numeroDigitado(this.value)">
         </div>
         <div class="field">
           <label for="meta-alvo">Alvo</label>
-          <input type="text" inputmode="decimal" autocomplete="off" class="input" id="meta-alvo" placeholder="12" value="${esc(String(r.target ?? '').replace('.', ','))}" oninput="metaRascunho.target=numeroDigitado(this.value)">
+          <input type="text" inputmode="decimal" autocomplete="off" class="d-input" id="meta-alvo" placeholder="12" value="${esc(String(r.target ?? '').replace('.', ','))}" oninput="metaRascunho.target=numeroDigitado(this.value)">
         </div>
       </div>
       <div class="field">
@@ -11257,7 +11257,7 @@ function passoMedidaMeta(r){
           ${META_UNIDADES.map(u=>fichaMeta('unit', u, u, !r.unidadeOutra && r.unit === u)).join('')}
           ${fichaMeta('unit', 'outra', 'Outra', r.unidadeOutra)}
         </div>
-        ${r.unidadeOutra ? `<input type="text" class="input meta-unid-outra" id="meta-unid-outra" maxlength="16" autocomplete="off" placeholder="Ex: treinos" aria-label="Nome da unidade" value="${esc(r.unit)}" oninput="metaRascunho.unit=this.value">` : ''}
+        ${r.unidadeOutra ? `<input type="text" class="d-input meta-unid-outra" id="meta-unid-outra" maxlength="16" autocomplete="off" placeholder="Ex: treinos" aria-label="Nome da unidade" value="${esc(r.unit)}" oninput="metaRascunho.unit=this.value">` : ''}
       </div>
       <p class="meta-dica">${dica}</p>`;
   }
@@ -11287,7 +11287,7 @@ function passoMedidaMeta(r){
       ${r.steps.map((s, i)=>`
         <li>
           <span class="meta-etapa-n" aria-hidden="true">${i + 1}</span>
-          <input type="text" class="input" id="meta-etapa-${s.id}" maxlength="160" autocomplete="off" placeholder="${i === 0 ? 'Ex: Definir o que entra' : 'Próxima etapa'}" aria-label="Etapa ${i + 1}" value="${esc(s.t)}" oninput="textoEtapaRascunho('${s.id}', this.value)" onkeydown="teclaEtapaRascunho(event, '${s.id}')">
+          <input type="text" class="d-input" id="meta-etapa-${s.id}" maxlength="160" autocomplete="off" placeholder="${i === 0 ? 'Ex: Definir o que entra' : 'Próxima etapa'}" aria-label="Etapa ${i + 1}" value="${esc(s.t)}" oninput="textoEtapaRascunho('${s.id}', this.value)" onkeydown="teclaEtapaRascunho(event, '${s.id}')">
           <button type="button" class="meta-etapa-tirar" onclick="tirarEtapaRascunho('${s.id}')" aria-label="Tirar a etapa ${i + 1}" title="Tirar etapa">${ICONE_X}</button>
         </li>`).join('')}
     </ol>
@@ -11302,7 +11302,7 @@ function passoPrazoMeta(r){
     <div class="meta-fichas" role="radiogroup" aria-labelledby="meta-pergunta">
       ${META_PRAZOS.map(p=>fichaMeta('prazo', p.key, p.nome, r.prazo === p.key)).join('')}
     </div>
-    ${r.prazo === 'data' ? `<input type="date" class="input meta-data" id="meta-data" min="${todayIso()}" aria-label="Data do prazo" value="${esc(r.due)}" oninput="metaRascunho.due=this.value">` : ''}
+    ${r.prazo === 'data' ? `<input type="date" class="d-input meta-data" id="meta-data" min="${todayIso()}" aria-label="Data do prazo" value="${esc(r.due)}" oninput="metaRascunho.due=this.value">` : ''}
     ${dataPronta ? `<p class="meta-dica">Até ${dataLonga(dataPronta)}.</p>` : ''}
     <div class="field meta-porque">
       <label for="meta-porque">Por que isso importa? <span class="meta-opcional">opcional</span></label>
@@ -11921,7 +11921,7 @@ function renderMetaNumero(g, p){
         <button type="button" class="${absoluto ? '' : 'ativo'}" aria-pressed="${!absoluto}" onclick="modoRegistroMeta('${g.id}', false)">Somar</button>
         <button type="button" class="${absoluto ? 'ativo' : ''}" aria-pressed="${absoluto}" onclick="modoRegistroMeta('${g.id}', true)">Valor de hoje</button>
       </div>
-      <input type="text" inputmode="decimal" class="input" id="meta-valor" autocomplete="off" placeholder="${absoluto ? `Ex: ${NUM_META.format(atual)}` : 'Ex: 1'}" aria-label="${absoluto ? 'Valor de hoje' : 'Quanto somar'}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();registrarValorMeta('${g.id}')}">
+      <input type="text" inputmode="decimal" class="d-input" id="meta-valor" autocomplete="off" placeholder="${absoluto ? `Ex: ${NUM_META.format(atual)}` : 'Ex: 1'}" aria-label="${absoluto ? 'Valor de hoje' : 'Quanto somar'}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();registrarValorMeta('${g.id}')}">
       <button class="d-btn d-btn-primary" onclick="registrarValorMeta('${g.id}')">Registrar</button>
     </div>`}
     <h2 class="meta-sub">Registros</h2>
@@ -12126,7 +12126,7 @@ function renderMetaEtapas(g, p){
       </li>`).join('')}</ol>` : `<p class="meta-vazio">Nenhuma etapa. Escreva a primeira abaixo.</p>`}
     ${aberta ? `
     <div class="meta-add-linha">
-      <input type="text" class="input" id="meta-nova-etapa" maxlength="160" autocomplete="off" placeholder="Nova etapa" aria-label="Nova etapa" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();adicionarEtapa('${g.id}')}">
+      <input type="text" class="d-input" id="meta-nova-etapa" maxlength="160" autocomplete="off" placeholder="Nova etapa" aria-label="Nova etapa" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();adicionarEtapa('${g.id}')}">
       <button class="d-btn" onclick="adicionarEtapa('${g.id}')">Adicionar</button>
     </div>` : ''}`;
 }
@@ -14054,7 +14054,7 @@ function renderConversaCanal(p, canal){
       <div class="chat-lista" id="chat-lista" role="log" aria-live="polite" aria-label="${esc(`Mensagens de ${rotulo}`)}" onscroll="rolagemChat(this)">${renderListaChat(p, c, canal)}</div>
       <form class="chat-escrever" onsubmit="event.preventDefault();enviarMensagemChat()">
         ${canal.virtual ? '' : botaoFotoChat('chat-input')}
-        <textarea id="chat-input" class="input chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(direta ? `Mensagem para ${nomeTopo}…` : `Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para ${rotulo}`)}" oninput="rascunhoChat(this)" onkeydown="teclaChat(event)" onpaste="colarImagemChat(event,'chat-input')">${esc(c.rascunho)}</textarea>
+        <textarea id="chat-input" class="d-textarea chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(direta ? `Mensagem para ${nomeTopo}…` : `Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para ${rotulo}`)}" oninput="rascunhoChat(this)" onkeydown="teclaChat(event)" onpaste="colarImagemChat(event,'chat-input')">${esc(c.rascunho)}</textarea>
         <button type="submit" class="d-btn d-btn-primary chat-enviar" id="chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${c.rascunho.trim() ? '' : 'disabled'}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
@@ -16237,7 +16237,7 @@ function seletoresDispositivo(atual, acao){
     if(!lista.length) return '';
     const sel = atual[tipo] || '';
     return `<label class="ch-disp"><span>${rotulo}</span>
-      <select class="select" onchange="${acao}('${tipo}', this.value)">
+      <select class="d-select" onchange="${acao}('${tipo}', this.value)">
         ${sel ? '' : '<option value="" selected>Padrão do sistema</option>'}
         ${lista.map(d=>`<option value="${esc(d.deviceId)}" ${d.deviceId === sel ? 'selected' : ''}>${esc(d.label)}</option>`).join('')}
       </select>${tipo === 'mic' && noAndroid() ? '<small>O som da chamada também sai por aqui. Não está ouvindo? Escolha Alto-falante.</small>' : ''}</label>`;
@@ -17536,7 +17536,7 @@ function montarPainelChat(){
       <div class="chat-lista" id="ch-chat-lista" role="log" aria-live="polite" aria-label="${esc(`Mensagens de #${canal.nome}`)}" onscroll="rolagemChatDaChamada(this)">${renderListaChat(p, conv, canal)}</div>
       <form class="chat-escrever" onsubmit="event.preventDefault();enviarChatDaChamada()">
         ${canal.virtual ? '' : botaoFotoChat('ch-chat-input')}
-        <textarea id="ch-chat-input" class="input chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(`Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para #${canal.nome}`)}" oninput="rascunhoChatDaChamada(this)" onkeydown="teclaChatDaChamada(event)" onpaste="colarImagemChat(event,'ch-chat-input')">${esc(conv.rascunho)}</textarea>
+        <textarea id="ch-chat-input" class="d-textarea chat-input" rows="1" maxlength="${CHAT_LIMITE_TEXTO}" placeholder="${esc(`Escreva em #${canal.nome}…`)}" aria-label="${esc(`Mensagem para #${canal.nome}`)}" oninput="rascunhoChatDaChamada(this)" onkeydown="teclaChatDaChamada(event)" onpaste="colarImagemChat(event,'ch-chat-input')">${esc(conv.rascunho)}</textarea>
         <button type="submit" class="d-btn d-btn-primary chat-enviar" id="ch-chat-enviar" aria-label="Enviar mensagem" title="Enviar (Enter)" ${conv.rascunho.trim() ? '' : 'disabled'}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>

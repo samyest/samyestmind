@@ -109,7 +109,7 @@
     outline-offset:2px;
     border-radius:6px;
   }
-  .input:focus-visible, .select:focus-visible, textarea:focus-visible,
+  .d-input:focus-visible, .d-select:focus-visible, textarea:focus-visible,
   .project-notes-editor:focus-visible{
     outline:2px solid var(--accent);
     outline-offset:1px;
@@ -1034,27 +1034,12 @@
 
   .quick-add{display:flex;flex-direction:column;gap:10px;}
   .qa-row{display:flex;gap:8px;}
-  .input, .select{
-    width:100%;
-    background:var(--glass-strong);
-    border:1px solid var(--line);
-    padding:11px 13px;
-    border-radius:10px;
-    font-size:13px;
-    outline:none;
-    transition:background-color .15s ease, border-color .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease, opacity .15s ease;
-    color:var(--text);
-  }
-  .input:focus, .select:focus{
-    border-color:var(--accent);
-    background:var(--glass-hover);
-  }
-  .input:disabled, .select:disabled, textarea:disabled{
+  /* Os campos do app são d-input, d-select e d-textarea (RFC 0008); o desenho
+     deles fica na seção do daisyUI, no fim do arquivo. */
+  textarea:disabled{
     opacity:0.5;
     cursor:not-allowed;
   }
-  .input::placeholder{color:var(--text-soft);}
-  .select{cursor:pointer;}
 
 
   .mini-cal-head{
@@ -1543,14 +1528,14 @@
      ela não caber uma palavra. */
   .table-filters{flex-wrap:wrap;}
   .table-filters .search{flex:1 1 240px;}
-  .table-filters .select{max-width:190px;}
+  .table-filters .d-select{max-width:190px;}
   .kanban-filter-row{
     display:flex;
     gap:10px;
     flex-wrap:wrap;
     margin-bottom:18px;
   }
-  .kanban-filter-row .select{width:auto;min-width:140px;}
+  .kanban-filter-row .d-select{width:auto;min-width:140px;}
 
   /* ---------- Página do projeto compartilhado ----------
      Cabeçalho com quem está no projeto e como ele anda, uma barra com a visão
@@ -1748,8 +1733,8 @@
     min-width:0;
   }
   .proj-filtros .search-box{flex:0 1 240px;min-width:160px;}
-  .proj-filtros .input, .proj-filtros .select{padding-top:8px;padding-bottom:8px;font-size:12.5px;border-radius:9px;}
-  .proj-filtros .select{width:auto;min-width:0;max-width:180px;}
+  .proj-filtros .d-input, .proj-filtros .d-select{height:34px;font-size:12.5px;border-radius:9px;}
+  .proj-filtros .d-select{width:auto;min-width:0;max-width:180px;}
   .proj-filtros-selects{display:contents;}
   .proj-limpar-filtros{
     padding:7px 10px;
@@ -2140,7 +2125,7 @@
       padding:0 16px;
     }
     .proj-filtros-selects::-webkit-scrollbar{display:none;}
-    .proj-filtros .select{flex:0 0 auto;max-width:none;}
+    .proj-filtros .d-select{flex:0 0 auto;max-width:none;}
     .proj-surface{padding:14px 12px;}
     .kanban-projeto .kb-col{min-height:160px;}
     .proj-notas{padding:14px 16px 24px;}
@@ -2352,7 +2337,7 @@
   #canal-rapido[data-tipo="categoria"] .cr-linha{grid-template-columns:1fr;}
   .cr-grupo{min-width:0;}
   .cr-grupo[hidden]{display:none;}
-  .cr-grupo .select{width:100%;}
+  .cr-grupo .d-select{width:100%;}
   .cr-apagar{
     margin-right:auto;
     padding:8px 10px;
@@ -2952,7 +2937,7 @@
   .ch-previa-disps .ch-disp-ruido-texto small{color:var(--text-muted);}
   .ch-previa-disps .ch-interruptor:not(:checked){background:var(--line);}
   .ch-previa-disps :is(.ch-disp-ruido, .ch-disp-ptt){grid-column:1 / -1;}
-  .chamada .ch-disp .select{width:100%;max-width:none;background:color-mix(in srgb, var(--ch-texto) 5%, var(--ch-painel));color:var(--ch-texto);border-color:color-mix(in srgb, var(--ch-texto) 14%, transparent);}
+  .chamada .ch-disp .d-select{width:100%;max-width:none;background-color:color-mix(in srgb, var(--ch-texto) 5%, var(--ch-painel));color:var(--ch-texto);--d-input-color:color-mix(in srgb, var(--ch-texto) 14%, transparent);}
 
   .ch-mini-palco{position:relative;display:block;width:100%;aspect-ratio:16 / 9;background:var(--ch-botao);cursor:pointer;}
   .ch-mini-palco .ch-ladrilho{position:absolute;inset:0;border-radius:0;box-shadow:none;}
@@ -2986,7 +2971,7 @@
   .ch-previa-erro{margin:0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb, var(--danger) 10%, transparent);color:var(--text-strong);font-size:13px;line-height:1.45;}
   .ch-previa-disps{display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:10px;}
   .ch-previa-disps .ch-disp{color:var(--text-muted);}
-  .ch-previa-disps .select{width:100%;max-width:none;}
+  .ch-previa-disps .d-select{width:100%;max-width:none;}
   .ch-previa-quem{margin:0;font-size:13px;color:var(--text-muted);line-height:1.45;}
 
   /* No projeto: faixa de quem está na chamada, no tema do app. */
@@ -3301,7 +3286,7 @@
   }
   .search-box{position:relative;flex:1;min-width:180px;}
   .search-box-icon{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--text-soft);pointer-events:none;}
-  .search-box .input{width:100%;padding-left:34px;}
+  .search-box .d-input{width:100%;padding-left:34px;}
   .task-table{width:100%;border-collapse:collapse;}
   .task-table th{
     text-align:left;
@@ -3621,7 +3606,7 @@
     margin-bottom:22px;
   }
   .auth-field{margin-bottom:14px;}
-  .auth-field .input{background:var(--glass-hover);}
+  .auth-field .d-input{background-color:var(--glass-hover);}
   .auth-error{
     background:rgba(196,133,119,0.12);
     color:var(--danger);
@@ -3994,8 +3979,8 @@
     letter-spacing:0.04em;
   }
   .bulk-bar-actions{display:flex;gap:8px;align-items:center;flex-shrink:0;}
-  .bulk-bar-actions .select{width:auto;min-width:150px;}
-  .bulk-bar-actions .select:disabled{opacity:0.45;cursor:not-allowed;}
+  .bulk-bar-actions .d-select{width:auto;min-width:150px;}
+  .bulk-bar-actions .d-select:disabled{opacity:0.45;cursor:not-allowed;}
 
   .kb-card.is-selected{
     outline:2px solid var(--accent);
@@ -4378,7 +4363,7 @@
   }
   .member-remove:hover{color:var(--danger);}
   .invite-row{display:flex;gap:6px;margin-top:10px;}
-  .invite-row .input{flex:1;}
+  .invite-row .d-input{flex:1;}
   .invite-row select{
     background:var(--glass-strong);
     border:1px solid var(--line);
@@ -4687,21 +4672,21 @@
     /* Fica à vista ao rolar: antes era preciso voltar ao topo para agir. */
     .bulk-bar{flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;position:sticky;top:8px;z-index:20;}
     .bulk-bar-actions{width:100%;}
-    .bulk-bar-actions .select{flex:1;min-width:0;}
+    .bulk-bar-actions .d-select{flex:1;min-width:0;}
     .gcal-banner{flex-wrap:wrap;gap:10px;padding:14px;}
     .gcal-banner-text{flex-basis:100%;order:2;}
     .gcal-banner .d-btn-primary{width:100%;order:3;}
     .status-item.overdue:nth-child(odd){grid-column:1 / -1;}
     .table-filters{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));padding:14px;}
     .table-filters .search{grid-column:1 / -1;}
-    .table-filters .select{width:100% !important;max-width:none;}
+    .table-filters .d-select{width:100% !important;max-width:none;}
     @media (max-width:360px){ .table-filters{grid-template-columns:1fr;} }
     /* Celular: a busca numa linha e os filtros lado a lado, e o "+ Nova
        tarefa" do topo sai, porque o + da barra de baixo faz o mesmo. Antes o
        quadro só começava na metade da tela. */
     .kanban-filter-row{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:8px;}
     .kanban-filter-row .search-box{grid-column:1 / -1;min-width:0;}
-    .kanban-filter-row .select{width:100% !important;min-width:0;}
+    .kanban-filter-row .d-select{width:100% !important;min-width:0;}
     .kanban-header-actions .kb-nova-tarefa{display:none;}
     .task-table .col-extra{display:none;}
     .task-table th, .task-table td{padding:12px 5px;}
@@ -4858,7 +4843,7 @@
   .desafio-meta-line span{font-size:12.5px;color:var(--text-muted);}
 
   .desafio-form{display:flex;gap:8px;margin-bottom:12px;}
-  .desafio-form .input{min-width:0;}
+  .desafio-form .d-input{min-width:0;}
   .desafio-input-sm{max-width:110px;}
 
   .desafio-list{display:flex;flex-direction:column;}
@@ -4880,9 +4865,10 @@
   }
   .desafio-row-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .desafio-row-val{font-weight:500;color:var(--text-strong);}
-  .desafio-status{width:auto;padding:6px 10px;font-size:12px;}
-  .desafio-status[data-status="entrevista"]{border-color:var(--waiting);}
-  .desafio-status[data-status="proposta"]{border-color:var(--done);}
+  /* d-select-sm; padding lateral aqui tiraria o lugar da seta do daisyUI. */
+  .desafio-status{width:auto;font-size:12px;}
+  .desafio-status[data-status="entrevista"]{--d-input-color:var(--waiting);}
+  .desafio-status[data-status="proposta"]{--d-input-color:var(--done);}
   .desafio-status[data-status="recusada"]{opacity:0.6;}
   .desafio-del{
     width:26px;height:26px;
@@ -5019,7 +5005,7 @@
   }
   .desafio-desconhecido strong{color:var(--text);font-weight:500;}
   .desafio-cadastro{display:flex;gap:8px;margin-top:10px;}
-  .desafio-cadastro .input{min-width:0;}
+  .desafio-cadastro .d-input{min-width:0;}
 
   .desafio-metas{display:flex;flex-direction:column;}
   .desafio-meta-item{
@@ -5071,7 +5057,7 @@
   @media (max-width:900px){
     .desafio-macros{grid-template-columns:1fr;gap:6px;}
     .desafio-cadastro{flex-wrap:wrap;}
-    .desafio-cadastro .input{flex:1 1 120px;}
+    .desafio-cadastro .d-input{flex:1 1 120px;}
     .desafio-input-data{max-width:none;flex:1;}
     .desafio-preview-item{flex-direction:column;gap:2px;}
   }
@@ -5266,7 +5252,7 @@
   .saude-foto[data-estado="pronta"] .desafio-preview-itens{margin:16px 0 14px;}
   .saude-foto[data-estado="erro"] .saude-foto-topo{margin-bottom:14px;}
   .saude-foto-obs{display:flex;gap:8px;}
-  .saude-foto-obs .input{flex:1;min-width:0;}
+  .saude-foto-obs .d-input{flex:1;min-width:0;}
   .saude-foto-obs button{flex-shrink:0;}
 
   /* O prato na balança. As marcas de baixo são o mostrador apagado; as de cima
@@ -5363,7 +5349,7 @@
     .saude-total strong{font-size:36px;}
     .saude-foto-fase{font-size:17px;}
     .saude-foto[data-estado="pronta"] .saude-foto-obs{flex-wrap:wrap;}
-    .saude-foto[data-estado="pronta"] .saude-foto-obs .input{flex-basis:100%;}
+    .saude-foto[data-estado="pronta"] .saude-foto-obs .d-input{flex-basis:100%;}
   }
   @media (prefers-reduced-motion:reduce){
     .prato, .prato svg, .prato.entra + .saude-foto-lado, .saude-item, .saude-palco.abrindo::before{animation:none !important;}
@@ -5381,7 +5367,7 @@
   }
   .saude-item-nome small{color:var(--danger);}
   .saude-item-gramas{display:flex;align-items:center;gap:4px;color:var(--text-muted);}
-  .saude-item-gramas .input{width:66px;padding:6px 8px;text-align:right;}
+  .saude-item-gramas .d-input{width:66px;height:32px;padding-inline:8px;text-align:right;}
   .saude-item-valor{text-align:right;white-space:nowrap;color:var(--text-muted);font-variant-numeric:tabular-nums;}
 
   .saude-dado{display:flex;justify-content:space-between;gap:12px;padding:8px 4px;border-top:1px solid var(--line);font-size:13px;}
@@ -5413,7 +5399,7 @@
   }
   /* No toque, alvo de pelo menos 44px sem mudar o desenho. */
   @media (pointer:coarse){
-    .saude-tela .desafio-aba, .saude-tela .d-btn,.saude-tela .desafio-add, .saude-tela .input, .saude-numeros summary{min-height:44px;}
+    .saude-tela .desafio-aba, .saude-tela .d-btn, .saude-tela .desafio-add, .saude-tela .d-input, .saude-numeros summary{min-height:44px;}
     .saude-numeros summary{padding:12px 0;}
     .saude-tela .desafio-refeicao{min-height:40px;padding-inline:14px;}
     .saude-tela .desafio-del{width:44px;height:44px;margin:-9px -9px -9px 0;}
@@ -5598,7 +5584,7 @@
   .meta-tipo-icone{width:22px;height:22px;color:var(--accent);margin-bottom:6px;}
   .meta-tipo-nome{font-family:'Space Grotesk';font-weight:500;font-size:14.5px;color:var(--text-strong);}
   .meta-tipo-ex{font-size:12px;line-height:1.4;color:var(--text-muted);}
-  .meta-input-grande{font-size:16px;padding:13px 14px;}
+  .meta-input-grande{font-size:16px;}
   .meta-fichas{display:flex;flex-wrap:wrap;gap:6px;}
   .meta-ficha{
     display:inline-flex;
@@ -5810,7 +5796,7 @@
     padding-top:16px;
     border-top:1px solid var(--line);
   }
-  .meta-registro .input{flex:1 1 140px;max-width:200px;}
+  .meta-registro .d-input{flex:1 1 140px;max-width:200px;}
   .meta-modo{
     display:inline-flex;
     padding:3px;
@@ -6598,10 +6584,10 @@
   .set-status{color:var(--tk-apoio);}
   .set-link:hover{color:var(--text-strong);}
   .set-rotulo{color:var(--tk-rotulo);font-size:13px;}
-  .set-modal .input{background:var(--tk-campo);border-color:transparent;color:var(--text-strong);}
-  .set-modal .input:hover:not(:disabled){background:var(--tk-campo-hover);}
-  .set-modal .input:focus{background:var(--tk-campo);border-color:var(--accent);}
-  .set-modal .input::placeholder{color:var(--tk-apoio);}
+  .set-modal .d-input{--d-input-color:transparent;background-color:var(--tk-campo);color:var(--text-strong);}
+  .set-modal .d-input:hover:not(:disabled, :focus){background-color:var(--tk-campo-hover);}
+  .set-modal .d-input:focus{--d-input-color:var(--accent);background-color:var(--tk-campo);}
+  .set-modal .d-input::placeholder{color:var(--tk-apoio);}
   .set-modal .theme-card-name{color:var(--tk-rotulo);}
   .set-modal .theme-card.selected .theme-card-name{color:var(--text-strong);}
   .set-modal .settings-col-name{color:var(--text-strong);}
@@ -7072,8 +7058,8 @@
   .cp-identidade > .proj-icone, .cp-icone-btn{flex-shrink:0;}
   .cp-nome-campos{flex:1;min-width:0;}
   .cp-nome-linha{display:flex;gap:8px;}
-  .cp-nome-linha .input{flex:1;min-width:0;}
-  .cp-nome-linha .input[readonly]{background:transparent;border-color:var(--line);color:var(--text-strong);}
+  .cp-nome-linha .d-input{flex:1;min-width:0;}
+  .cp-nome-linha .d-input[readonly]{background-color:transparent;--d-input-color:var(--line);color:var(--text-strong);}
   .cp-nome-linha .d-btn-primary{padding-inline:18px;}
 
   /* Abas: uma lista curta que se arrasta pela alça (ou pela linha). */
@@ -7146,7 +7132,7 @@
   .cp-membro-nome{font-size:14px;font-weight:500;color:var(--text-strong);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .cp-membro.pendente .cp-membro-nome{color:var(--text-muted);font-weight:400;}
   .cp-membro-detalhe{font-size:12px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .cp-membro-cargo{width:auto;min-width:0;max-width:150px;padding-top:7px;padding-bottom:7px;font-size:12.5px;border-radius:9px;}
+  .cp-membro-cargo{width:auto;min-width:0;max-width:150px;font-size:12.5px;border-radius:9px;}
   .cp-membro-tirar{width:32px;height:32px;}
   .cp-membro-tirar:hover{color:var(--danger);background:color-mix(in srgb, var(--danger) 12%, transparent);}
   .cp-cargo-pilula{
@@ -7725,7 +7711,7 @@
     --color-error:var(--danger);
     --color-error-content:#2b1712;
     /* Arredondado concêntrico (RFC 0006): caixa no --radius do tema, campo
-       em 10 como os .input, peça pequena em 8. */
+       em 10 como os campos antigos, peça pequena em 8. */
     --radius-box:var(--radius);
     --radius-field:10px;
     --radius-selector:8px;
@@ -7770,6 +7756,15 @@
     background-color:var(--accent);
     border-color:var(--accent);
   }
+  /* Campos (d-input, d-select, d-textarea), em todo o app: largura toda, como
+     os campos antigos (o daisyUI para em 20rem), e a borda fina do app, que
+     vira accent no foco. O daisyUI desenha a borda com --d-input-color, e
+     trocar a variável fora de camada vale também para o :focus dele.
+     :where() zera a especificidade: a regra vem no fim do arquivo e, com
+     especificidade de classe, passaria por cima de larguras de contexto
+     declaradas antes (.color-hex-input, .cp-membro-cargo, .desafio-status). */
+  :where(.d-input, .d-select, .d-textarea){width:100%;--d-input-color:var(--line-strong);}
+  :where(.d-input, .d-select, .d-textarea):is(:focus, :focus-within){--d-input-color:var(--accent);}
   /* O foco do app (:focus-visible lá no topo) traz border-radius:6px, que
      achataria o canto dos componentes. revert-layer devolve o raio do daisyUI. */
   :is(.d-btn, .d-input, .d-select, .d-textarea, .d-toggle, .d-tab, .d-checkbox, .d-radio):focus-visible{border-radius:revert-layer;}

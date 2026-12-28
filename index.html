@@ -154,7 +154,7 @@
     <form onsubmit="event.preventDefault();saveOnboarding();">
       <div class="auth-field">
         <label class="sr-only" for="onboarding-name">Seu nome</label>
-        <input type="text" class="input" id="onboarding-name" name="name" autocomplete="name" placeholder="Seu nome">
+        <input type="text" class="d-input" id="onboarding-name" name="name" autocomplete="name" placeholder="Seu nome">
       </div>
       <button class="auth-btn" id="onboarding-btn" type="submit">Continuar</button>
     </form>
@@ -173,11 +173,11 @@
     <form onsubmit="event.preventDefault();doAuth();" oninput="document.getElementById('auth-error').classList.remove('show')">
       <div class="auth-field">
         <label class="sr-only" for="auth-email">Email</label>
-        <input type="email" class="input" id="auth-email" name="email" placeholder="voce@exemplo.com" autocomplete="username" spellcheck="false" autocapitalize="none">
+        <input type="email" class="d-input" id="auth-email" name="email" placeholder="voce@exemplo.com" autocomplete="username" spellcheck="false" autocapitalize="none">
       </div>
       <div class="auth-field">
         <label class="sr-only" for="auth-password">Senha</label>
-        <input type="password" class="input" id="auth-password" name="password" placeholder="Senha" autocomplete="current-password" spellcheck="false">
+        <input type="password" class="d-input" id="auth-password" name="password" placeholder="Senha" autocomplete="current-password" spellcheck="false">
       </div>
       <div class="auth-forgot" id="auth-forgot">
         <button type="button" onclick="esqueciSenha()" id="auth-forgot-btn">Esqueci minha senha</button>
@@ -188,11 +188,11 @@
       <input type="email" id="auth-recovery-email" name="email" autocomplete="username" hidden>
       <div class="auth-field">
         <label class="sr-only" for="auth-new-password">Nova senha</label>
-        <input type="password" class="input" id="auth-new-password" name="new-password" placeholder="Nova senha" autocomplete="new-password" spellcheck="false">
+        <input type="password" class="d-input" id="auth-new-password" name="new-password" placeholder="Nova senha" autocomplete="new-password" spellcheck="false">
       </div>
       <div class="auth-field">
         <label class="sr-only" for="auth-new-password-confirm">Confirme a nova senha</label>
-        <input type="password" class="input" id="auth-new-password-confirm" name="new-password-confirm" placeholder="Confirme a nova senha" autocomplete="new-password" spellcheck="false">
+        <input type="password" class="d-input" id="auth-new-password-confirm" name="new-password-confirm" placeholder="Confirme a nova senha" autocomplete="new-password" spellcheck="false">
       </div>
       <button class="auth-btn" id="auth-recovery-btn" type="submit">Salvar senha</button>
     </form>
@@ -254,7 +254,7 @@
             <div id="settings-avatar-preview" class="settings-avatar-preview">?</div>
             <div class="set-perfil-campos">
               <label class="set-rotulo" for="s-name">Seu nome</label>
-              <input type="text" class="input" id="s-name" name="name" autocomplete="name" placeholder="Como você quer ser chamado" oninput="desenharEscolhaDeFonte()" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();saveSettings();}">
+              <input type="text" class="d-input" id="s-name" name="name" autocomplete="name" placeholder="Como você quer ser chamado" oninput="desenharEscolhaDeFonte()" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();saveSettings();}">
             </div>
           </div>
           <div class="set-sub-head"><h4 class="set-sub-titulo" id="fonte-nome-titulo">Seu nome nos projetos</h4></div>
@@ -432,7 +432,7 @@
     <div class="modal-body">
       <div class="field">
         <label for="col-name">Nome da coluna</label>
-        <input type="text" class="input" id="col-name" placeholder="Ex: Em revisão" autocomplete="off" oninput="atualizarPreviewColuna()">
+        <input type="text" class="d-input" id="col-name" placeholder="Ex: Em revisão" autocomplete="off" oninput="atualizarPreviewColuna()">
       </div>
       <div class="field">
         <label id="col-color-label">Cor</label>
@@ -448,7 +448,7 @@
           <label class="color-custom-pick" id="col-color-pick" title="Abrir o seletor de cores">
             <input type="color" id="col-color-native" aria-label="Escolher outra cor no seletor" oninput="selectColumnColor(this.value)">
           </label>
-          <input type="text" class="input color-hex-input" id="col-color-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Código da cor" placeholder="#5B7A94" oninput="digitarCorHex(this)" onblur="marcarCorDaColuna()">
+          <input type="text" class="d-input color-hex-input" id="col-color-hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Código da cor" placeholder="#5B7A94" oninput="digitarCorHex(this)" onblur="marcarCorDaColuna()">
           <span class="color-custom-hint">Outra cor: escolha no seletor ou digite o código.</span>
         </div>
       </div>
@@ -481,7 +481,7 @@
     <div class="modal-body">
       <div class="field">
         <label for="rt-title">O que precisa ser feito</label>
-        <input type="text" class="input" id="rt-title" placeholder="Ex: Conferir grupos">
+        <input type="text" class="d-input" id="rt-title" placeholder="Ex: Conferir grupos">
       </div>
       <div class="field">
         <label>Dias da semana</label>
@@ -498,17 +498,17 @@
       <div class="field-row">
         <div class="field">
           <label for="rt-client">Cliente (opcional)</label>
-          <input type="text" class="input" id="rt-client" placeholder="Nome do cliente" autocomplete="off">
+          <input type="text" class="d-input" id="rt-client" placeholder="Nome do cliente" autocomplete="off">
         </div>
         <div class="field">
           <label for="rt-status">Coluna</label>
-          <select class="select" id="rt-status"></select>
+          <select class="d-select" id="rt-status"></select>
         </div>
       </div>
       <div class="field-row">
         <div class="field">
           <label for="rt-priority">Prioridade</label>
-          <select class="select" id="rt-priority">
+          <select class="d-select" id="rt-priority">
             <option value="normal">Normal</option>
             <option value="high">Alta</option>
             <option value="urgent">Urgente</option>
@@ -517,7 +517,7 @@
         <div class="field">
           <label for="rt-time">⏰ Horário (opcional)</label>
           <div class="field-control-row">
-            <input type="time" class="input" id="rt-time" style="max-width:160px;">
+            <input type="time" class="d-input" id="rt-time" style="max-width:160px;">
             <button type="button" class="time-clear-btn" onclick="document.getElementById('rt-time').value='';" title="Remover horário" aria-label="Remover horário">
               <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
@@ -785,7 +785,7 @@
       <h2 class="modal-rapido-titulo" id="projeto-rapido-titulo">Novo projeto</h2>
       <p class="modal-rapido-texto" id="projeto-rapido-texto"></p>
       <label class="sr-only" for="projeto-rapido-campo" id="projeto-rapido-rotulo">Nome do projeto</label>
-      <input type="text" class="input modal-rapido-campo" id="projeto-rapido-campo" autocomplete="off" oninput="digitarProjetoRapido(this)">
+      <input type="text" class="d-input modal-rapido-campo" id="projeto-rapido-campo" autocomplete="off" oninput="digitarProjetoRapido(this)">
       <p class="modal-rapido-erro" id="projeto-rapido-erro" role="alert" hidden></p>
       <p class="modal-rapido-dica" id="projeto-rapido-dica"></p>
     </div>
@@ -823,22 +823,22 @@
       <label class="cr-rotulo" for="canal-rapido-campo" id="canal-rapido-rotulo">Nome do canal</label>
       <div class="cr-campo">
         <span class="cr-prefixo" id="canal-rapido-prefixo" aria-hidden="true"></span>
-        <input type="text" class="input modal-rapido-campo" id="canal-rapido-campo" maxlength="60" autocomplete="off" spellcheck="false" oninput="digitarCanalRapido()">
+        <input type="text" class="d-input modal-rapido-campo" id="canal-rapido-campo" maxlength="60" autocomplete="off" spellcheck="false" oninput="digitarCanalRapido()">
       </div>
       <p class="modal-rapido-erro" id="canal-rapido-erro" role="alert" hidden></p>
       <div class="cr-linha">
         <div class="cr-grupo" id="canal-rapido-grupo-categoria">
           <label class="cr-rotulo" for="canal-rapido-categoria">Categoria</label>
-          <select class="select" id="canal-rapido-categoria" onchange="categoriaCanalRapido()"></select>
+          <select class="d-select" id="canal-rapido-categoria" onchange="categoriaCanalRapido()"></select>
         </div>
         <div class="cr-grupo">
           <label class="cr-rotulo" for="canal-rapido-posicao">Lugar na lista</label>
-          <select class="select" id="canal-rapido-posicao"></select>
+          <select class="d-select" id="canal-rapido-posicao"></select>
         </div>
       </div>
       <div class="cr-grupo cr-mic" id="canal-rapido-grupo-mic" hidden>
         <label class="cr-rotulo" for="canal-rapido-mic">Microfone ao entrar</label>
-        <select class="select" id="canal-rapido-mic" onchange="micCanalRapido()" aria-describedby="canal-rapido-mic-dica">
+        <select class="d-select" id="canal-rapido-mic" onchange="micCanalRapido()" aria-describedby="canal-rapido-mic-dica">
           <option value="livre">Livre</option>
           <option value="fechado">Entra mudo</option>
           <option value="silencio">Silêncio</option>
@@ -914,7 +914,7 @@
       <p id="confirm-modal-text" class="dialog-text"></p>
       <div class="field" id="confirm-modal-field" style="display:none;">
         <label id="confirm-modal-label" for="confirm-modal-input">Valor</label>
-        <input type="text" class="input" id="confirm-modal-input" autocomplete="off">
+        <input type="text" class="d-input" id="confirm-modal-input" autocomplete="off">
       </div>
     </div>
     <div class="modal-foot">
