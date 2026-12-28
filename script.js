@@ -525,8 +525,6 @@ async function saveSettings(){
   if(!name){showToast('Escreva seu nome para continuar.', 'erro');document.getElementById('s-name').focus();return;}
   const soundEnabled = document.getElementById('s-sound').checked;
   const hideDateOnDone = document.getElementById('s-hide-date-done').checked;
-  localStorage.setItem('hideDateOnDone', hideDateOnDone ? '1' : '0');
-  state.hideDateOnDone = hideDateOnDone;
   const {error} = await sb.from('profiles').upsert({
     id: session.user.id,
     name,
@@ -539,6 +537,8 @@ async function saveSettings(){
   state.myName = name;
   state.savedTheme = currentTheme;
   state.soundEnabled = soundEnabled;
+  localStorage.setItem('hideDateOnDone', hideDateOnDone ? '1' : '0');
+  state.hideDateOnDone = hideDateOnDone;
   const fonteOk = await salvarFonteNome();
   document.getElementById('settings-modal').classList.remove('open');
   esquecerChaveIphone();
@@ -784,7 +784,7 @@ function openStatusDetail(filterKey, label){
           <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
           <span class="task-row-break"></span>
           ${badge}
-          <div class="task-client">${esc(t.client || '—')}</div>
+          ${t.client ? `<div class="task-client">${esc(t.client)}</div>` : ''}
         </div>`;
     }).join('');
   }
@@ -839,7 +839,15 @@ async function persistProjectColumns(projectId, cols){
   return true;
 }
 
+// Clique duplo no Salvar criava duas colunas iguais.
+let salvandoColuna = false;
 async function saveColumn(){
+  if(salvandoColuna) return;
+  salvandoColuna = true;
+  try{ await gravarColuna(); }finally{ salvandoColuna = false; }
+}
+
+async function gravarColuna(){
   const name = document.getElementById('col-name').value.trim();
   if(!name){document.getElementById('col-name').focus();return;}
   const hidden = document.getElementById('col-hidden').checked;
@@ -896,6 +904,15 @@ async function moverParaColuna(tarefas, chave, cols){
   return true;
 }
 
+// Sem coluna de concluídos o quadro não tem como concluir nada, e excluir ela
+// reabria todas as tarefas já feitas, até as antigas, apagando a data.
+function ultimaColunaDeConcluidos(cols, chave){
+  const feitas = cols.filter(c=>c.type === 'done');
+  if(feitas.length !== 1 || feitas[0].key !== chave) return false;
+  showToast('O quadro precisa de uma coluna de concluídos. Dá para trocar o nome, a cor ou ocultar esta.', 'erro');
+  return true;
+}
+
 async function deleteColumn(){
   if(!editingColumnKey) return;
 
@@ -904,6 +921,7 @@ async function deleteColumn(){
     if(!p) return;
     let cols = JSON.parse(JSON.stringify(getProjectColumns(p)));
     if(cols.length <= 1){showToast('O quadro precisa de pelo menos uma coluna — crie outra antes de excluir esta.', 'erro');return;}
+    if(ultimaColunaDeConcluidos(cols, editingColumnKey)) return;
     const hasTasks = state.tasks.some(t=>t.project_id===editingColumnProjectId && t.status===editingColumnKey);
     if(hasTasks && !(await confirmar('As tarefas dela vão para a primeira coluna restante.', {title:'Excluir a coluna?', okLabel:'Excluir coluna'}))) return;
     const fallback = cols.find(c=>c.key !== editingColumnKey);
@@ -917,6 +935,7 @@ async function deleteColumn(){
 
   const cols = getColumns();
   if(cols.length <= 1){showToast('O quadro precisa de pelo menos uma coluna — crie outra antes de excluir esta.', 'erro');return;}
+  if(ultimaColunaDeConcluidos(cols, editingColumnKey)) return;
   const hasTasks = state.tasks.some(t=>!t.project_id && t.status===editingColumnKey);
   if(hasTasks && !(await confirmar('As tarefas dela vão para a primeira coluna restante.', {title:'Excluir a coluna?', okLabel:'Excluir coluna'}))) return;
   const fallback = cols.find(c=>c.key !== editingColumnKey);
@@ -2299,7 +2318,16 @@ function stopAlarmChecker(){
 // vale qualquer checagem até 2 minutos depois do horário.
 const JANELA_ALARME_MS = 2 * 60 * 1000;
 
+let diaNaTela = null;
 function checkAlarms(){
+  // Aba aberta na virada do dia: "Hoje" continuava sendo ontem até algo mudar.
+  const dia = isoDateFromTimestamp(Date.now());
+  if(diaNaTela && diaNaTela !== dia){
+    skipEntranceOnce = true;
+    safeRerender();
+    generateRoutineInstances();
+  }
+  diaNaTela = dia;
   if(!state.tasks || !state.tasks.length) return;
   const now = new Date();
   const todayIso = isoDateFromTimestamp(now.getTime());
@@ -5262,20 +5290,24 @@ async function refreshComments(){
   renderCommentsList(comments);
 }
 
+// Enter duas vezes com a rede lenta mandava o comentário duas vezes.
+let enviandoComentario = false;
 async function sendComment(){
   const input = document.getElementById('comment-input');
   const content = input.value.trim();
-  if(!content || !currentCommentTaskId) return;
+  if(!content || !currentCommentTaskId || enviandoComentario) return;
   const btn = document.querySelector('.comment-send-btn');
   if(btn) btn.disabled = true;
+  enviandoComentario = true;
   const {error} = await sb.from('task_comments').insert({
     task_id: currentCommentTaskId,
     user_id: session.user.id,
     content
   });
+  enviandoComentario = false;
   if(btn) btn.disabled = false;
   if(error){console.error(error);showToast('Não deu para enviar o comentário. Tente de novo em instantes.', 'erro');return;}
-  input.value = '';
+  if(input.value.trim() === content) input.value = '';
   await refreshComments();
 }
 
@@ -5861,7 +5893,8 @@ function deslizarMes(seletor, delta){
 async function concluirTarefa(e, id){
   e.stopPropagation();
   const t = state.tasks.find(x=>x.id === id);
-  if(!t || !canEditTask(t)) return;
+  // Já concluída: um segundo Enter guardaria "concluída" no Desfazer.
+  if(!t || !canEditTask(t) || taskColumnType(t) === 'done') return;
   const cols = columnsForTask(t);
   const fim = cols.find(c=>c.type === 'done');
   if(!fim){ showToast('Esse quadro não tem coluna de concluídos.', 'erro'); return; }
@@ -6173,7 +6206,7 @@ function openMiniCalDay(iso){
           <div class="task-date ${taskDateStatus(t)}">${dateWithTime(t)}</div>
           <span class="task-row-break"></span>
           ${badge}
-          <div class="task-client">${esc(t.client || '—')}</div>
+          ${t.client ? `<div class="task-client">${esc(t.client)}</div>` : ''}
         </div>`;
     }).join('');
   }
@@ -6426,10 +6459,11 @@ async function reorderColumns(fromKey, toKey){
   const fromIdx = cols.findIndex(c=>c.key===fromKey);
   const toIdx = cols.findIndex(c=>c.key===toKey);
   if(fromIdx === -1 || toIdx === -1) return;
+  const era = [...cols];
   const [moved] = cols.splice(fromIdx, 1);
   cols.splice(toIdx, 0, moved);
   render();
-  await persistColumns();
+  if(!await persistColumns()){ state.columns = era; render(); }
 }
 
 function colHandlePointerDown(e, key, projectId){
@@ -6662,8 +6696,13 @@ function groupTasksByCalDate(tasks){
     const key = calDateKey(t);
     if(key){if(!byDate[key]) byDate[key] = [];byDate[key].push(t);}
   });
+  // Quem tem hora vem antes, em ordem; sem hora fica no fim.
+  Object.values(byDate).forEach(l=>l.sort((a, b)=>(a.time || '99').localeCompare(b.time || '99')));
   return byDate;
 }
+
+// Um dia cheio esticava a semana inteira. O clique no dia abre a lista toda.
+const CAL_POR_DIA = 4;
 
 // Cabeçalho do mês e grade — iguais no calendário pessoal e no do projeto.
 // taskTitle diz o que vai no title de cada tarefa (o projeto acrescenta o
@@ -6690,10 +6729,12 @@ function renderCalMonth(d, tasksByDate, selectedIso, taskTitle){
     cells += `
       <div class="cal-cell ${isToday?'today':''} ${isSelected?'selected':''} ${list.length===0?'is-empty':''}" id="cal-dia-${iso}" data-date="${iso}">
         <div class="cal-cell-num"><span class="cal-cell-dow">${dowShort[wd]} </span>${day}</div>
-        ${list.map(t=>{
+        ${list.map((t, i)=>{
           const isDone = taskColumnType(t)==='done';
-          return `<div class="cal-task" style="border-left-color:${taskColumnColor(t)};${isDone?'opacity:0.6;':''}" data-task-id="${t.id}" title="${esc(taskTitle(t))}${isDone?' (concluída)':''}">${isDone?'✓ ':''}${esc(t.title)}</div>`;
+          const sobra = list.length > CAL_POR_DIA + 1 && i >= CAL_POR_DIA;
+          return `<div class="cal-task${sobra?' cal-sobra':''}" style="border-left-color:${taskColor(t)};${isDone?'opacity:0.6;':''}" data-task-id="${t.id}" title="${esc(taskTitle(t))}${isDone?' (concluída)':''}">${isDone?'✓ ':''}${t.time?`<span class="cal-task-hora">${esc(String(t.time).slice(0,5))}</span> `:''}${esc(t.title)}</div>`;
         }).join('')}
+        ${list.length > CAL_POR_DIA + 1 ? `<div class="cal-mais">+${list.length - CAL_POR_DIA} mais</div>` : ''}
       </div>`;
   }
   const filled = startDow + daysInMonth;
@@ -6801,12 +6842,13 @@ function renderDayPanel(iso, tasks, opts){
               const priorityBadge = t.priority === 'urgent' ? '<span class="priority-badge urgent">Urgente</span>' : t.priority === 'high' ? '<span class="priority-badge high">Alta</span>' : '';
               const assignee = o.projectId ? getAssigneeLabel(t) : null;
               return `
-                <div class="day-task ${taskColumnType(t)==='done'?'done':''}" style="--col-color:${taskColumnColor(t)}" role="button" tabindex="0" onclick="openModal('${t.id}')">
+                <div class="day-task ${taskColumnType(t)==='done'?'done':''}" style="--col-color:${taskColor(t)}" role="button" tabindex="0" onclick="openModal('${t.id}')">
                   <div class="day-task-head">
                     <div class="day-task-title">${esc(t.title)}</div>
                     ${priorityBadge}
                   </div>
                   <div class="day-task-meta">
+                    ${t.time ? `<span>${esc(String(t.time).slice(0,5))}</span><span>·</span>` : ''}
                     <span>${esc(t.client || 'sem cliente')}</span>
                     <span>·</span>
                     <span>${esc(taskColumnName(t))}</span>
@@ -6851,7 +6893,11 @@ function calNav(delta){
   render();
   deslizarMes('#main .cal-grid', delta);
 }
-function calToday(){state[calStateKeys().date] = new Date();render();}
+function calToday(){
+  state[calStateKeys().date] = new Date();
+  state[calStateKeys().selected] = null;
+  render();
+}
 
 function renderTable(){
   const projectFilter = state.filter.project || '';
@@ -6911,7 +6957,7 @@ function renderTable(){
       <div class="table-filters">
         <input type="search" class="input search" id="f-search" name="f-search" autocomplete="off" placeholder="Buscar por título, cliente ou notas…" aria-label="Buscar tarefas" value="${esc(state.filter.search)}">
         <select class="select" id="f-project" style="width:auto;">
-          <option value="">Pessoal (minhas tarefas)</option>
+          <option value="">Minhas tarefas</option>
           ${myProjects.map(p=>`<option value="${p.id}" ${projectFilter===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}
         </select>
         ${selectedProject ? `
@@ -7181,7 +7227,7 @@ function addTaskTag(raw){
 function commitTagInput(){
   const input = document.getElementById('m-tag-input');
   if(!input || !input.value.trim()) return;
-  addTaskTag(input.value);
+  input.value.split(',').forEach(addTaskTag);
   input.value = '';
 }
 
@@ -7270,8 +7316,11 @@ function aplicarTipoItem(){
 }
 
 function openModal(id, prefillDate, prefillProjectId, prefillKind){
+  // Com um dia aberto no Calendário, a tarefa nova nasce nele.
+  if(!id && !prefillDate && state.view === 'calendar') prefillDate = state.calSelectedDate;
   state.editingId = id || null;
   const tarefaAberta = id ? state.tasks.find(x=>x.id===id) : null;
+  tarefaNaAbertura = tarefaAberta ? {...tarefaAberta} : null;
   tipoItemModal = tarefaAberta ? (tarefaAberta.kind || 'tarefa') : (prefillKind === 'evento' ? 'evento' : 'tarefa');
   const modal = document.getElementById('modal');
   const title = document.getElementById('modal-title');
@@ -7494,6 +7543,21 @@ async function abrirTarefaDoAlarme(id){
   openModal(id);
 }
 
+// Alguém mudou a tarefa enquanto ela estava aberta aqui: Salvar gravava todos
+// os campos e desfazia a mudança do outro. O campo que não foi mexido aqui fica
+// com o valor mais novo; o que os dois mexeram fica com o daqui.
+let tarefaNaAbertura = null;
+function juntarComMudancasDeFora(data, atual){
+  if(!tarefaNaAbertura || tarefaNaAbertura.id !== atual.id) return;
+  const plano = (k, v)=>k === 'tags' ? (v || []).join('\n') : k === 'time' ? String(v || '').slice(0, 5) : k === 'sync_google' ? v !== false : (v || '');
+  for(const k of ['title', 'client', 'status', 'date', 'time', 'priority', 'notes', 'color_id', 'sync_google', 'project_id', 'assigned_to', 'tags']){
+    const era = plano(k, tarefaNaAbertura[k]);
+    if(plano(k, atual[k]) === era || (k in data && plano(k, data[k]) !== era)) continue;
+    data[k] = atual[k];
+    if(k === 'status') data.completed_at = atual.completed_at;
+  }
+}
+
 // Enter duas vezes rápido (ou clique duplo no Salvar) criava a tarefa duas vezes.
 let salvandoTarefa = false;
 
@@ -7547,7 +7611,17 @@ async function salvarTarefaDoModal(title){
     document.getElementById('m-date').focus();
     return;
   }
+  // Hora sem dia não vira alarme nem aparece no calendário.
+  if(document.getElementById('m-time').value && !document.getElementById('m-date').value){
+    showToast('Escolha o dia para usar o horário.', 'erro');
+    document.getElementById('m-date').focus();
+    return;
+  }
   const existingTask = state.editingId ? state.tasks.find(x=>x.id===state.editingId) : null;
+  if(state.editingId && !existingTask){
+    showToast('Esta tarefa foi excluída por outra pessoa. Copie o que precisar antes de fechar.', 'erro');
+    return;
+  }
   // Evento fica na primeira coluna do projeto só para o banco ter um status;
   // ele não aparece no quadro.
   const statusEscolhido = kind === 'evento'
@@ -7584,6 +7658,7 @@ async function salvarTarefaDoModal(title){
   };
   if(selectedTaskTags.length || (existingTask && existingTask.tags && existingTask.tags.length)) data.tags = [...selectedTaskTags];
   if(state.temTipoEvento !== false) data.kind = kind;
+  if(existingTask) juntarComMudancasDeFora(data, existingTask);
   const isNew = !state.editingId;
   let savedTask = null;
   if(state.editingId){
@@ -7599,6 +7674,12 @@ async function salvarTarefaDoModal(title){
   // Falhou: mantém o modal aberto com o que foi digitado. Antes ele fechava e
   // o "Tarefa criada" cobria o toast de erro — falha com cara de sucesso.
   if(!savedTask) return;
+  // O comentário escrito e não enviado sumia ao salvar.
+  const rascunho = document.getElementById('comment-input');
+  if(!isNew && rascunho.value.trim()){
+    await sendComment();
+    if(rascunho.value.trim()){ render(); return; }
+  }
   fecharModalTarefa();render();
   showToast(isNew ? (kind === 'evento' ? 'Evento criado' : 'Tarefa criada') : 'Alterações salvas');
   // Desmarcar o interruptor tem que limpar o evento que ficou para trás —
