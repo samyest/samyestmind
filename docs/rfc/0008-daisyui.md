@@ -1,6 +1,6 @@
 # RFC 0008 — Base de componentes: daisyUI com prefixo
 
-- **Status:** piloto (modal de tarefa), aguardando aprovação para seguir
+- **Status:** piloto aprovado em 2026-12-28; etapa 2 (componentes base) feita, ver §3b
 - **Autor:** samyest
 - **Data:** 2026-11-14
 - **Specs afetadas:** [`docs/specs/seguranca.md`](../specs/seguranca.md) (SEC-021, novo),
@@ -75,23 +75,66 @@ desktop, Vidro em 390px (sem rolagem lateral), foco por teclado, estado salvando
 nenhum erro de página. Fora do modal, o estilo computado dos 823 elementos da página
 (com Configurações e rotina abertas) é idêntico ao de antes, no Vidro e no Grafite.
 
+## 3b. Etapa 2: componentes base no app inteiro
+
+Depois do piloto aprovado, um commit por família de controle:
+
+| Antes | Depois | Quantos |
+|---|---|---|
+| `.sound-toggle` (label + trilho + bolinha) | `<input class="d-toggle">` | 7 |
+| `.modal-close` | `d-btn d-btn-ghost d-btn-sm d-btn-square modal-fechar` | 15 |
+| `.btn-primary` / `.btn-secondary` / `.btn-danger` | `d-btn d-btn-primary` / `d-btn` / `d-btn d-btn-soft d-btn-error` | 129 |
+| `.input` / `.select` | `d-input` / `d-select` / `d-textarea`, pela tag | 68 |
+
+Decisões da etapa:
+
+- **Tamanhos do daisyUI no lugar de padding avulso.** Botão que tinha padding no
+  `style` ou `set-btn-pequeno` vira `d-btn-sm`; "Começar o dia" vira `d-btn-lg`; o
+  cargo do membro e o status da vaga, `d-select-sm`; o campo grande da meta,
+  `d-input-lg`. Padding lateral num `d-select` tiraria o lugar da seta, e o atalho
+  `background:` apagaria a seta (ela é `background-image`): as regras de contexto usam
+  `background-color` e `--d-input-color`.
+- **Interruptor ligado com trilho cheio.** No accent, com a bolinha clara, como o
+  interruptor antigo. Só tingido, ligado e desligado eram dois azuis-acinzentados no
+  Vidro. Vale também para o modal de tarefa.
+- **Botão neutro no vidro encorpado.** O `--color-base-200` passa a ser
+  `--glass-strong`, o fundo do antigo `.btn-secondary`.
+- **Campos com largura toda e a borda do app**, numa regra com `:where()`, para as
+  larguras de contexto declaradas antes (`.color-hex-input`, `.cp-membro-cargo`)
+  continuarem valendo.
+- **No Vidro, todo botão de texto é pílula**, não só o primário.
+- **Texto dos botões em 14px**, o tamanho do daisyUI (era 13px).
+
+Verificado no Chromium, agora também **logado**, com um Supabase simulado que responde
+por tabela (perfil, tarefas, um projeto): Visão geral, Kanban, Calendário, Tabela,
+projeto, modal de projetos, as seis abas de Configurações, rotina, coluna, projeto
+rápido, confirmação e login, no Vidro e no Grafite, e Visão geral e Kanban em 390px
+(sem rolagem lateral), sem erro de página. Fluxos com dado de verdade (salvar, chat,
+Saúde, Desafio) continuam pedindo a conta de teste.
+
 ## 4. Riscos
 
 - **CSS de terceiro.** CSS também vaza dado (`input[value^=a]{background:url(…)}`), e
   a CSP aceita `img-src https:`. O SEC-021 barra `url()` para fora e `@import` no
   arquivo gerado, e folha de estilo de fora no HTML (só o Google Fonts).
 - **Peso.** +43 KB com gzip na primeira visita (Q5).
-- **Duas convenções por um tempo.** Telas não migradas seguem com `.btn-primary`,
-  `.input` etc. O QUA-009 diz como as novas convivem com as antigas.
+- **Duas convenções por um tempo.** Botões de texto, campos com classe e interruptores
+  já são todos `d-*`. Ainda são do app: os botões de ícone próprios (`.btn-back`,
+  `.settings-col-edit`, `.time-clear-btn` da rotina), os dias da rotina e das metas
+  (`.weekday-btn`), os `<select>` sem classe do convite, as `.field textarea` e os
+  toasts. O QUA-009 diz como as duas convivem.
 - **Animações sem prefixo.** Os `@keyframes` do daisyUI (`toast`, `menu`,
   `dropdown`, `progress`, `rating`, `skeleton`, `radio`, `rotator`, `aura*`) não
   ganham o prefixo. Hoje nenhum colide com o `styles.css`; um `@keyframes` novo no app
   não pode usar esses nomes.
 
-## 5. Próximos passos (depois da aprovação do piloto)
+## 5. Próximos passos
 
-1. Componentes base no resto do app: botões, campos, selects, interruptores (os
-   `.sound-toggle` das Configurações e da rotina), confirmação, toasts.
-2. Modais com `d-modal`, que pede `<dialog>` e troca o abrir/fechar do JS.
-3. Listas de sugestão (cliente e tags) com `d-menu`/`d-dropdown`.
-4. Ao fim, decidir Q5 de novo: biblioteca inteira ou só as classes em uso.
+1. ~~Componentes base no resto do app: botões, campos, selects, interruptores.~~
+   Feito na etapa 2 (§3b).
+2. O que sobrou de controle do app: toasts (`d-toast` + `d-alert`), dias da semana
+   (`.weekday-btn` → `d-btn d-btn-circle`, como no modal de tarefa), `.field textarea`
+   → `d-textarea`, botões de ícone → `d-btn d-btn-ghost d-btn-square`.
+3. Modais com `d-modal`, que pede `<dialog>` e troca o abrir/fechar do JS.
+4. Listas de sugestão (cliente e tags) com `d-menu`/`d-dropdown`.
+5. Ao fim, decidir Q5 de novo: biblioteca inteira ou só as classes em uso.

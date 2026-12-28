@@ -71,11 +71,12 @@ Login, cadastro e redefinição de senha aparecem e validam campos vazios.
 ### QUA-042 — Layout sem rolagem horizontal em 375px
 **Verificação:** navegador.
 
-### QUA-044 — Modal de tarefa nos temas *(RFC 0008)*
-O modal de tarefa abre sem erro no Vidro, num tema claro e no Grafite: campos,
-seletor Tarefa/Evento, tags, interruptores, dias da rotina e rodapé legíveis, foco
-visível no teclado e sem rolagem lateral em 375px. Fora do modal, nada muda de
-aparência com o daisyUI carregado. **Verificação:** navegador.
+### QUA-044 — Componentes do daisyUI nos temas *(RFC 0008)*
+O modal de tarefa e as telas com botões, campos e interruptores `d-*` (Visão geral,
+Kanban, Calendário, Tabela, projeto, Configurações e os modais) abrem sem erro no
+Vidro, num tema claro e no Grafite: texto legível, interruptor ligado e desligado
+distinguíveis pela cor, seta do select à vista, foco visível no teclado e sem rolagem
+lateral em 375px. **Verificação:** navegador.
 
 ### QUA-043 — Fluxos logados *(precisa de conta de teste)*
 Criar, mover e concluir tarefa; criar rotina; abrir projeto. Só roda se
