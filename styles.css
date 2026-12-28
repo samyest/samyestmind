@@ -6218,8 +6218,13 @@
   .tut-envio.chegou .tut-fio::after{left:calc(50% - 5px);background:var(--done);animation:none;box-shadow:0 0 0 5px color-mix(in srgb, var(--done) 30%, transparent);}
   .tut-pe{display:flex;justify-content:space-between;gap:8px;margin-top:16px;}
   .tut-outro{margin:0 0 16px;font-size:13px;color:var(--tk-rotulo);}
-  .tut-outro summary{padding:4px 0;cursor:pointer;}
-  .tut-outro p{margin-top:6px;max-width:60ch;line-height:1.5;}
+  .tut-lista{display:grid;gap:18px;margin:14px 0 18px;padding:0;list-style:none;counter-reset:tut;}
+  .tut-lista li{position:relative;padding-left:40px;counter-increment:tut;font-size:13px;line-height:1.5;color:var(--tk-rotulo);}
+  .tut-lista li::before{content:counter(tut);position:absolute;left:0;top:-2px;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;font-size:13px;font-weight:600;color:var(--text-strong);background:color-mix(in srgb, var(--accent) 22%, transparent);}
+  .tut-lista strong{font-size:14px;font-weight:600;color:var(--text-strong);}
+  .tut-lista p{margin:0;}
+  .tut-lista .set-integracao-acoes{margin-top:10px;}
+  .tut-lista a{display:inline-flex;align-items:center;text-decoration:none;}
   @media (max-width:640px){
     .tut{padding:14px;}
     .tut-linha{grid-template-columns:84px minmax(0,1fr) auto;gap:8px;padding-left:12px;}
