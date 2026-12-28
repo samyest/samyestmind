@@ -9441,7 +9441,7 @@ async function carregarConexoesSaude(){
   const antes = state.saude.conexoes;
   if(dados) state.saude.conexoes = dados;
   state.saude.erroConexoes = erro || '';
-  const chegou = dados && antes && antes.iphone && !antes.iphone_recebido_em && dados.iphone_recebido_em;
+  const chegou = dados && antes && !antes.iphone_recebido_em && dados.iphone_recebido_em;
   if(chegou){
     showToast('O iPhone mandou os primeiros dados');
     if(state.view === 'saude') atualizarDiasSaude();
@@ -9458,7 +9458,7 @@ let envioIphoneTimer = null;
 function esperandoIphone(){
   const c = state.saude.conexoes;
   return document.getElementById('settings-modal').classList.contains('open') && secaoConfig === 'integracoes'
-    && state.saude.tutorial && c && c.iphone && !c.iphone_recebido_em;
+    && state.saude.tutorial && c && !c.iphone_recebido_em;
 }
 function vigiarEnvioIphone(){
   clearTimeout(envioIphoneTimer);
@@ -9504,10 +9504,63 @@ async function desligarHevy(){
   acaoConexaoSaude({acao: 'desligar_hevy'}, 'Hevy desconectado');
 }
 
+// Só pergunta se algo já funciona: a chave nova derruba a que está em uso.
 async function gerarChaveIphone(){
   const c = state.saude.conexoes;
-  if(c && c.iphone && !await confirmar('A chave atual para de funcionar na hora. Você vai precisar trocar no iPhone.', {title: 'Gerar outra chave?', okLabel: 'Gerar'})) return;
-  if(await acaoConexaoSaude({acao: 'gerar_chave_iphone'})) irPassoIphone(0);
+  if(c && c.iphone_recebido_em && !await confirmar('O envio atual para na hora, até você configurar o iPhone de novo.', {title: 'Conectar de novo?', okLabel: 'Conectar de novo'})) return false;
+  return !!await acaoConexaoSaude({acao: 'gerar_chave_iphone'});
+}
+
+/* Saúde da Apple pelo app grátis ------------------------------------------- */
+
+const noIphone = ()=>/iPhone/.test(navigator.userAgent);
+
+// No computador a chave não serve para nada: quem precisa dela é o iPhone. Quem
+// já criou uma e voltou para ver se chegou não pode perdê-la só por abrir a tela.
+async function conectarIphone(){
+  const c = state.saude.conexoes;
+  if(noIphone() && !state.saude.chaveNova && !(c && c.iphone) && !await gerarChaveIphone()) return;
+  abrirTutorialIphone({modo: 'app', passo: 0, de: null});
+}
+
+async function conectarPeloAtalhos(){
+  if(!state.saude.chaveNova && !await gerarChaveIphone()) return;
+  abrirTutorialIphone({modo: 'atalhos', passo: 0, de: 0});
+}
+
+function renderEnvioIphone(){
+  const veio = state.saude.conexoes.iphone_recebido_em;
+  return `
+    <div class="tut-envio ${veio ? 'chegou' : ''}" role="status">
+      ${iconeTut('iphone')}<div class="tut-fio"></div>${iconeTut('tela')}
+      <p>${veio ? `Chegou! Último envio às ${new Date(veio).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}.` : 'Esperando o iPhone. Esta tela avisa sozinha quando chegar.'}</p>
+    </div>`;
+}
+
+function renderConectarIphone(){
+  const passo = (titulo, texto, botoes, resto)=>`<li><strong>${titulo}</strong><p>${texto}</p>${botoes ? `<div class="set-integracao-acoes">${botoes}</div>` : ''}${resto || ''}</li>`;
+  const chave = state.saude.chaveNova;
+  const passos = !noIphone() ? [
+    passo('Abra este site no iPhone', 'É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
+    passo('Vá em Configurações → Integrações', 'É esta mesma tela.'),
+    passo('Toque em Conectar', 'São três passos, tudo grátis.')
+  ] : [
+    passo('Instale o app grátis', 'É o <b>Actually Free Health Data</b>, em inglês. Sem assinatura, conta ou anúncio.', '<a class="btn-primary" href="https://apps.apple.com/br/app/id6847408042" target="_blank" rel="noopener noreferrer">Abrir na App Store</a>'),
+    passo('Libere os dados', 'No app, toque em <b>Get started</b>. Desligue <b>Heart rate</b>, <b>Heart rate variability</b> e <b>Body weight</b>, que não usamos. Toque em <b>Allow Health access</b> e ative tudo no aviso da Apple.'),
+    passo('Cole o endereço e a chave', 'Abra <b>Destinations</b>, toque em <b>Webhook</b> e preencha estes dois campos:', '', `
+      ${acaoTut('url', 'var(--palette-8)', 'Webhook', [
+        ['URL', `<input class="tut-copia" id="saude-url" aria-label="Endereço (URL)" value="${esc(`${location.origin}/api/saude/apple`)}" readonly onclick="this.select()">`, `<button class="btn-secondary" aria-label="Copiar o endereço" onclick="copiarSaude('saude-url')">Copiar</button>`],
+        ['Value', `<input class="tut-copia" id="saude-cabecalho" aria-label="Chave (Value)" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" id="iphone-chave" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '<button class="btn-secondary" id="iphone-chave" onclick="gerarChaveIphone()">Criar chave</button>']
+      ])}
+      <p>${chave ? 'Copie a chave antes de fechar esta tela. ' : ''}Toque em <b>Send test</b>: ficou verde, toque em <b>Save</b>. Daí em diante ele envia sozinho.</p>`)
+  ];
+  return `
+    <div class="tut" id="tut-iphone" role="group" aria-label="Conectar a Saúde da Apple">
+      <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${noIphone() ? 'Conecte em três passos' : 'Continue no iPhone'}</h5>
+      <ol class="tut-lista">${passos.join('')}</ol>
+      ${renderEnvioIphone()}
+    </div>
+    <p class="tut-outro">Prefere não instalar nada? Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, também grátis e mais demorado.</p>`;
 }
 
 /* Tutorial da Saúde da Apple ---------------------------------------------- */
@@ -9548,22 +9601,15 @@ const PASSOS_IPHONE = [
       ['Cabeçalhos', v('Authorization')],
       ['Valor', `<input class="tut-copia" id="saude-cabecalho" aria-label="Valor do cabeçalho Authorization" value="Bearer ${chave ? esc(chave.slice(0, 6)) : 'sm_'}••••••••" readonly>`, chave ? '<button class="btn-secondary" aria-label="Copiar a chave" onclick="copiarChaveIphone()">Copiar</button>' : '']
     ])}
-    <p class="tut-texto">${chave ? 'Copie a chave antes de fechar as Configurações: depois ela não aparece mais.' : 'A chave só pode ser copiada logo depois de criada. Se você não copiou, gere outra.'}</p>`;
+    <p class="tut-texto">${chave ? 'Copie a chave antes de fechar as Configurações: depois ela não aparece mais.' : 'A chave só pode ser copiada logo depois de criada. Se você não copiou, <button class="saude-link" onclick="gerarChaveIphone()">gere outra</button>.'}</p>`;
   }},
-  {titulo: 'Mande um teste', corpo: ()=>{
-    const c = state.saude.conexoes;
-    const veio = c && c.iphone_recebido_em;
-    return `
+  {titulo: 'Mande um teste', corpo: ()=>`
     <p class="tut-texto">Ainda na mesma ação, escolha o corpo <strong>JSON</strong>, adicione um campo de texto e toque em ▶ para executar.</p>
     ${acaoTut('url', 'var(--palette-8)', 'Obter Conteúdo de URL', [
       ['Corpo', '<span class="tut-valor">JSON</span>'],
       ['passos', '<span class="tut-valor">1</span>']
     ])}
-    <div class="tut-envio ${veio ? 'chegou' : ''}" role="status">
-      ${iconeTut('iphone')}<div class="tut-fio"></div>${iconeTut('tela')}
-      <p>${veio ? `Chegou! Último envio às ${new Date(veio).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'})}.` : 'Esperando o iPhone. Esta tela avisa sozinha quando chegar.'}</p>
-    </div>`;
-  }},
+    ${renderEnvioIphone()}`},
   {titulo: 'Troque o teste pelos dados do relógio', corpo: ()=>`
     <p class="tut-texto">Antes da ação de URL, adicione esta busca. Depois troque o <strong>1</strong> do campo <strong>passos</strong> pelo resultado dela.</p>
     ${acaoTut('coracao', 'var(--danger)', 'Buscar Amostras de Saúde', [
@@ -9607,14 +9653,17 @@ function tutorialIphone(){
         ${ultimo ? '<button class="btn-primary" onclick="fecharTutorialIphone()">Concluir</button>' : `<button class="btn-primary" onclick="irPassoIphone(${t.passo + 1})">Próximo</button>`}
       </div>
     </div>
-    <details class="tut-outro"><summary>Prefiro um app pronto</summary>
-      <p>O Health Auto Export faz o mesmo sem montar atalho e também manda os treinos, mas o envio automático é pago. Nele, crie uma automação REST API em JSON, agrupada por dia, com o endereço e o cabeçalho do passo 2.</p>
-    </details>`;
+    <p class="tut-outro">Muito passo? <button class="saude-link" onclick="abrirTutorialIphone({modo: 'app', passo: 0, de: null})">Conectar com o app grátis</button> é mais rápido.</p>`;
 }
 
 function irPassoIphone(passo){
   const t = state.saude.tutorial;
-  state.saude.tutorial = {passo, de: t ? t.passo : passo};
+  abrirTutorialIphone({modo: 'atalhos', passo, de: t ? t.passo : passo});
+}
+
+function abrirTutorialIphone(novo){
+  const t = state.saude.tutorial;
+  state.saude.tutorial = novo;
   desenharIntegracoes();
   state.saude.tutorial.de = null;
   const bloco = document.getElementById('tut-iphone');
@@ -9629,7 +9678,7 @@ function irPassoIphone(passo){
 function fecharTutorialIphone(){
   state.saude.tutorial = null;
   desenharIntegracoes();
-  const botao = document.getElementById('iphone-tutorial');
+  const botao = document.getElementById('iphone-conectar');
   if(botao) botao.focus();
 }
 
@@ -9880,7 +9929,7 @@ function desenharIntegracoes(){
   const chaveHevy = digitada ? digitada.value : '';
   const comFoco = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.id : '';
   const quando = (v)=>v ? new Date(v).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
-  const tutorial = c && c.iphone && state.saude.tutorial;
+  const tutorial = c && state.saude.tutorial;
   const bloco = (nome, ligado, corpo, espera)=>`
     <div class="set-integracao">
       <div class="set-integracao-topo">
@@ -9890,9 +9939,9 @@ function desenharIntegracoes(){
       ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
     </div>`;
   wrap.innerHTML = bloco('Saúde da Apple', c && c.iphone && c.iphone_recebido_em, ()=>`
-      <p class="set-painel-desc">${c.iphone ? (c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : 'Esperando o primeiro envio do iPhone.') : 'Traz os dados do iPhone e do Apple Watch. Um site não consegue ler o app Saúde, então o iPhone manda pra cá, com uma chave que só ele tem.'}</p>
-      ${tutorial ? tutorialIphone() : ''}
-      <div class="set-integracao-acoes">${c.iphone ? `<button class="btn-secondary" id="iphone-tutorial" onclick="${tutorial ? 'fecharTutorialIphone()' : 'irPassoIphone(0)'}">${tutorial ? 'Fechar tutorial' : 'Ver tutorial'}</button>` : ''}<button class="btn-secondary" id="iphone-gerar" onclick="gerarChaveIphone()">${c.iphone ? 'Gerar outra chave' : 'Gerar chave'}</button>${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
+      <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o iPhone mandar os primeiros dados.' : 'Traz passos, calorias, exercício e sono do iPhone e do Apple Watch.'}</p>
+      ${!tutorial ? '' : tutorial.modo === 'app' ? renderConectarIphone() : tutorialIphone()}
+      <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">Fechar</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone ? 'Continuar' : 'Conectar'}</button>`}${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
   + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
       <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
       <div class="set-integracao-acoes"><button class="btn-secondary" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="btn-secondary" onclick="desligarHevy()">Desconectar</button></div>` : `
