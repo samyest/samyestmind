@@ -308,12 +308,12 @@ function renderSettingsRoutinesList(){
         <div class="settings-col-dot" style="background:${r.active?'var(--accent)':'var(--text-soft)'}"></div>
         <div class="settings-col-name" style="flex:1;">
           ${esc(r.title)}${!r.active ? ' <span style="color:var(--text-soft);font-size:10.5px;">(pausada)</span>' : ''}
-          <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:2px;">${daysLabel}</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--text-muted);margin-top:2px;">${daysLabel}${r.time ? ` · ${esc(String(r.time).slice(0,5))}` : ''}</div>
         </div>
         <button class="settings-col-edit" data-rotina="${r.id}" onclick="toggleRoutineActive('${r.id}')" title="${r.active?'Pausar':'Reativar'}" aria-label="${r.active?'Pausar':'Reativar'} ${esc(r.title)}">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${r.active ? '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>' : '<polygon points="5 3 19 12 5 21 5 3"/>'}</svg>
         </button>
-        <button class="settings-col-edit" onclick="openRoutineModal('${r.id}')" title="Editar">
+        <button class="settings-col-edit" onclick="openRoutineModal('${r.id}')" title="Editar" aria-label="Editar ${esc(r.title)}">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
         </button>
       </div>`;
@@ -415,8 +415,16 @@ async function salvarRotinaDoModal(){
   if(ok){
     closeRoutineModal();
     renderSettingsRoutinesList();
-    showToast(editando ? 'Rotina atualizada' : 'Rotina criada');
+    if(editando) showToast('Rotina atualizada');
+    else avisarRotinaCriada(ok);
   }
+}
+
+// "Rotina criada" cobria o aviso de que a tarefa de hoje não foi gerada.
+function avisarRotinaCriada(rotina){
+  const faltouHoje = rotina.weekdays.includes(new Date().getDay()) && rotina.lastGeneratedDate !== todayIso();
+  if(faltouHoje) showToast('Rotina criada, mas a tarefa de hoje não saiu. O app tenta de novo sozinho.', 'erro');
+  else showToast('Rotina criada');
 }
 
 async function deleteRoutine(){
@@ -2266,7 +2274,7 @@ async function refreshAll(kind, silent){
     // continuavam na tela de quem saiu até a próxima carga.
     if(!kind || kind === 'tasks' || kind === 'projects') cargas.push(loadTasks());
     if(!kind || kind === 'projects') cargas.push(loadProjects());
-    if(!kind) cargas.push(loadDesafio());
+    if(!kind) cargas.push(loadDesafio(), loadRoutines());
     if(!kind && state.saude.carregado) cargas.push(loadSaude());
     if((!kind || kind === 'notes') && state.view === 'project' && state.projectTasksView === 'notes' && state.currentProjectId && !isEditingNotes()){
       cargas.push(carregarNotasProjeto(state.currentProjectId));
@@ -2806,7 +2814,8 @@ function todayIso(){
 
 async function loadRoutines(){
   const {data, error} = await sb.from('routines').select('*').order('created_at', {ascending: true});
-  if(error){state.routines = [];return;}
+  // Falha de rede não é "nenhuma rotina": convidava a criar tudo de novo.
+  if(error){console.error(error);state.routines = state.routines || [];return false;}
   state.routines = data.map(r => ({
     id: r.id,
     title: r.title,
@@ -2841,20 +2850,25 @@ async function generateRoutineInstances(){
     const {data: reservada, error: errReserva} = await sb.from('routines')
       .update({last_generated_date: iso})
       .eq('id', r.id)
+      .eq('active', true)
       .or(`last_generated_date.is.null,last_generated_date.lt.${iso}`)
-      .select('id');
+      .select('*');
     if(errReserva){ console.error(errReserva); continue; }
     r.lastGeneratedDate = iso;
-    // Outra aba/aparelho chegou antes; a tarefa dela chega pelo realtime.
+    // Outra aba/aparelho chegou antes (a tarefa dela chega pelo realtime), ou a
+    // rotina foi pausada em outro aparelho.
     if(!reservada || reservada.length === 0) continue;
+    // A linha do banco manda: a rotina pode ter sido editada em outro aparelho.
+    const atual = reservada[0];
+    if(!(atual.weekdays || []).includes(dow)) continue;
 
     const created = await createTaskRemote({
-      title: r.title,
-      client: r.client,
-      status: getColumns().some(c=>c.key===r.status) ? r.status : getColumns()[0].key,
-      priority: r.priority,
+      title: atual.title,
+      client: atual.client || '',
+      status: getColumns().some(c=>c.key===atual.status) ? atual.status : getColumns()[0].key,
+      priority: atual.priority || 'normal',
       date: iso,
-      time: r.time,
+      time: atual.time || '',
       notes: '',
       routine_id: r.id
     });
@@ -3848,7 +3862,15 @@ function convidarNoProjeto(projectId){
   }, 60);
 }
 
+// Clique duplo criava dois convites para o mesmo email.
+let convidando = false;
 async function inviteToProject(projectId){
+  if(convidando) return;
+  convidando = true;
+  try{ await criarConvite(projectId); }finally{ convidando = false; }
+}
+
+async function criarConvite(projectId){
   const emailInput = document.getElementById(`invite-email-${projectId}`);
   const roleSelect = document.getElementById(`invite-role-${projectId}`);
   const email = emailInput.value.trim().toLowerCase();
@@ -4082,8 +4104,11 @@ function scheduleProjectNotesSave(){
   const indicator = document.getElementById('notes-save-indicator');
   if(indicator){ indicator.textContent = 'Salvando…'; indicator.classList.remove('erro'); }
   if(notesSaveTimer) clearTimeout(notesSaveTimer);
-  notesSaveTimer = setTimeout(saveProjectNotes, 900);
+  notesSaveTimer = setTimeout(()=>{ notesSaveTimer = null; saveProjectNotes(); }, 900);
 }
+// Recarregar ou fechar a aba logo depois de digitar perdia o fim da nota.
+window.addEventListener('beforeunload', (e)=>{ if(notesSaveTimer){ flushNotesIfPending(); e.preventDefault(); } });
+document.addEventListener('visibilitychange', ()=>{ if(document.hidden) flushNotesIfPending(); });
 
 async function saveProjectNotes(){
   const el = document.getElementById('project-notes-editor');
@@ -7598,7 +7623,7 @@ async function salvarTarefaDoModal(title){
     // mostrou o erro). Antes fechava e a pessoa perdia tudo.
     if(!routine) return;
     fecharModalTarefa();render();
-    showToast('Rotina criada');
+    avisarRotinaCriada(routine);
     return;
   }
 
@@ -10690,6 +10715,14 @@ function numMeta(v){
   return Number.isFinite(n) ? n : null;
 }
 
+// O campo numérico do navegador segue o idioma dele: num Chrome em inglês,
+// "80,5" virava 805 sem aviso. Aqui vale vírgula ou ponto, e "10.000" é dez mil.
+function numeroDigitado(v){
+  const s = String(v ?? '').replace(/\s/g, '');
+  if(s.includes(',')) return s.replace(/\./g, '').replace(',', '.');
+  return /^-?\d{1,3}(\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s;
+}
+
 function metaLinha(r){
   const steps = Array.isArray(r.steps) ? r.steps : [];
   return {
@@ -11125,11 +11158,11 @@ function passoMedidaMeta(r){
       <div class="field-row">
         <div class="field">
           <label for="meta-inicio">Começo</label>
-          <input type="number" inputmode="decimal" step="any" class="input" id="meta-inicio" placeholder="0" value="${esc(r.start)}" oninput="metaRascunho.start=this.value">
+          <input type="text" inputmode="decimal" autocomplete="off" class="input" id="meta-inicio" placeholder="0" value="${esc(String(r.start ?? '').replace('.', ','))}" oninput="metaRascunho.start=numeroDigitado(this.value)">
         </div>
         <div class="field">
           <label for="meta-alvo">Alvo</label>
-          <input type="number" inputmode="decimal" step="any" class="input" id="meta-alvo" placeholder="12" value="${esc(r.target)}" oninput="metaRascunho.target=this.value">
+          <input type="text" inputmode="decimal" autocomplete="off" class="input" id="meta-alvo" placeholder="12" value="${esc(String(r.target ?? '').replace('.', ','))}" oninput="metaRascunho.target=numeroDigitado(this.value)">
         </div>
       </div>
       <div class="field">
@@ -11507,6 +11540,7 @@ async function atualizarMeta(r){
   if(!g) return false;
   const linha = linhaDaMeta(r);
   let routineId = g.routineId;
+  let criarRotina = false;
   if(g.kind === 'habito'){
     const existente = routineId ? state.routines.find(x=>x.id === routineId) : null;
     if(routineId && !existente) routineId = null;
@@ -11514,9 +11548,9 @@ async function atualizarMeta(r){
       if(!await updateRoutineRemote(routineId, rotinaDoHabito(linha, existente))) return false;
       await generateRoutineInstances();
     }else if(r.virarRotina && !routineId){
-      const rotina = await createRoutine(rotinaDoHabito(linha));
-      if(!rotina) return false;
-      routineId = rotina.id;
+      // Só depois da meta, como em criarMeta: com a meta falhando, cada
+      // tentativa deixava mais uma rotina solta.
+      criarRotina = true;
     }else if(!r.virarRotina && routineId){
       if(!await deleteRoutineRemote(routineId)) return false;
       routineId = null;
@@ -11529,10 +11563,17 @@ async function atualizarMeta(r){
     return false;
   }
   Object.assign(g, metaLinha(data));
+  let avisoRotina = '';
+  if(criarRotina){
+    const rotina = await createRoutine(rotinaDoHabito(linha));
+    const {error: errLiga} = rotina ? await sb.from('goals').update({routine_id: rotina.id}).eq('id', g.id) : {error: null};
+    if(rotina && !errLiga) g.routineId = rotina.id;
+    else avisoRotina = rotina ? ' A rotina foi criada, mas não ficou ligada à meta.' : ' A tarefa nos dias marcados não foi criada; ligue de novo em Editar.';
+  }
   fecharNovaMeta();
   metaRerender();
   if(metaNoAlvo(g)){ await concluirMeta(g.id, true); return true; }
-  showToast('Meta salva');
+  showToast(`Meta salva.${avisoRotina}`, avisoRotina ? 'erro' : undefined);
   return true;
 }
 
@@ -11600,13 +11641,14 @@ async function excluirMeta(id){
     : `Os registros dela, a rotina ligada e ${daRotina.length === 1 ? 'a tarefa que ela criou somem' : `as ${daRotina.length} tarefas que ela criou somem`} junto. Não tem como desfazer.`
     : 'Os registros dela somem junto. Não tem como desfazer.';
   if(!await confirmar(texto, {title: 'Excluir esta meta?', okLabel: 'Excluir meta'})) return;
+  // A meta primeiro: falhando ela, a rotina e as tarefas ficam como estavam.
+  const {error} = await sb.from('goals').delete().eq('id', g.id);
+  if(error){ console.error(error); showToast('Não deu para excluir a meta. Tente de novo em instantes.', 'erro'); return; }
   for(const t of daRotina){
     await forgetTaskInGoogle(t);
     if(await deleteTaskRemote(t.id)) state.tasks = state.tasks.filter(x=>x.id !== t.id);
   }
-  if(g.routineId && !await deleteRoutineRemote(g.routineId)) return;
-  const {error} = await sb.from('goals').delete().eq('id', g.id);
-  if(error){ console.error(error); showToast('Não deu para excluir a meta. Tente de novo em instantes.', 'erro'); return; }
+  if(g.routineId) await deleteRoutineRemote(g.routineId);
   state.metas.lista = state.metas.lista.filter(x=>x.id !== g.id);
   delete state.metas.registros[g.id];
   voltarDaMeta();
@@ -11638,12 +11680,17 @@ async function gravarRegistroMeta(g, iso, value){
 async function registrarValorMeta(id){
   const g = metaPorId(id);
   const input = document.getElementById('meta-valor');
-  if(!g || !input) return;
-  const n = numMeta(input.value);
+  if(!g || !input || input.readOnly) return;
+  const n = numMeta(numeroDigitado(input.value));
   if(n === null){ showToast('Digite um número para registrar.', 'erro'); input.focus(); return; }
   const absoluto = metaModoAbsoluto(g);
   const novo = absoluto ? n : metaValorAtual(g) + n;
-  if(!await gravarRegistroMeta(g, todayIso(), novo)) return;
+  if(novo < 0 && (g.start ?? 0) >= 0 && (g.target ?? 0) >= 0){ showToast('O total não pode ficar abaixo de zero.', 'erro'); input.focus(); return; }
+  // Dois registros seguidos partiam do mesmo total, e o segundo apagava o primeiro.
+  input.readOnly = true;
+  const ok = await gravarRegistroMeta(g, todayIso(), novo);
+  input.readOnly = false;
+  if(!ok) return;
   metaRerender();
   if(metaNoAlvo(g)){ await concluirMeta(g.id, true); return; }
   showToast(`Registrado: ${fmtMetaValor(novo, g.unit)}`);
@@ -11741,7 +11788,7 @@ function barraMeta(pct, esperado){
 
 function textoRitmo(g, p){
   const esperado = metaRitmoEsperado(g);
-  if(esperado === null || p.pct >= 1 || g.status === 'concluida') return '';
+  if(esperado === null || p.pct >= 1 || g.status === 'concluida' || (g.due && diasAte(g.due) < 0)) return '';
   const diff = Math.round((p.pct - esperado) * 100);
   const quando = Math.abs(diff) <= 2 ? 'No ritmo' : diff > 0 ? 'À frente do ritmo' : 'Atrás do ritmo';
   return `<p class="meta-dica">${quando}: a marca na barra é onde você deveria estar hoje.</p>`;
@@ -11791,7 +11838,7 @@ function renderMetaNumero(g, p){
         <button type="button" class="${absoluto ? '' : 'ativo'}" aria-pressed="${!absoluto}" onclick="modoRegistroMeta('${g.id}', false)">Somar</button>
         <button type="button" class="${absoluto ? 'ativo' : ''}" aria-pressed="${absoluto}" onclick="modoRegistroMeta('${g.id}', true)">Valor de hoje</button>
       </div>
-      <input type="number" inputmode="decimal" step="any" class="input" id="meta-valor" autocomplete="off" placeholder="${absoluto ? `Ex: ${NUM_META.format(atual)}` : 'Ex: 1'}" aria-label="${absoluto ? 'Valor de hoje' : 'Quanto somar'}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();registrarValorMeta('${g.id}')}">
+      <input type="text" inputmode="decimal" class="input" id="meta-valor" autocomplete="off" placeholder="${absoluto ? `Ex: ${NUM_META.format(atual)}` : 'Ex: 1'}" aria-label="${absoluto ? 'Valor de hoje' : 'Quanto somar'}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();registrarValorMeta('${g.id}')}">
       <button class="btn-primary" onclick="registrarValorMeta('${g.id}')">Registrar</button>
     </div>`}
     <h2 class="meta-sub">Registros</h2>
@@ -12406,7 +12453,14 @@ function voltarListaNotas(){
   render();
 }
 
+let criandoNota = false;
 async function novaNotaProjeto(){
+  if(criandoNota) return;
+  criandoNota = true;
+  try{ await criarNotaProjeto(); }finally{ criandoNota = false; }
+}
+
+async function criarNotaProjeto(){
   flushNotesIfPending();
   const pid = state.currentProjectId;
   const n = notasDoProjetoAtual();
@@ -13329,6 +13383,8 @@ function receberMensagemChat(m){
     marcarLidoNaChamada();
     return;
   }
+  // Voltar à conversa abre na mensagem nova, e não onde a leitura tinha parado.
+  if(c) c.doFim = 0;
   if(chave) chatNaoLidasCanal[chave] = (chatNaoLidasCanal[chave] || 0) + 1;
   chatNaoLidas[pid] = (chatNaoLidas[pid] || 0) + 1;
   renderSidebarProjects();
@@ -13473,9 +13529,10 @@ function perfilAutorChat(p, authorId){
 // texto já escapado, só com https. A quebra de linha vem do CSS (pre-wrap).
 function textoChatHtml(body){
   return esc(body).replace(/https:\/\/(?:(?!&quot;|&#39;|&lt;|&gt;)[^\s<])+/g, (url)=>{
-    const fim = url.match(/[.,;:!?)\]]+$/);
-    const corte = fim ? url.slice(0, -fim[0].length) : url;
-    const resto = fim ? fim[0] : '';
+    // O parêntese que fecha um aberto dentro do link faz parte dele (Wikipédia).
+    let corte = url.replace(/[.,;:!?)\]]+$/, '');
+    while(url[corte.length] === ')' && corte.split('(').length > corte.split(')').length) corte += ')';
+    const resto = url.slice(corte.length);
     return `<a href="${corte}" target="_blank" rel="noopener noreferrer">${corte}</a>${resto}`;
   });
 }
@@ -13968,12 +14025,25 @@ function atualizarListaChat(canalId, manterTopo){
     // Lendo o histórico: a mensagem nova entra lá embaixo e a leitura não pula.
     lista.scrollTop = topoAntes;
     rolagemChat(lista);
+    if(c.doFim && lista.querySelectorAll('.chat-msg').length > quantasAntes) mostrarNovasNoChat(lista);
   }else{
     lista.scrollTop = lista.scrollHeight - lista.clientHeight;
     const msgs = lista.querySelectorAll('.chat-msg');
     const nova = msgs.length > quantasAntes && msgs[msgs.length - 1];
     if(nova && !semMovimento()) nova.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 220, easing: MOV_CURVA});
   }
+}
+
+// Lendo o histórico, a mensagem que chegava embaixo não dava nenhum sinal.
+function mostrarNovasNoChat(lista){
+  if(document.getElementById('chat-novas')) return;
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'chat-novas';
+  b.className = 'chat-novas';
+  b.textContent = 'Novas mensagens';
+  b.onclick = ()=>lista.scrollTo({top: lista.scrollHeight, behavior: semMovimento() ? 'auto' : 'smooth'});
+  lista.after(b);
 }
 
 function conversaAberta(){
@@ -13987,6 +14057,8 @@ function rolagemChat(lista){
   const doFim = lista.scrollHeight - lista.clientHeight - lista.scrollTop;
   // Perto do fim conta como no fim: mensagem nova continua aparecendo.
   c.doFim = doFim < 40 ? 0 : doFim;
+  const novas = !c.doFim && document.getElementById('chat-novas');
+  if(novas) novas.remove();
 }
 
 function ajustarAlturaChat(campo){
@@ -17193,11 +17265,12 @@ function chamadaAbrirVolume(chave, e){
 // próprio clique).
 document.addEventListener('click', (e)=>{
   const c = chamada;
-  if(!c || !(c.volumeAberto || c.painelSalas)) return;
+  if(!c || !(c.volumeAberto || c.painelSalas || c.painelDisp)) return;
   const dentro = (sel)=>e.target.closest && e.target.closest(sel);
   let mudou = false;
   if(c.volumeAberto && !dentro('.ch-volume, [data-volume-botao]')){ c.volumeAberto = null; mudou = true; }
   if(c.painelSalas && !dentro('.ch-salas, #ch-btn-salas')){ c.painelSalas = false; mudou = true; }
+  if(c.painelDisp && !dentro('.ch-painel-disp, #ch-btn-disp')){ c.painelDisp = false; mudou = true; }
   if(mudou) desenharChamada();
 });
 

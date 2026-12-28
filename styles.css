@@ -421,6 +421,10 @@
     border-radius:6px;
   }
   .alarm-banner-dismiss:hover{color:#E24E3D;background:rgba(226,78,61,0.1);}
+  @media (pointer:coarse){
+    .alarm-banner-actions .btn-primary, .alarm-banner-stop{min-height:40px;padding-inline:12px;font-size:12.5px;}
+    .alarm-banner-dismiss{display:grid;place-items:center;min-width:40px;min-height:40px;}
+  }
 
   input,select,textarea{font-family:inherit;color:var(--text);caret-color:var(--text);}
   input:-webkit-autofill,
@@ -2056,6 +2060,23 @@
     border-radius:12px;
   }
   .chat-enviar:disabled{opacity:.45;cursor:default;}
+  /* Fica sobre o fim da conversa, sem empurrar a lista. */
+  .chat-novas{
+    position:relative;
+    z-index:2;
+    align-self:center;
+    flex-shrink:0;
+    height:34px;
+    margin:-46px auto 12px;
+    padding:0 16px;
+    border-radius:999px;
+    font-size:12.5px;
+    font-weight:500;
+    background:var(--accent);
+    color:var(--accent-text);
+    box-shadow:var(--shadow-soft);
+  }
+  .chat-novas:hover{background:var(--accent-hover);}
   /* Contador de não lidas: na aba Chat e ao lado do projeto nas listas. */
   .chat-selo{
     display:inline-grid;
@@ -2434,7 +2455,7 @@
   }
   .chamada[data-modo="mini"]{
     right:var(--mini-direita, 20px);
-    bottom:var(--mini-baixo, 20px);
+    bottom:var(--mini-baixo, var(--mini-folga, 20px));
     width:min(340px, calc(100vw - 24px));
     border-radius:16px;
     overflow:hidden;
@@ -2444,6 +2465,9 @@
   /* A chamada minimizada se arrasta pela tela (pelo vídeo ou pela barra, não
      pelos botões) e fica onde foi solta (lugarDoMini, no script.js). */
   .chamada[data-modo="mini"]:not(.na-janela){touch-action:none;}
+  /* Com o chat na tela, sobe: no canto ela cobria o Enviar, e no celular o
+     toque em Enviar caía no botão de sair da chamada. */
+  body:has(#chat-enviar){--mini-folga:104px;}
   .chamada[data-modo="mini"]:not(.na-janela) :is(.ch-mini-palco, .ch-mini-info){cursor:grab;}
   .chamada[data-modo="mini"].arrastando{
     cursor:grabbing;
@@ -2901,6 +2925,9 @@
     left:50%;
     transform:translateX(-50%);
     width:min(380px, calc(100vw - 32px));
+    max-height:calc(100dvh - 110px);
+    overflow-y:auto;
+    overscroll-behavior:contain;
     display:grid;
     gap:10px;
     padding:14px;
@@ -2919,7 +2946,7 @@
   .ch-previa-disps .ch-disp-ruido-texto{color:var(--text-strong);}
   .ch-previa-disps .ch-disp-ruido-texto small{color:var(--text-muted);}
   .ch-previa-disps .ch-interruptor:not(:checked){background:var(--line);}
-  .ch-previa-disps .ch-disp-ruido{grid-column:1 / -1;}
+  .ch-previa-disps :is(.ch-disp-ruido, .ch-disp-ptt){grid-column:1 / -1;}
   .chamada .ch-disp .select{width:100%;max-width:none;background:color-mix(in srgb, var(--ch-texto) 5%, var(--ch-painel));color:var(--ch-texto);border-color:color-mix(in srgb, var(--ch-texto) 14%, transparent);}
 
   .ch-mini-palco{position:relative;display:block;width:100%;aspect-ratio:16 / 9;background:var(--ch-botao);cursor:pointer;}
@@ -2984,7 +3011,8 @@
   .ch-aviso-icone{width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:rgba(67,181,98,0.14);color:#2f8a4a;}
 
   @media (max-width:900px){
-    .chamada[data-modo="mini"]{right:var(--mini-direita, 12px);bottom:var(--mini-baixo, calc(84px + env(safe-area-inset-bottom)));width:min(300px, calc(100vw - 24px));}
+    .chamada[data-modo="mini"]{right:var(--mini-direita, 12px);bottom:var(--mini-baixo, var(--mini-folga, calc(84px + env(safe-area-inset-bottom))));width:min(300px, calc(100vw - 24px));}
+    body:has(#chat-enviar){--mini-folga:calc(158px + env(safe-area-inset-bottom));}
     .ch-topo{gap:10px;padding:calc(12px + env(safe-area-inset-top)) 12px 6px 16px;}
     .ch-titulo h2{font-size:17px;}
     .ch-salas{right:12px;}
@@ -5906,6 +5934,12 @@
   }
   .meta-modo button:hover{color:var(--text-strong);}
   .meta-modo button.ativo{background:var(--accent);color:var(--accent-text);}
+  @media (pointer:coarse){
+    .meta-modo button{min-height:38px;padding-inline:14px;}
+    .meta-etapa-tirar{width:40px;height:40px;}
+    .proj-nota-btn, .pn-apagar{width:38px;height:40px;}
+    .pn-voltar{min-height:40px;}
+  }
   .meta-sub{
     margin:20px 0 8px;
     font-family:'Space Grotesk';
