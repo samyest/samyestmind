@@ -9752,6 +9752,9 @@ async function gerarChaveIphone(){
 const noIphone = ()=>/iPhone/.test(navigator.userAgent);
 const noAndroid = ()=>/Android/.test(navigator.userAgent);
 const APP_ANDROID = 'https://github.com/mcnaveen/health-connect-webhook/releases/latest/download/app-foss-release.apk';
+// Da 1.9.35 em diante o app só instala no Android 12 ou mais novo. A 1.9.34 é a
+// última que aceita os anteriores e lê o mesmo arquivo de configuração.
+const APP_ANDROID_ANTIGO = 'https://github.com/mcnaveen/health-connect-webhook/releases/download/v1.9.34/app-foss-release.apk';
 
 // O app do Android importa um arquivo pronto, então ninguém copia endereço nem
 // chave. -1 manda o total do dia, 0 manda tudo e 10 resume de 10 em 10 minutos.
@@ -9776,7 +9779,7 @@ async function baixarConfigAndroid(){
   a.download = 'samyest-mind-saude.json';
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
-  showToast('Configuração baixada');
+  showToast('Baixada. Agora importe pelo HC Webhook, sem abrir o arquivo');
 }
 
 // No computador a chave não serve para nada: quem precisa dela é o celular. Quem
@@ -9806,8 +9809,8 @@ function renderConectarIphone(){
   const chave = state.saude.chaveNova;
   const c = state.saude.conexoes;
   const passos = noAndroid() ? [
-    passo('Instale o app grátis', 'É o <b>HC Webhook</b>. Na Play Store ele é pago; este link baixa a versão grátis, do próprio autor. Quando terminar de baixar, toque no arquivo e em <b>Instalar</b>. O Android pergunta se pode instalar pelo navegador: permita e volte.', `<a class="btn-primary" href="${APP_ANDROID}" rel="noopener noreferrer">Baixar o app</a>`),
-    passo('Importe a configuração', 'Baixe o arquivo aqui embaixo: ele liga o app à sua conta. No app, abra <b>Configurações</b>, <b>Backup de configurações</b>, <b>Importar</b> e <b>Escolha Arquivo e Importar</b>. O arquivo é o <b>samyest-mind-saude.json</b>, em Downloads.', `<button class="btn-primary" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outra configuração' : 'Baixar configuração'}</button>`, `<p class="tut-nota">${!chave && c.iphone ? 'O arquivo que você já baixou deixa de valer. ' : ''}Ele tem a sua chave: não mande para ninguém e apague depois de importar.</p>`),
+    passo('Instale o app grátis', 'É o <b>HC Webhook</b>. Na Play Store ele é pago; este link baixa a versão grátis, do próprio autor. Quando terminar de baixar, toque no arquivo e em <b>Instalar</b>. O Android pergunta se pode instalar pelo navegador: permita e volte.', `<a class="btn-primary" href="${APP_ANDROID}" rel="noopener noreferrer">Baixar o app</a>`, `<p class="tut-nota">Android 9, 10 ou 11? <a href="${APP_ANDROID_ANTIGO}" rel="noopener noreferrer">Baixe esta versão</a>. Do 9 ao 13, instale também o <a href="https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata" target="_blank" rel="noopener noreferrer">Health Connect</a>; do 14 em diante ele já vem no celular.</p>`),
+    passo('Importe a configuração', 'Baixe o arquivo aqui embaixo: ele liga o app à sua conta. Não toque nele depois de baixar, porque outro app pode tentar abrir e dizer que o formato é inválido. Abra o <b>HC Webhook</b> e vá em <b>Configurações</b>, <b>Backup de configurações</b>, <b>Importar</b> e <b>Escolha Arquivo e Importar</b>. O arquivo é o <b>samyest-mind-saude.json</b>, em Downloads.', `<button class="btn-primary" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outra configuração' : 'Baixar configuração'}</button>`, `<p class="tut-nota">${!chave && c.iphone ? 'O arquivo que você já baixou deixa de valer. ' : ''}Ele tem a sua chave: não mande para ninguém e apague depois de importar.</p>`),
     passo('Libere os dados e sincronize', 'No app, toque em <b>Permitir acesso</b> e ative tudo. Em <b>Início</b>, toque em <b>Sincronizar agora</b>, escolha <b>Últimos 30 dias</b> e confirme. Daí em diante ele envia sozinho, de hora em hora.')
   ] : !noIphone() ? [
     passo('Abra este site no celular', 'Serve iPhone ou Android. É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),

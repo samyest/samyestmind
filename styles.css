@@ -6383,6 +6383,7 @@
   .tut-lista .tut-nota{margin-top:8px;font-size:12.5px;}
   .tut-lista .tut-acao{margin:10px 0;}
   .tut-lista a{display:inline-flex;align-items:center;text-decoration:none;}
+  .tut-lista .tut-nota a{display:inline;color:var(--text-strong);text-decoration:underline;text-underline-offset:2px;}
   @media (max-width:640px){
     .tut{padding:14px;}
     .tut-linha{grid-template-columns:84px minmax(0,1fr) auto;gap:8px;padding-left:12px;}
