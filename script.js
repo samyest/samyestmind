@@ -10517,6 +10517,14 @@ function renderSaudeTendencias(){
     </div>`;
 }
 
+// O app grátis do iPhone não manda a distância do dia, só a de cada treino: a
+// conta sai dos passos. Um passo andando tem perto de 41,4% da altura; sem
+// altura nas metas, vale 1,70 m.
+function kmPelosPassos(passos){
+  const altura = (state.saude.metas && state.saude.metas.altura_cm) || 170;
+  return passos * altura * 0.414 / 100000;
+}
+
 function renderSaudeMovimento(){
   const hoje = todayIso();
   const d = state.saude.dias[hoje];
@@ -10532,6 +10540,7 @@ function renderSaudeMovimento(){
         <div class="desafio-meta-line"><strong>${passos === null ? '—' : desafioNum(passos)}</strong><span>de ${desafioNum(metaDePassos())} passos</span></div>
         ${renderDesafioBarra((passos || 0) / metaDePassos())}
         <dl class="saude-dados">
+          ${passos ? saudeDado('Distância pelos passos', `≈ ${desafioNum(kmPelosPassos(passos), 1)} km`) : ''}
           ${saudeTem(d.kcal_ativas) ? saudeDado('Calorias ativas', `${desafioNum(d.kcal_ativas)} kcal`) : ''}
           ${saudeTem(d.kcal_ativas) && saudeTem(d.kcal_repouso) ? saudeDado('Gasto até agora', `${desafioNum(Number(d.kcal_ativas) + Number(d.kcal_repouso))} kcal`) : ''}
           ${saudeTem(d.exercicio_min) ? saudeDado('Exercício', `${desafioNum(d.exercicio_min)} min`) : ''}
