@@ -5542,7 +5542,7 @@
     .saude-numeros summary{padding:12px 0;}
     .saude-tela .desafio-refeicao{min-height:40px;padding-inline:14px;}
     .saude-tela .desafio-del{width:44px;height:44px;margin:-9px -9px -9px 0;}
-    .saude-treino summary{min-height:44px;}
+    .saude-treino summary, .saude-comida summary{min-height:44px;}
     .saude-dicas a, .saude-tela .saude-link{padding:12px 0;}
   }
 
@@ -5577,6 +5577,21 @@
   .saude-treino ul{list-style:none;padding:2px 4px 12px 56px;font-size:12.5px;color:var(--text-muted);}
   .saude-treino li{display:flex;justify-content:space-between;gap:12px;padding:3px 0;}
   .saude-treino li span:last-child{white-space:nowrap;}
+
+  /* A linha da comida abre com a refeição inteira, um alimento por linha. */
+  .saude-comida{flex-wrap:nowrap;align-items:flex-start;padding:4px 0;}
+  .saude-comida details{flex:1;min-width:0;}
+  .saude-comida summary{display:flex;align-items:center;gap:12px;padding:5px 4px;border-radius:8px;cursor:pointer;list-style:none;}
+  .saude-comida summary::-webkit-details-marker{display:none;}
+  .saude-comida summary::after{content:'';flex-shrink:0;width:7px;height:7px;margin:-4px 3px 0 0;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .18s ease;}
+  .saude-comida [open] > summary::after{margin-top:4px;transform:rotate(225deg);}
+  .saude-comida summary:hover{background:var(--glass-strong);}
+  .saude-comida .desafio-row-label{flex:1 1 0;white-space:nowrap;}
+  .saude-comida .desafio-row-val{white-space:nowrap;}
+  .saude-comida ul{list-style:none;padding:4px 4px 8px;color:var(--text-muted);}
+  .saude-comida li{padding:3px 0;line-height:1.45;overflow-wrap:anywhere;}
+  .saude-comida .desafio-del{margin-top:2px;}
+  @media (pointer:coarse){ .saude-tela .saude-comida .desafio-del{margin:0;} }
 
   .saude-form-medida{margin-top:12px;}
   .saude-metas-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}

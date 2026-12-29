@@ -8657,7 +8657,7 @@ async function addDesafioComida(){
   const p = state.desafio.comidaPreview;
   if(!p || !p.itens.length){ showToast('Não reconheci nenhum alimento', 'erro'); return; }
   if(p.kcal > 10000){ showToast(`${desafioNum(p.kcal)} kcal de uma vez? Confere a quantidade.`, 'erro'); return; }
-  const e = await inserirDesafio({kind:'comida', date: todayIso(), label: p.texto.slice(0, 160), value: Math.round(p.kcal), protein: Math.round(p.prot * 10) / 10});
+  const e = await inserirDesafio({kind:'comida', date: todayIso(), label: p.texto.slice(0, COMIDA_TEXTO_MAX), value: Math.round(p.kcal), protein: Math.round(p.prot * 10) / 10});
   if(!e){ avisarNaoLancou('desafio_v2.sql'); return; }
   state.desafio.comidaTexto = '';
   state.desafio.comidaPreview = null;
@@ -8749,6 +8749,28 @@ function renderDesafioAvisoSql(){
   return `<div class="desafio-aviso">Metas e comida precisam do <strong>supabase/desafio_v2.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>`;
 }
 
+// Cabe a refeição inteira: o texto cortado não volta mais depois de salvo.
+const COMIDA_TEXTO_MAX = 1000;
+
+// As refeições abertas continuam abertas depois de um render().
+const comidasAbertas = new Set();
+function lembrarComidaAberta(el){
+  if(el.open) comidasAbertas.add(el.dataset.id);
+  else comidasAbertas.delete(el.dataset.id);
+}
+
+function renderComidaDoDia(c){
+  const itens = String(c.label || '').split(' + ').map(i=>i.trim()).filter(Boolean);
+  return `
+    <div class="desafio-row saude-comida">
+      <details data-id="${c.id}" ontoggle="lembrarComidaAberta(this)"${comidasAbertas.has(String(c.id)) ? ' open' : ''}>
+        <summary><span class="desafio-row-label">${esc(c.label)}</span><span class="desafio-row-val">${desafioNum(c.value)} kcal · ${desafioNum(c.protein, 1)}g</span></summary>
+        <ul>${itens.map(i=>`<li>${esc(i)}</li>`).join('')}</ul>
+      </details>
+      <button class="desafio-del" onclick="deleteDesafioEntry('${c.id}')" title="Apagar" aria-label="Apagar">×</button>
+    </div>`;
+}
+
 function renderDesafioComida(){
   const hoje = todayIso();
   const comidas = desafioDoTipo('comida').filter(c=>c.date === hoje);
@@ -8756,7 +8778,6 @@ function renderDesafioComida(){
   const prot = comidas.reduce((s, c)=>s + (c.protein || 0), 0);
   const p = state.desafio.comidaPreview;
   const alvo = metasComida();
-  const btnApagar = (id)=>`<button class="desafio-del" onclick="deleteDesafioEntry('${id}')" title="Apagar" aria-label="Apagar">×</button>`;
 
   let preview = '';
   if(p){
@@ -8806,12 +8827,7 @@ function renderDesafioComida(){
         ${DESAFIO_REFEICOES.map((r, i)=>`<button type="button" class="desafio-refeicao" onclick="desafioUsarRefeicao(${i})">${esc(r.nome)}</button>`).join('')}
       </div>` : ''}
       ${preview}
-      ${comidas.length ? `<div class="desafio-list">${[...comidas].reverse().map(c=>`
-        <div class="desafio-row">
-          <span class="desafio-row-label">${esc(c.label)}</span>
-          <span class="desafio-row-val">${desafioNum(c.value)} kcal · ${desafioNum(c.protein, 1)}g</span>
-          ${btnApagar(c.id)}
-        </div>`).join('')}</div>` : (p ? '' : `<div class="desafio-empty">Escreva como falaria: “a la minuta”, “3 ovos e 1 banana”.</div>`)}
+      ${comidas.length ? `<div class="desafio-list">${[...comidas].reverse().map(renderComidaDoDia).join('')}</div>` : (p ? '' : `<div class="desafio-empty">Escreva como falaria: “a la minuta”, “3 ovos e 1 banana”.</div>`)}
     </div>`;
 }
 
@@ -9378,7 +9394,7 @@ async function adicionarFotoAoDia(id){
   if(!foto || !foto.itens || !foto.itens.length || foto.salvando) return;
   foto.salvando = true;
   const soma = somaDaFoto(foto);
-  const label = foto.itens.map(i=>`${i.nome} ${i.gramas}g`).join(' + ').slice(0, 160);
+  const label = foto.itens.map(i=>`${i.nome} ${i.gramas}g`).join(' + ').slice(0, COMIDA_TEXTO_MAX);
   // O dia é o da foto: calcular às 23h59 e confirmar depois não muda a refeição de dia.
   const e = await inserirDesafio({kind:'comida', date: foto.dia, label, value: Math.round(soma.kcal), protein: Math.round(soma.prot * 10) / 10});
   foto.salvando = false;
