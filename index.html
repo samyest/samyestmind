@@ -2,15 +2,16 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#E9EDF1">
 <meta name="color-scheme" content="light dark">
 <title>samyest.mind</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<link rel="apple-touch-icon" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/icones/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -20,16 +21,21 @@
      atualizar: trocar a versão e recalcular o integrity (ver CLAUDE.md). -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.1/dist/umd/supabase.js" integrity="sha384-K1nraABOP/zFehpLIUksXebbs7jMpB8gYMlb+uhVKZcWT/9Vkq1+qhv6ndC+1Yuz" crossorigin="anonymous" defer></script>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="celular.css">
 </head>
 <body class="theme-vidro">
 <a class="skip-link" href="#main">Pular para o conteúdo</a>
 <div class="app" id="app" style="display:none;">
-  <div class="mobile-topbar">
-    <div class="mobile-topbar-brand">
-      <div class="brand-dot" style="width:26px;height:26px;font-size:13px;">s</div>
-      <span>samyest<span style="color:var(--palette-8);">.</span>mind</span>
-    </div>
-    <div style="display:flex;gap:8px;">
+  <!-- Título e ações trocam a cada tela (celDesenharTopo, no celular.js). -->
+  <header class="mobile-topbar" id="cel-topo">
+    <button type="button" class="cel-voltar" id="cel-voltar" onclick="celVoltar()" hidden>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>Voltar
+    </button>
+    <div class="cel-topo-titulo" id="cel-topo-titulo" aria-hidden="true"></div>
+    <div class="cel-topo-acoes" id="cel-topo-acoes"></div>
+    <!-- Escondidos de propósito: o script.js mostra ou esconde a Saúde e o
+         Desafio conforme a conta, e a tela Mais lê daqui se eles aparecem. -->
+    <div hidden>
       <button id="desafio-btn-mobile" class="mobile-topbar-settings" onclick="goDesafio()" title="Desafio" aria-label="Desafio" hidden>
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/></svg>
       </button>
@@ -39,10 +45,10 @@
       <button id="refresh-btn-mobile" class="mobile-topbar-settings refresh-btn" onclick="refreshAll()" title="Atualizar agora" aria-label="Atualizar agora">
         <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg>
       </button>
-      <button class="mobile-topbar-settings" onclick="openSettings()" title="Configurações" aria-label="Configurações">
-        <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
-      </button>
     </div>
+  </header>
+  <div class="cel-so">
+    <div class="cel-puxar" id="cel-puxar" aria-hidden="true"><svg focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M1 20v-6h6"/><path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"/></svg></div>
   </div>
   <aside>
     <div class="brand">
@@ -108,17 +114,15 @@
     <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="15 18 9 12 15 6"/></svg>
   </button>
 
-  <nav class="mobile-nav">
+  <nav class="mobile-nav" aria-label="Principal">
+    <span class="cel-nav-realce" id="cel-nav-realce" aria-hidden="true"></span>
     <button class="mobile-nav-item" data-view="dashboard">
-      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
-      <span>Início</span>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.5 1.5M17.2 17.2l1.5 1.5M5.3 18.7l1.5-1.5M17.2 6.8l1.5-1.5"/></svg>
+      <span>Hoje</span>
     </button>
     <button class="mobile-nav-item" data-view="kanban">
-      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="14" rx="1.5"/></svg>
-      <span>Kanban</span>
-    </button>
-    <button class="mobile-nav-fab" onclick="openModal()" title="Nova tarefa" aria-label="Nova tarefa">
-      <svg aria-hidden="true" focusable="false" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6h10M11 12h10M11 18h10M3 6l1.5 1.5L7.5 4.6M3 12l1.5 1.5 3-2.9M3 18l1.5 1.5 3-2.9"/></svg>
+      <span>Tarefas</span>
     </button>
     <button class="mobile-nav-item" data-view="calendar">
       <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
@@ -128,7 +132,16 @@
       <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
       <span>Projetos</span>
     </button>
+    <button class="mobile-nav-item" data-view="mais">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      <span>Mais</span>
+    </button>
   </nav>
+  <div class="cel-so">
+    <button type="button" class="cel-criar" id="cel-criar" onclick="celCriar()" aria-label="Criar">
+      <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    </button>
+  </div>
 
   <main id="main" tabindex="-1">
     <div class="loading-state">
@@ -137,6 +150,18 @@
     </div>
   </main>
   <div class="foto-flutuante" id="foto-flutuante" role="status" hidden></div>
+</div>
+
+<div class="auth-screen" id="sem-conexao-screen" role="alert">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="brand-dot">s</div>
+      <div class="brand-name" translate="no">samyest<span>.</span>mind</div>
+    </div>
+    <h1 class="auth-title">Sem conexão</h1>
+    <div class="auth-sub">Não deu pra carregar sua conta. Confira a internet e tente de novo. Suas tarefas continuam salvas.</div>
+    <button type="button" class="auth-btn" id="sem-conexao-btn" onclick="tentarConexao()">Tentar de novo</button>
+  </div>
 </div>
 
 <div class="auth-screen" id="onboarding-screen">
@@ -211,7 +236,7 @@
   <div class="modal set-modal">
     <div class="modal-head">
       <h2 class="set-titulo" id="settings-modal-title">Configurações</h2>
-      <button class="modal-close" onclick="closeSettings()" aria-label="Fechar configurações">
+      <button class="modal-close" onclick="sairDaFolha('settings-modal')" aria-label="Fechar configurações">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -346,7 +371,7 @@
               <div class="set-linha-titulo">Projetos compartilhados</div>
               <div class="set-linha-desc">Convide por email e escolha quem edita ou só visualiza.</div>
             </div>
-            <button class="btn-secondary" onclick="closeSettings();openProjectsModal();">Abrir projetos</button>
+            <button class="btn-secondary" onclick="sairDaFolha('settings-modal').then(saiu=>saiu && openProjectsModal())">Abrir projetos</button>
           </div>
           <div class="set-linha">
             <div class="set-linha-texto">
@@ -361,7 +386,7 @@
     <div class="modal-foot">
       <div></div>
       <div style="display:flex;gap:8px;">
-        <button class="btn-secondary" onclick="closeSettings()">Cancelar</button>
+        <button class="btn-secondary" onclick="sairDaFolha('settings-modal')">Cancelar</button>
         <button class="btn-primary" onclick="saveSettings()">Salvar</button>
       </div>
     </div>
@@ -428,7 +453,7 @@
   <div class="modal">
     <div class="modal-head">
       <div class="modal-head-title" id="column-modal-title">Nova coluna</div>
-      <button class="modal-close" onclick="closeColumnModal()" aria-label="Fechar">
+      <button class="modal-close" onclick="sairDaFolha('column-modal')" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -469,7 +494,7 @@
     <div class="modal-foot">
       <button class="btn-danger" id="col-delete" onclick="deleteColumn()">Excluir</button>
       <div style="display:flex;gap:8px;">
-        <button class="btn-secondary" onclick="closeColumnModal()">Cancelar</button>
+        <button class="btn-secondary" onclick="sairDaFolha('column-modal')">Cancelar</button>
         <button class="btn-primary" onclick="saveColumn()">Salvar</button>
       </div>
     </div>
@@ -480,7 +505,7 @@
   <div class="modal">
     <div class="modal-head">
       <div class="modal-head-title" id="routine-modal-title">Nova rotina</div>
-      <button class="modal-close" onclick="closeRoutineModal()" aria-label="Fechar">
+      <button class="modal-close" onclick="sairDaFolha('routine-modal')" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -544,7 +569,7 @@
     <div class="modal-foot">
       <button class="btn-danger" id="rt-delete" onclick="deleteRoutine()" style="display:none;">Excluir</button>
       <div style="display:flex;gap:8px;">
-        <button class="btn-secondary" onclick="closeRoutineModal()">Cancelar</button>
+        <button class="btn-secondary" onclick="sairDaFolha('routine-modal')">Cancelar</button>
         <button class="btn-primary" onclick="saveRoutineModal()">Salvar</button>
       </div>
     </div>
@@ -708,6 +733,38 @@
   </div>
 </div>
 
+<!-- Só no celular (celular.js): criar tarefa em um toque e a folha de ações. -->
+<div class="modal-bg" id="cel-captura" role="dialog" aria-modal="true" aria-label="Nova tarefa">
+  <div class="modal cel-captura">
+    <div class="modal-body">
+      <label class="sr-only" for="cel-captura-titulo">O que precisa ser feito</label>
+      <input type="text" class="cel-captura-titulo" id="cel-captura-titulo" placeholder="O que precisa ser feito?" autocomplete="off" enterkeyhint="done">
+      <!-- Depois do campo: o foco ao abrir vai para o primeiro da folha. -->
+      <button type="button" class="modal-close cel-captura-fechar" onclick="celFecharCaptura()" aria-label="Fechar">
+        <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+      <div id="cel-captura-opcoes"></div>
+      <p class="cel-captura-dica" id="cel-captura-dica" hidden></p>
+      <div class="cel-captura-pe">
+        <button type="button" class="btn-secondary" onclick="celMaisDetalhes()">Mais detalhes</button>
+        <button type="button" class="btn-primary" id="cel-captura-ok" onclick="celSalvarCaptura()">Adicionar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="cel-folha" role="dialog" aria-modal="true" aria-labelledby="cel-folha-titulo">
+  <div class="modal cel-folha">
+    <div class="modal-head">
+      <h2 class="set-titulo" id="cel-folha-titulo"></h2>
+      <button class="modal-close" onclick="celFecharFolha()" aria-label="Fechar">
+        <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body" id="cel-folha-corpo"></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="meta-modal" role="dialog" aria-modal="true" aria-labelledby="meta-modal-title">
   <div class="modal meta-modal">
     <div class="modal-head">
@@ -715,7 +772,7 @@
         <div class="modal-head-title" id="meta-modal-title">Nova meta</div>
         <div class="meta-dots" id="meta-dots" role="img" aria-label="Passo 1 de 5"></div>
       </div>
-      <button class="modal-close" onclick="fecharNovaMeta()" aria-label="Fechar">
+      <button class="modal-close" onclick="sairDaFolha('meta-modal')" aria-label="Fechar">
         <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
@@ -944,6 +1001,8 @@
 <div class="frase-dia" id="frase-dia" role="dialog" aria-modal="true" aria-labelledby="frase-dia-texto" hidden></div>
 
 <script src="alimentos.js" defer></script>
+<!-- Antes do script.js: é ele que desenha a primeira tela. -->
+<script src="celular.js" defer></script>
 <script src="script.js" defer></script>
 </body>
 </html>

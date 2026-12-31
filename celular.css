@@ -1,0 +1,826 @@
+/* Interface de celular. Carrega depois do styles.css e só vale até 900px (o
+   mesmo corte do celular.js); no computador nada daqui aparece. As cores vêm
+   todas dos tokens de tema, então os oito temas funcionam sem regra própria. */
+
+.cel-so{display:none;}
+
+@media (max-width:900px){
+  :root{
+    --cel-barra:calc(58px + env(safe-area-inset-bottom));
+    --cel-sup:var(--glass-strong);
+    --cel-fio:color-mix(in srgb, var(--text) 11%, transparent);
+    --cel-apoio:color-mix(in srgb, var(--text) 72%, var(--text-muted));
+    /* O destaque puro não chega a 4.5:1 como texto pequeno nos temas claros. */
+    --cel-link:color-mix(in srgb, var(--accent) 74%, var(--text-strong));
+    --cel-borda:max(16px, env(safe-area-inset-left), env(safe-area-inset-right), calc((100vw - 680px) / 2));
+  }
+  /* contents: só servem para esconder no computador, não ocupam linha da grade. */
+  .cel-so{display:contents;}
+  html{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+  button, a, label, select{-webkit-touch-callout:none;}
+  /* Abaixo de 16px o iPhone dá zoom na página ao tocar no campo. */
+  input:not([type=checkbox]):not([type=radio]), textarea, select,
+  .field textarea, .tk-notas textarea, .comment-composer textarea, .proj-notas .project-notes-editor,
+  .input, .select, .tk-props .input, .tk-props .select, .proj-filtros .input, .proj-filtros .select{font-size:16px;}
+
+  /* --- Topo ---------------------------------------------------------------- */
+  body .mobile-topbar, body.theme-vidro .mobile-topbar{
+    display:grid;
+    grid-template-columns:minmax(88px, auto) minmax(0, 1fr) minmax(88px, auto);
+    min-height:calc(48px + env(safe-area-inset-top));
+    padding:env(safe-area-inset-top) 8px 0;
+    background:transparent;
+    border-bottom:1px solid transparent;
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+    transition:background-color .2s ease, border-color .2s ease;
+  }
+  body .mobile-topbar.rolou, body.theme-vidro .mobile-topbar.rolou{
+    background:color-mix(in srgb, var(--bg-base) 90%, transparent);
+    border-bottom-color:var(--cel-fio);
+  }
+  .mobile-topbar > *{grid-row:1;}
+  .cel-voltar{grid-column:1;}
+  .cel-topo-titulo{
+    grid-column:2;
+    overflow:hidden;
+    text-align:center;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    font-family:'Space Grotesk', sans-serif;
+    font-size:16px;
+    font-weight:600;
+    color:var(--text-strong);
+    opacity:0;
+    transform:translateY(5px);
+    transition:opacity .18s ease, transform .18s ease;
+  }
+  .rolou .cel-topo-titulo{opacity:1;transform:none;}
+  .cel-topo-acoes{grid-column:3;display:flex;justify-content:flex-end;align-items:center;gap:2px;}
+  .cel-voltar{
+    display:inline-flex;
+    align-items:center;
+    justify-self:start;
+    gap:2px;
+    min-height:44px;
+    padding:0 12px 0 4px;
+    font-size:16px;
+    color:var(--cel-link);
+  }
+  .cel-voltar[hidden]{display:none;}
+  .cel-voltar svg{width:24px;height:24px;}
+  .cel-redondo{
+    display:grid;
+    place-items:center;
+    width:44px;height:44px;
+    border-radius:50%;
+    color:var(--accent);
+    transition:background-color .15s ease;
+  }
+  .cel-redondo:active{background:var(--cel-sup);}
+  .cel-redondo svg{width:22px;height:22px;}
+  .girando svg, svg.girando{animation:spin .8s linear infinite;}
+  .cel-link{min-height:44px;padding:0 10px;font-size:15px;font-weight:500;color:var(--cel-link);}
+  .cel-link:active{opacity:.6;}
+  .cel-link-centro{display:block;margin:8px auto 0;}
+
+  /* --- Barra de baixo ------------------------------------------------------- */
+  body .mobile-nav, body.theme-vidro .mobile-nav{
+    align-items:stretch;
+    padding:0 max(4px, calc((100vw - 560px) / 2)) env(safe-area-inset-bottom);
+    background:var(--bg-base);
+    border-top:1px solid var(--cel-fio);
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+  }
+  .mobile-nav-item{
+    position:relative;
+    justify-content:center;
+    gap:2px;
+    min-width:0;
+    height:57px;
+    padding:0 2px;
+    border-radius:0;
+    color:var(--cel-apoio);
+  }
+  .mobile-nav-item svg{
+    box-sizing:content-box;
+    width:22px;height:22px;
+    padding:3px 15px;
+    border-radius:999px;
+    transition:background-color .2s ease;
+  }
+  .mobile-nav-item span{font-size:11.5px;letter-spacing:0;}
+  .mobile-nav-item.active{color:var(--text-strong);}
+  .mobile-nav-item.active svg{color:var(--accent);}
+  .cel-nav-realce{
+    position:absolute;
+    top:0;left:0;
+    border-radius:999px;
+    background:color-mix(in srgb, var(--accent) 20%, transparent);
+    transition:transform .36s var(--mov-curva);
+    pointer-events:none;
+  }
+
+  .cel-criar{
+    position:fixed;
+    right:max(16px, calc((100vw - 680px) / 2));
+    bottom:calc(var(--cel-barra) + 16px);
+    z-index:140;
+    display:grid;
+    place-items:center;
+    width:58px;height:58px;
+    border-radius:19px;
+    background:var(--accent);
+    color:var(--accent-text);
+    box-shadow:0 6px 18px color-mix(in srgb, var(--accent) 38%, transparent);
+    transition:transform .3s var(--mov-curva), opacity .16s ease, visibility .3s;
+  }
+  /* Some encolhendo quando a tela não cria tarefa, e quando a captura abre no
+     lugar dele: o botão vira a folha. */
+  .cel-criar.fora, body:has(#cel-captura.open) .cel-criar{opacity:0;visibility:hidden;transform:scale(.55);}
+  .cel-criar svg{width:26px;height:26px;}
+  .cel-criar:active{transform:scale(.92);transition-duration:.1s;}
+
+  .cel-puxar{
+    position:fixed;
+    top:env(safe-area-inset-top);
+    left:50%;
+    z-index:70;
+    display:grid;
+    place-items:center;
+    width:38px;height:38px;
+    margin-top:-52px;
+    border-radius:50%;
+    background:var(--bg-base);
+    color:var(--cel-apoio);
+    box-shadow:0 3px 12px color-mix(in srgb, var(--text-strong) 18%, transparent);
+    transform:translate(-50%, 0);
+    opacity:0;
+    pointer-events:none;
+  }
+  /* Parado, ele aparecia embaixo do recorte da tela do iPhone. */
+  .cel-puxar.visivel{opacity:1;}
+  .cel-puxar svg{width:19px;height:19px;}
+  .cel-puxar.pronto{color:var(--accent-text);background:var(--accent);}
+
+  /* Com o teclado aberto, a barra cobria o campo do chat e o fim da nota. */
+  body.cel-teclado-aberto{--cel-barra:0px;}
+  body.cel-teclado-aberto :is(.mobile-nav, .cel-criar){display:none;}
+
+  /* --- Tela ------------------------------------------------------------------ */
+  main{
+    padding:0 var(--cel-borda) calc(var(--cel-barra) + 24px);
+    overscroll-behavior-y:contain;
+    scrollbar-width:none;
+  }
+  main::-webkit-scrollbar{display:none;}
+  body:is([data-tela=dashboard], [data-tela=kanban], [data-tela=table], [data-tela=calendar]) main{padding-bottom:calc(var(--cel-barra) + 96px);}
+  main:not(.no-entrance) > .cel-tela{animation:celEntra .26s var(--mov-curva);}
+  @keyframes celEntra{from{opacity:.35;transform:translateY(8px);}}
+
+  .eyebrow{display:none;}
+  .cel-cabeca{padding:2px 0 16px;}
+  .cel-cabeca h1, .view-header h1, .desafio-topo h1, .meta-titulo, .proj-title{
+    font-family:'Space Grotesk', sans-serif;
+    font-size:30px;
+    font-weight:500;
+    line-height:1.15;
+    letter-spacing:-.022em;
+    color:var(--text-strong);
+    overflow-wrap:anywhere;
+  }
+  .cel-cabeca p{margin-top:3px;font-size:15px;color:var(--cel-apoio);}
+  .cel-cabeca-mes{display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;}
+  .cel-cabeca-mes > div{display:flex;margin-right:-10px;}
+  .cel-cabeca-mes h1 span{font-weight:400;color:var(--cel-apoio);}
+  .view-header{margin-bottom:18px;}
+
+  /* --- Semana ----------------------------------------------------------------- */
+  .cel-semanas{
+    display:flex;
+    margin:0 -6px 18px;
+    overflow-x:auto;
+    scroll-snap-type:x mandatory;
+    overscroll-behavior-x:contain;
+    touch-action:pan-x pan-y;
+    scrollbar-width:none;
+    position:relative;
+  }
+  .cel-semanas::-webkit-scrollbar, .cel-colunas::-webkit-scrollbar{display:none;}
+  .cel-semana{flex:0 0 100%;display:grid;grid-template-columns:repeat(7, 1fr);scroll-snap-align:start;}
+  .cel-dia{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:4px;
+    padding:4px 0 2px;
+    color:var(--text);
+  }
+  .cel-dia span{font-size:12px;color:var(--cel-apoio);}
+  .cel-dia b, .cel-cal-dia b{
+    display:grid;
+    place-items:center;
+    width:38px;height:38px;
+    border-radius:50%;
+    font-size:16px;
+    font-weight:500;
+    font-variant-numeric:tabular-nums;
+    isolation:isolate;
+    position:relative;
+    transition:color .2s ease;
+  }
+  .cel-dia.ativo b::before, .cel-cal-dia.ativo b::before{content:'';position:absolute;inset:0;z-index:-1;border-radius:50%;background:var(--accent);}
+  .cel-dia:active b, .cel-cal-dia:active b{background:color-mix(in srgb, var(--accent) 14%, transparent);}
+  .cel-dia.hoje b, .cel-cal-dia.hoje b{color:var(--accent);box-shadow:inset 0 0 0 1.5px var(--accent);}
+  .cel-dia.ativo b, .cel-cal-dia.ativo b{color:var(--accent-text);box-shadow:none;}
+  .cel-dia i{width:5px;height:5px;border-radius:50%;}
+  .cel-dia i.tem{background:var(--accent);}
+
+  .cel-andamento{margin-bottom:22px;}
+  .cel-andamento p{font-size:15px;color:var(--text);}
+  .cel-andamento p svg{width:19px;height:19px;margin-right:7px;vertical-align:-4px;color:var(--done);stroke-width:2.6;}
+  .completo p{font-weight:500;color:var(--text-strong);}
+  /* O dia zerou agora: a barra termina de encher e o visto se desenha. */
+  .agora p svg{animation:celCresce .5s var(--mov-curva) .24s both;}
+  .agora p svg polyline{stroke-dasharray:20;animation:checkDesenha .42s var(--mov-curva) .3s both;}
+  @keyframes celCresce{from{transform:scale(.3);}}
+  .cel-barra{height:6px;margin-top:9px;border-radius:6px;background:color-mix(in srgb, var(--text) 12%, transparent);overflow:hidden;}
+  .cel-barra span{display:block;height:100%;border-radius:6px;background:var(--done);transition:width .45s var(--mov-curva);}
+
+  /* --- Listas ------------------------------------------------------------------ */
+  .cel-grupo{margin-bottom:24px;}
+  .cel-grupo-titulo{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    margin:0 0 8px 4px;
+    font-family:inherit;
+    font-size:15px;
+    font-weight:500;
+    color:var(--text-strong);
+  }
+  .cel-grupo-titulo span{font-weight:400;font-variant-numeric:tabular-nums;color:var(--cel-apoio);}
+  .cel-atrasadas .cel-grupo-titulo{color:color-mix(in srgb, var(--danger) 88%, var(--text-strong));}
+  .cel-grupo-linha{display:flex;align-items:center;justify-content:space-between;margin:-10px 0 -2px;}
+  .cel-grupo-linha .cel-grupo-titulo{margin-bottom:0;}
+  .cel-dobra{width:100%;min-height:44px;margin-bottom:0;}
+  .cel-dobra svg{width:16px;height:16px;color:var(--cel-apoio);transition:transform .2s ease;}
+  .cel-dobra[aria-expanded=true] svg{transform:rotate(90deg);}
+
+  .cel-lista{border-radius:16px;background:var(--cel-sup);overflow:hidden;}
+  .cel-item{position:relative;touch-action:pan-y;-webkit-user-select:none;user-select:none;}
+  .cel-item + .cel-item::before{
+    content:'';
+    position:absolute;
+    top:0;left:52px;right:0;
+    z-index:2;
+    height:1px;
+    background:var(--cel-fio);
+  }
+  .cel-lista .task-row.cel-linha{
+    position:relative;
+    z-index:1;
+    display:grid;
+    grid-template-columns:52px minmax(0, 1fr) auto;
+    align-items:center;
+    gap:0;
+    min-height:56px;
+    margin:0;
+    padding:9px 14px 9px 0;
+    border:none;
+    border-radius:0;
+    background:transparent;
+    box-shadow:none;
+  }
+  /* O fundo colorido só existe durante o gesto; a linha ganha corpo para ele
+     não vazar por trás do vidro. */
+  .cel-item:is(.puxa-direita, .puxa-esquerda) .cel-linha{background:var(--bg-base);}
+  .cel-lista .task-row.cel-linha:active{background:color-mix(in srgb, var(--text) 5%, transparent);}
+  .cel-linha .task-title{
+    grid-column:2;
+    grid-row:1;
+    min-width:0;
+    padding:0;
+    text-align:left;
+    font-size:16px;
+    font-weight:400;
+    line-height:1.35;
+    color:var(--text-strong);
+    white-space:normal;
+  }
+  .cel-linha .task-title:not(:has(+ .cel-info)){grid-row:1 / span 2;}
+  .cel-linha .task-title > span:first-child{
+    display:-webkit-box;
+    -webkit-box-orient:vertical;
+    -webkit-line-clamp:2;
+    overflow:hidden;
+    overflow-wrap:anywhere;
+  }
+  .cel-info{
+    grid-column:2;
+    grid-row:2;
+    display:flex;
+    flex-wrap:wrap;
+    gap:1px 10px;
+    margin-top:2px;
+    font-size:13.5px;
+    line-height:1.4;
+    color:var(--cel-apoio);
+  }
+  .cel-info > span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .cel-info .overdue, .cel-info .cel-urgente{color:color-mix(in srgb, var(--danger) 88%, var(--text-strong));font-weight:500;}
+  .cel-info .cel-alta{color:color-mix(in srgb, var(--waiting) 52%, var(--text-strong));font-weight:500;}
+  .cel-hora{font-weight:500;color:var(--text);font-variant-numeric:tabular-nums;}
+  .cel-rotina{display:inline-flex;align-items:center;}
+  .cel-rotina svg{width:13px;height:13px;}
+
+  .cel-lista .cel-linha .task-concluir, .cel-marca, .cel-ponto{
+    position:relative;
+    left:auto;top:auto;
+    grid-column:1;
+    grid-row:1 / span 2;
+    justify-self:center;
+    align-self:center;
+    margin:0;
+  }
+  .cel-lista .cel-linha .task-concluir{width:24px;height:24px;}
+  .cel-linha .task-concluir svg{width:14px;height:14px;stroke-width:3;}
+  .cel-marca{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--cel-apoio);color:transparent;}
+  .cel-marca svg{width:14px;height:14px;stroke-width:3;}
+  .cel-marca.marcada{background:#5B8159;box-shadow:none;color:#fff;}
+  .cel-marcada .cel-marca{background:var(--accent);color:var(--accent-text);}
+  .cel-lista .task-row.cel-marcada{background:color-mix(in srgb, var(--accent) 13%, transparent);}
+  .cel-ponto{width:10px;height:10px;border-radius:3px;background:var(--cor);}
+  .cel-feita .task-title{color:var(--cel-apoio);text-decoration:line-through;text-decoration-thickness:1px;}
+  .cel-linha-mais{
+    position:relative;
+    z-index:2;
+    grid-column:3;
+    grid-row:1 / span 2;
+    display:grid;
+    place-items:center;
+    width:44px;height:44px;
+    margin:-4px -12px -4px 0;
+    border-radius:50%;
+    color:var(--cel-apoio);
+  }
+  .cel-linha-mais.so-foco:not(:focus-visible){position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);}
+  .cel-linha-mais svg{width:20px;height:20px;}
+  .cel-linha-mais:active{background:var(--cel-fio);}
+
+  .cel-fundo{
+    position:absolute;
+    inset:0;
+    display:flex;
+    align-items:center;
+    gap:8px;
+    padding:0 18px;
+    font-size:14px;
+    font-weight:500;
+    color:#fff;
+    visibility:hidden;
+  }
+  .cel-fundo svg{width:20px;height:20px;}
+  .cel-fundo-concluir{background:#5B8159;}
+  .cel-fundo-adiar{justify-content:flex-end;background:#7A6236;}
+  .puxa-direita .cel-fundo-concluir, .puxa-esquerda .cel-fundo-adiar{visibility:visible;}
+  .cel-item .cel-fundo{opacity:.72;}
+  .cel-item.passou .cel-fundo{opacity:1;}
+
+  .cel-vazio{padding:34px 20px;text-align:center;}
+  .cel-vazio strong{font-family:'Space Grotesk', sans-serif;font-size:19px;font-weight:500;color:var(--text-strong);}
+  .cel-vazio p{margin-top:4px;font-size:15px;color:var(--cel-apoio);text-wrap:balance;}
+  .cel-vazio button{margin-top:16px;}
+
+  .cel-metas .dash-meta{padding:13px 16px;border-radius:0;font-size:16px;}
+  .cel-metas .dash-meta + .dash-meta{border-top:1px solid var(--cel-fio);}
+  .cel-metas .dash-meta-nome{font-size:16px;}
+  .cel-metas .dash-meta-prog{font-size:13.5px;color:var(--cel-apoio);}
+
+  /* --- Tarefas ------------------------------------------------------------------- */
+  .cel-segmentos{position:relative;isolation:isolate;display:flex;padding:3px;margin-bottom:12px;border-radius:12px;background:color-mix(in srgb, var(--text) 9%, transparent);}
+  .cel-segmentos button{flex:1;min-height:44px;border-radius:9px;font-size:15px;font-weight:500;color:var(--cel-apoio);}
+  .cel-segmentos .ativo{color:var(--text-strong);}
+  .cel-segmentos::before{
+    content:'';
+    position:absolute;
+    z-index:-1;
+    top:3px;bottom:3px;left:3px;
+    width:calc(50% - 3px);
+    border-radius:9px;
+    background:var(--nav-ativo);
+    box-shadow:0 1px 3px color-mix(in srgb, var(--text-strong) 14%, transparent);
+  }
+  .cel-segmentos.na-lista::before{transform:translateX(100%);}
+  .cel-busca{display:flex;gap:8px;margin-bottom:14px;}
+  .cel-busca-campo{
+    flex:1;
+    min-width:0;
+    display:flex;
+    align-items:center;
+    gap:9px;
+    padding:0 13px;
+    border-radius:12px;
+    background:var(--cel-sup);
+    color:var(--cel-apoio);
+  }
+  .cel-busca-campo:focus-within{outline:2px solid var(--accent);outline-offset:-2px;}
+  .cel-busca-campo svg{width:18px;height:18px;flex-shrink:0;}
+  .cel-busca-campo input{
+    flex:1;
+    min-width:0;
+    height:44px;
+    border:none;
+    outline:none;
+    background:none;
+    font-family:inherit;
+    color:var(--text-strong);
+    -webkit-appearance:none;
+    appearance:none;
+  }
+  .cel-busca-campo input::placeholder{color:var(--cel-apoio);opacity:1;}
+  .cel-filtro{position:relative;display:grid;place-items:center;width:46px;height:44px;border-radius:12px;background:var(--cel-sup);color:var(--text);}
+  .cel-filtro svg{width:21px;height:21px;}
+  .cel-filtro.ligado{background:var(--accent);color:var(--accent-text);}
+  .cel-filtro b{
+    position:absolute;
+    top:-5px;right:-5px;
+    display:grid;
+    place-items:center;
+    min-width:20px;height:20px;
+    border-radius:10px;
+    background:var(--text-strong);
+    color:var(--bg-base);
+    font-size:12px;
+    font-weight:500;
+  }
+  .cel-colunas{
+    display:flex;
+    gap:8px;
+    margin:0 calc(var(--cel-borda) * -1) 12px;
+    padding:0 var(--cel-borda);
+    overflow-x:auto;
+    overscroll-behavior-x:contain;
+    touch-action:pan-x pan-y;
+    scrollbar-width:none;
+    position:relative;
+  }
+  .cel-coluna{
+    flex-shrink:0;
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    min-height:44px;
+    max-width:230px;
+    padding:0 14px;
+    border-radius:999px;
+    font-size:15px;
+    white-space:nowrap;
+    color:var(--text);
+    background:var(--cel-sup);
+    transition:background-color .18s ease, color .18s ease;
+  }
+  .cel-coluna i{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+  .cel-coluna svg{width:16px;height:16px;flex-shrink:0;}
+  .cel-coluna b{font-weight:500;font-variant-numeric:tabular-nums;color:var(--cel-apoio);}
+  .cel-coluna.ativa{background:var(--text-strong);color:var(--bg-base);}
+  .cel-coluna.ativa b{color:inherit;opacity:.78;}
+  .cel-quadro{min-height:46vh;touch-action:pan-y;}
+
+  /* --- Agenda ---------------------------------------------------------------------- */
+  .cel-cal{margin:0 -4px 22px;touch-action:pan-y;-webkit-user-select:none;user-select:none;}
+  .cel-cal-semana, .cel-cal-grade{display:grid;grid-template-columns:repeat(7, 1fr);}
+  .cel-cal-semana span{padding:4px 0 6px;text-align:center;font-size:12.5px;color:var(--cel-apoio);}
+  .cel-cal-dia{display:flex;flex-direction:column;align-items:center;gap:3px;height:52px;padding-top:1px;color:var(--text);}
+  .cel-cal-pontos{display:flex;gap:3px;height:6px;}
+  .cel-cal-pontos i{width:5px;height:5px;border-radius:50%;}
+  .cel-cal-pontos .feito{background:color-mix(in srgb, var(--text) 28%, transparent);}
+  .cel-dia-livre{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    width:100%;
+    min-height:56px;
+    padding:0 16px;
+    border-radius:16px;
+    background:var(--cel-sup);
+    font-size:16px;
+    color:var(--cel-apoio);
+  }
+  .cel-dia-livre svg{width:20px;height:20px;color:var(--accent);}
+  .cel-google{display:flex;align-items:center;gap:12px;padding:14px 4px;border-top:1px solid var(--cel-fio);}
+  .cel-google > svg{width:22px;height:22px;flex-shrink:0;color:var(--cel-apoio);}
+  .cel-google > div{flex:1;min-width:0;}
+  .cel-google strong{font-size:15px;font-weight:500;color:var(--text-strong);}
+  .cel-google p{font-size:13.5px;line-height:1.4;color:var(--cel-apoio);}
+
+  /* --- Mais --------------------------------------------------------------------------- */
+  .cel-opcoes{margin-bottom:20px;}
+  .cel-opcao{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:14px;
+    width:100%;
+    min-height:54px;
+    padding:8px 14px 8px 16px;
+    font-size:16px;
+    text-align:left;
+    text-decoration:none;
+    color:var(--text-strong);
+  }
+  .cel-opcao + .cel-opcao::before{content:'';position:absolute;top:0;left:52px;right:0;height:1px;background:var(--cel-fio);}
+  .cel-opcao:active{background:color-mix(in srgb, var(--text) 6%, transparent);}
+  .cel-opcao > svg{width:22px;height:22px;flex-shrink:0;color:var(--accent);}
+  .cel-opcao > svg:last-child:not(:first-child){width:17px;height:17px;color:var(--cel-apoio);}
+  .cel-opcao > span{flex:1;min-width:0;}
+  .cel-opcao em{font-style:normal;font-size:15px;color:var(--cel-apoio);}
+  .cel-selo{display:grid;place-items:center;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--accent);color:var(--accent-text);font-size:13px;font-weight:500;}
+  .cel-perfil{padding-block:12px;}
+  .cel-perfil .member-avatar{width:48px;height:48px;font-size:19px;}
+  .cel-perfil strong{display:block;font-size:18px;font-weight:500;}
+  .cel-perfil small{font-size:14px;color:var(--cel-apoio);}
+  .cel-opcao.cel-sair, .cel-opcao.cel-sair > svg{color:color-mix(in srgb, var(--danger) 88%, var(--text-strong));}
+
+  /* --- Folhas ---------------------------------------------------------------------------- */
+  .modal-bg{padding:0 0 var(--cel-teclado, 0px);backdrop-filter:none;-webkit-backdrop-filter:none;background:color-mix(in srgb, #10151c 46%, transparent);}
+  .modal{
+    position:relative;
+    max-width:640px;
+    max-height:calc(92dvh - var(--cel-teclado, 0px));
+    background:var(--bg-base);
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+    border:none;
+    border-radius:22px 22px 0 0;
+  }
+  .modal::before{
+    content:'';
+    position:absolute;
+    top:7px;left:50%;
+    z-index:3;
+    width:38px;height:5px;
+    border-radius:5px;
+    background:color-mix(in srgb, var(--text) 26%, transparent);
+    transform:translateX(-50%);
+    pointer-events:none;
+  }
+  .modal-head{padding:22px 12px 12px 20px;border-bottom-color:var(--cel-fio);touch-action:none;}
+  .modal-head-title, .set-titulo, .modal-rapido-titulo{
+    font-family:'Space Grotesk', sans-serif;
+    font-size:20px;
+    font-weight:500;
+    letter-spacing:-.01em;
+    text-transform:none;
+    color:var(--text-strong);
+  }
+  .modal-close{width:44px;height:44px;}
+  .modal-body{padding-inline:20px;}
+  /* A seta nativa encosta na borda do campo no Android. Os seletores da tarefa
+     entram um a um porque lá o fundo é trocado inteiro, inclusive ao tocar. */
+  .select, .tk-props .select, .tk-props .select:focus, .tk-props .select:hover:not(:disabled){
+    padding-right:36px;
+    -webkit-appearance:none;
+    appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237d8a97' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;
+    background-position:right 12px center;
+    background-size:15px;
+  }
+  .modal-foot{padding:12px 20px calc(12px + env(safe-area-inset-bottom));gap:10px;}
+  .modal{padding-bottom:0;}
+  .modal-foot .btn-primary, .modal-foot .btn-secondary, .modal-foot .btn-danger,
+  .modal-rapido-acoes button{min-height:48px;padding-inline:20px;font-size:16px;}
+  .btn-primary, .btn-secondary, .btn-danger{min-height:44px;font-size:15px;}
+  .cel-rodape button, .cel-captura-pe button, .modal-foot button{justify-content:center;text-align:center;}
+  .btn-primary:active, .btn-secondary:active, .btn-danger:active{transform:scale(.98);}
+
+  .tk-prop{grid-template-columns:112px minmax(0, 1fr);min-height:48px;}
+  .tk-prop-nome{font-size:15px;}
+  .tk-props .input, .tk-props .select{min-height:46px;}
+  .tk-titulo{font-size:21px;}
+  .task-color-btn{width:34px;height:34px;}
+  .set-linha-titulo{font-size:16px;}
+  .set-linha-desc, .set-painel-desc, .tk-modal .set-linha-desc, .tk-modal .tk-dica{font-size:14px;}
+  .set-aba{min-height:44px;font-size:15px;}
+  .modal.set-modal{height:92dvh;}
+  .sound-toggle-track{width:52px;height:32px;}
+  .sound-toggle-thumb{top:3px;left:3px;width:26px;height:26px;}
+  .sound-toggle input:checked + .sound-toggle-track .sound-toggle-thumb{transform:translateX(20px);}
+
+  .cel-folha .modal-head{border-bottom:none;padding-bottom:4px;}
+  .cel-folha .modal-head h2{
+    display:-webkit-box;
+    -webkit-box-orient:vertical;
+    -webkit-line-clamp:2;
+    overflow:hidden;
+    overflow-wrap:anywhere;
+  }
+  .cel-folha .modal-body{padding:4px 12px calc(16px + env(safe-area-inset-bottom));overflow-y:auto;}
+  .cel-acoes p{margin:12px 10px 4px;font-size:14px;color:var(--cel-apoio);}
+  .cel-acoes button{
+    display:flex;
+    align-items:center;
+    gap:14px;
+    width:100%;
+    min-height:52px;
+    padding:0 10px;
+    border-radius:12px;
+    font-size:16px;
+    text-align:left;
+    color:var(--text-strong);
+  }
+  .cel-acoes button:active{background:color-mix(in srgb, var(--text) 8%, transparent);}
+  .cel-acoes svg{width:22px;height:22px;flex-shrink:0;color:var(--accent);}
+  .cel-acoes i{width:12px;height:12px;margin:0 5px;border-radius:50%;flex-shrink:0;}
+  .cel-acoes span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;}
+  .cel-acoes .perigo, .cel-acoes .perigo svg{color:var(--danger);}
+  .cel-campos{display:grid;gap:4px;padding:0 8px;}
+  .cel-campo{display:grid;grid-template-columns:84px minmax(0, 1fr);align-items:center;min-height:54px;font-size:16px;color:var(--text);}
+  .cel-campo .select{min-height:46px;}
+  .cel-rodape{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:14px 8px 0;}
+  .cel-rodape button{min-height:50px;font-size:16px;}
+
+  /* Sem cabeçalho para segurar, a folha inteira aceita o arrasto que fecha. */
+  .cel-captura, :is(#projeto-rapido, #canal-rapido, #icone-projeto) .modal{touch-action:pan-x;}
+  .cel-captura .modal-body{position:relative;display:grid;gap:14px;padding:24px 20px calc(16px + env(safe-area-inset-bottom));}
+  .cel-captura-fechar{position:absolute;top:22px;right:12px;z-index:1;display:grid;place-items:center;width:44px;height:44px;}
+  .cel-captura-titulo{
+    width:100%;
+    padding:8px 44px 8px 0;
+    border:none;
+    outline:none;
+    background:none;
+    font-family:'Space Grotesk', sans-serif;
+    font-weight:500;
+    letter-spacing:-.01em;
+    color:var(--text-strong);
+    caret-color:var(--accent);
+  }
+  input.cel-captura-titulo:not([type=checkbox]):not([type=radio]){font-size:clamp(19px, 6vw, 22px);}
+  .cel-captura-titulo::placeholder{color:color-mix(in srgb, var(--text) 70%, var(--text-muted));opacity:1;}
+  #cel-captura-opcoes{display:grid;gap:10px;}
+  .cel-fichas{display:flex;flex-wrap:wrap;gap:6px;}
+  .cel-ficha{
+    position:relative;
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    min-height:44px;
+    padding:0 13px;
+    border-radius:999px;
+    background:color-mix(in srgb, var(--text) 8%, transparent);
+    font-size:15px;
+    color:var(--text);
+  }
+  .cel-ficha.ligada{background:var(--accent);color:var(--accent-text);}
+  .cel-ficha svg{width:16px;height:16px;}
+  .cel-ficha-data:focus-within{outline:2px solid var(--accent);outline-offset:2px;}
+  .cel-ficha-data input{position:absolute;inset:0;width:100%;height:100%;opacity:0;}
+  .cel-ficha-data input::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;}
+  .cel-captura-dica{font-size:14px;color:var(--cel-apoio);}
+  .cel-captura-pe{display:grid;grid-template-columns:auto 1fr;gap:10px;}
+  .cel-captura-pe button{min-height:50px;font-size:16px;}
+
+  .bulk-bar, .bulk-bar *{font-family:inherit;}
+  .toast{bottom:calc(var(--cel-barra) + 14px);z-index:320;font-size:15px;padding:12px 18px;width:max-content;max-width:calc(100vw - 32px);}
+  .toast-acao{min-height:36px;font-size:15px;font-weight:500;}
+  /* Com o botão de criar na tela, o aviso abre espaço para ele. */
+  body:has(.cel-criar:not(.fora)) .toast{bottom:calc(var(--cel-barra) + 84px);}
+  /* Embaixo, o aviso cairia em cima dos campos e do botão da folha aberta. */
+  body:has(.modal-bg.open) .toast{top:calc(10px + env(safe-area-inset-top));bottom:auto;}
+  .alarm-banner{top:calc(8px + env(safe-area-inset-top));}
+  .tk-props .task-color-btn{width:34px;height:34px;}
+  .tk-props .task-color-row{flex-wrap:wrap;gap:8px;}
+
+  /* --- Projetos, projeto, meta, Saúde e Desafio: a estrutura fica, o acabamento
+         segue o resto do app ------------------------------------------------------- */
+  .proj-head > .btn-back:first-child, .meta-head > .btn-back:first-child{display:none;}
+  main .glass{backdrop-filter:none;-webkit-backdrop-filter:none;border:none;border-radius:16px;background:var(--cel-sup);box-shadow:none;}
+  /* O tema Vidro liga o desfoque com mais peso que a linha acima. */
+  body.theme-vidro main .glass{backdrop-filter:none;-webkit-backdrop-filter:none;}
+  main .panel, main .pi-painel{padding:16px;}
+  .panel-title{font-size:17px;font-weight:500;}
+  .secao-head .panel-title{font-size:18px;}
+  .metas-mobile .meta-linha{min-height:50px;}
+  .meta-linha-nome{font-size:16px;}
+  .meta-linha-prog{font-size:13.5px;color:var(--cel-apoio);}
+  .projects-list-grid{gap:10px;}
+  .project-list-card{padding:16px;transition:transform .15s ease;}
+  .project-list-card:active{transform:scale(.985);}
+  .project-card-nome{font-size:17px;}
+  .project-list-card-meta, .project-card-role{font-family:inherit;font-size:13.5px;letter-spacing:0;text-transform:none;color:var(--cel-apoio);}
+  /* O topo do projeto cabe em duas linhas: as ações foram para os três pontos e
+     para o +, como nas outras telas. */
+  .proj-head{margin-bottom:14px;}
+  .proj-head-actions{display:none;}
+  .proj-title{font-size:23px;}
+  .proj-role:not(.leitura){display:none;}
+  .proj-toolbar{margin-bottom:14px;}
+  body:has(.cel-criar:not(.fora))[data-tela=project] main{padding-bottom:calc(var(--cel-barra) + 96px);}
+  .cel-cabeca-mes h2{font-family:'Space Grotesk', sans-serif;font-size:22px;font-weight:500;letter-spacing:-.015em;color:var(--text-strong);}
+  .cel-cabeca-mes h2 span{font-weight:400;color:var(--cel-apoio);}
+  .proj-view-abas{display:flex;width:100%;overflow-x:auto;scrollbar-width:none;border:none;background:color-mix(in srgb, var(--text) 9%, transparent);}
+  .proj-view-abas::-webkit-scrollbar{display:none;}
+  .proj-view-aba{flex:1 0 auto;min-height:40px;padding:7px 11px;font-size:14.5px;color:var(--cel-apoio);}
+  .pi-titulo{font-size:15.5px;}
+  .pi-item{min-height:46px;}
+  .pi-dia-titulo, .pi-tipo, .pi-hora, .dash-link{font-size:13.5px;color:var(--cel-apoio);}
+  .dash-link{min-height:44px;color:var(--cel-link);}
+  .kb-card{box-shadow:none;}
+  .kb-card-title{font-size:16px;}
+  .kb-card-client, .kb-card-meta{font-family:inherit;font-size:13px;letter-spacing:0;text-transform:none;}
+  .meta-titulo{font-size:27px;}
+  .meta-registro .btn-primary{flex:1 0 100%;min-height:48px;justify-content:center;}
+
+  /* --- Entrada -------------------------------------------------------------------------- */
+  .auth-screen{align-items:stretch;padding:0;background:var(--bg-base);overflow-y:auto;}
+  .auth-card{
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    max-width:460px;
+    min-height:100%;
+    margin:0 auto;
+    padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));
+    border:none;
+    border-radius:0;
+    background:none;
+    box-shadow:none;
+    backdrop-filter:none;
+    -webkit-backdrop-filter:none;
+  }
+  .auth-brand{justify-content:flex-start;margin-bottom:36px;}
+  .auth-title{font-size:32px;letter-spacing:-.025em;}
+  .auth-sub{margin-bottom:26px;font-size:16px;color:var(--cel-apoio);}
+  .auth-field .input{min-height:52px;border-radius:14px;}
+  .auth-btn{min-height:52px;border-radius:14px;font-size:17px;}
+  .auth-forgot button, .auth-switch, .auth-switch button{font-size:15px;color:var(--cel-apoio);}
+  .auth-switch button{color:var(--cel-link);}
+  .auth-legal a{display:inline-block;padding:12px;font-size:14px;color:var(--cel-apoio);}
+}
+
+/* ---------- Troca de tela ----------
+   A função trocarComTransicao() tira uma foto da tela velha (::old) e mostra a
+   nova (::new) por cima. Só o #main anda; as barras ficam paradas. */
+@media (max-width:900px){
+  html[data-troca^="cel-"]::view-transition-old(root){display:none;}
+  html[data-troca^="cel-"]::view-transition-old(tela){animation:celSaiLado .11s ease-out both;}
+  html[data-troca^="cel-"]::view-transition-new(tela){animation:celEntraLado .32s var(--mov-curva) .07s both;}
+  html[data-troca="cel-aba"]{--cel-dx:44px;--cel-recuo:36px;}
+  /* Entrar num item: a de baixo recua pouco, a nova atravessa mais. */
+  html[data-troca="cel-entra"]{--cel-dx:32vw;--cel-recuo:9vw;}
+  html[data-troca="cel-sai"]{--cel-dx:9vw;--cel-recuo:32vw;}
+  @keyframes celSaiLado{to{opacity:0;transform:translateX(calc(var(--vt-dir) * var(--cel-recuo) * -1));}}
+  @keyframes celEntraLado{from{opacity:0;transform:translateX(calc(var(--vt-dir) * var(--cel-dx)));}}
+
+  /* O #main passa por baixo da barra e do botão +, mas a foto dele iria por
+     cima: ela é cortada acima da barra, e o botão vira camada própria. */
+  html[data-troca^="cel-"]::view-transition-group(tela){clip-path:inset(0 0 var(--cel-barra) 0);}
+  html[data-troca^="cel-"] .cel-criar{view-transition-name:cel-botao;}
+  /* A foto só enfeita: rolar e tocar já valem para a tela nova embaixo dela. */
+  html[data-troca^="cel-"]::view-transition{pointer-events:none;}
+  html[data-troca^="cel-"] .toast{view-transition-name:cel-aviso;}
+  ::view-transition-group(cel-aviso){z-index:5;}
+  ::view-transition-group(cel-botao){z-index:4;animation-duration:.2s;}
+  ::view-transition-old(cel-botao), ::view-transition-new(cel-botao){animation-duration:.18s;}
+
+  /* O ícone do projeto viaja do cartão até o topo, e volta. */
+  html:is([data-troca="cel-entra"], [data-troca="cel-sai"]) #main .proj-head .proj-icone{view-transition-name:cel-icone;}
+  ::view-transition-group(cel-icone){z-index:2;animation-duration:.38s;animation-timing-function:var(--mov-curva);}
+  ::view-transition-old(cel-icone), ::view-transition-new(cel-icone){width:100%;height:100%;animation-duration:.2s;}
+
+  /* Desfocar a tela inteira pesa no celular; aqui as trocas do projeto usam só
+     posição e transparência. */
+  @keyframes abaEntra{from{opacity:0;transform:translateX(var(--aba-dx));}}
+  @keyframes abaSai{to{opacity:0;transform:translateX(calc(var(--vt-dir) * -26px));}}
+  @keyframes nomeProjetoEntra{from{opacity:0;transform:translateY(8px);}}
+  @keyframes entraProfundo{from{opacity:0;transform:translateY(12px);}}
+
+  /* Folhas: o que está dentro chega logo atrás dela. */
+  :is(#cel-captura.open .modal-body, #cel-folha.open .cel-acoes, #cel-folha.open .cel-campos) > *{animation:celSobe .34s var(--mov-curva) backwards;}
+  :is(#cel-captura.open .modal-body, #cel-folha.open .cel-acoes, #cel-folha.open .cel-campos) > :nth-child(2){animation-delay:.03s;}
+  :is(#cel-captura.open .modal-body, #cel-folha.open .cel-acoes, #cel-folha.open .cel-campos) > :nth-child(3){animation-delay:.06s;}
+  :is(#cel-captura.open .modal-body, #cel-folha.open .cel-acoes, #cel-folha.open .cel-campos) > :nth-child(n+4){animation-delay:.09s;}
+  @keyframes celSobe{from{opacity:0;transform:translateY(14px);}}
+
+  /* Todo toque responde na hora. */
+  .cel-ficha, .cel-coluna, .cel-filtro, .cel-redondo, .cel-dia-livre{transition:transform .22s var(--mov-curva), background-color .18s ease, color .18s ease;}
+  :is(.cel-ficha, .cel-coluna, .cel-filtro, .cel-redondo, .cel-dia-livre):active{transform:scale(.95);transition-duration:.08s;}
+  .mobile-nav-item svg{transition:color .2s ease, transform .22s var(--mov-curva);}
+  .mobile-nav-item:active svg{transform:scale(.88);}
+}
+
+@media (max-width:900px) and (hover:hover){
+  .cel-opcao:hover, .cel-acoes button:hover{background:color-mix(in srgb, var(--text) 5%, transparent);}
+}
+
+/* Com movimento reduzido, o styles.css dá .01ms de transição a tudo, inclusive à
+   visibilidade: o campo ainda estava invisível no toque, o foco se perdia e o
+   teclado do iPhone não abria. */
+@media (max-width:900px) and (prefers-reduced-motion:reduce){
+  .modal-bg, .modal-bg *{transition:none !important;}
+  /* Sem deslocamento, a tela nova só esmaece: ainda dá para ver que mudou. */
+  main:not(.no-entrance) > .cel-tela{animation:fadeIn .15s ease-out !important;}
+}
