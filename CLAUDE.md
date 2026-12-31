@@ -11,6 +11,10 @@ Sem framework e sem build step. Não existe `package.json`; nada é compilado.
 - **Front** — `index.html`, `styles.css` (~2.600 linhas), `script.js` (~4.000 linhas),
   em HTML/CSS/JS puro. Todo o app vive nesses três arquivos. O `alimentos.js` é só
   dado: o banco de comidas da área Saúde, com a fonte de cada valor.
+- **Celular** — até 900px, Hoje, Tarefas, Agenda, Mais, o quadro e o calendário do
+  projeto, a captura rápida e os gestos vêm de `celular.js` e `celular.css` (RFC 0009). O `celular.js` carrega antes do
+  `script.js` e só desenha: regra de negócio continua no `script.js`. Mudou uma dessas
+  telas no computador? Veja se o celular precisa da mesma mudança.
 - **Back** — funções serverless da Vercel em `api/` (ESM, `.mjs`), mais Supabase
   (Postgres com RLS) para persistência.
 - **SQL** — versionado em `supabase/*.sql` e aplicado à mão no SQL Editor do Supabase.

@@ -51,7 +51,7 @@ if(!/^\.env\*?$/m.test(gi) || !/^\.env\.\*$/m.test(gi)) falha('SEC-001', '.gitig
 for(const f of versionados) if(/(^|\/)\.env(\.|$)/.test(f) && !f.endsWith('.example')) falha('SEC-001', f, 0, 'arquivo .env versionado');
 
 /* ---------- SEC-002: só chave publicável no front ---------- */
-for(const f of ['script.js', 'index.html', 'privacidade.html'].filter(f=> versionados.includes(f))){
+for(const f of ['script.js', 'celular.js', 'index.html', 'privacidade.html'].filter(f=> versionados.includes(f))){
   cadaLinha(f, (l, n)=>{
     if(/service_role|SERVICE_ROLE/.test(l)) falha('SEC-002', f, n, 'service role mencionada no código do navegador');
   });
@@ -78,7 +78,7 @@ for(const f of deTipo(/^api\/.*\.mjs$/)){
 }
 
 /* ---------- SEC-013 / QUA-002 / QUA-003: padrões proibidos no JS ---------- */
-for(const f of deTipo(/^(script\.js|api\/.*\.mjs|scripts\/.*\.mjs)$/)){
+for(const f of deTipo(/^(script\.js|celular\.js|api\/.*\.mjs|scripts\/.*\.mjs)$/)){
   if(f === 'scripts/verificar.mjs') continue;
   cadaLinha(f, (l, n)=>{
     const codigo = l.replace(/\/\/.*$/, '');
@@ -98,13 +98,13 @@ cadaLinha('script.js', (l, n)=>{
 // Só olha campos que costumam carregar texto do usuário. Pega o erro comum
 // (${t.title} cru) sem afogar o relatório em ${n} numérico.
 const CAMPO_TEXTO = /^[\w.$?[\]'"]*\.(title|name|notes|description|desc|text|content|email|invited_email|owner_email|label|summary|comment|body|location|full_name|username|time|client|code|avatar_url)\b/;
-cadaLinha('script.js', (l, n)=>{
+for(const f of ['script.js', 'celular.js']) cadaLinha(f, (l, n)=>{
   for(const m of l.matchAll(/\$\{([^}]+)\}/g)){
     const expr = m[1].trim();
     // O regex corta no primeiro "}", então um ternário aninhado chega pela metade;
     // se ele já passa por esc() ou só compara valores, não é interpolação crua.
     if(/^(esc|corSegura|encodeURIComponent|Number|parseInt|Math\.)/.test(expr) || /\besc\(|===|!==/.test(expr)) continue;
-    if(CAMPO_TEXTO.test(expr) && /[<>]|=\s*["']|innerHTML/.test(l)) aviso('SEC-010', 'script.js', n, `\${${expr}} sem esc()`);
+    if(CAMPO_TEXTO.test(expr) && /[<>]|=\s*["']|innerHTML/.test(l)) aviso('SEC-010', f, n, `\${${expr}} sem esc()`);
   }
 });
 
@@ -193,7 +193,7 @@ try{
 }
 
 /* ---------- QUA-001: sintaxe ---------- */
-for(const f of deTipo(/^(script\.js|api\/.*\.mjs|scripts\/.*\.mjs)$/)){
+for(const f of deTipo(/^(script\.js|celular\.js|api\/.*\.mjs|scripts\/.*\.mjs)$/)){
   try{ execFileSync(process.execPath, ['--check', join(ROOT, f)], {stdio: 'pipe'}); }
   catch(e){ falha('QUA-001', f, 0, String(e.stderr || e.message).split('\n').find(Boolean)); }
 }
@@ -210,7 +210,7 @@ for(const f of deTipo(/^api\/.*\.mjs$/)){
 }
 
 /* ---------- QUA-020 / QUA-021: marcação ---------- */
-for(const f of [...deTipo(/\.html$/), 'script.js']){
+for(const f of [...deTipo(/\.html$/), 'script.js', 'celular.js']){
   cadaLinha(f, (l, n)=>{
     for(const m of l.matchAll(/<img\s[^>]*>/g)) if(!/\balt=/.test(m[0])) falha('QUA-021', f, n, '<img> sem alt');
     for(const m of l.matchAll(/<(div|span|li|td)\b[^>]*\bonclick=[^>]*>/g)){

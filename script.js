@@ -67,6 +67,9 @@ function marcarSenhaPendente(pendente){
     else localStorage.removeItem(SENHA_PENDENTE_KEY);
   }catch(e){}
 }
+// Sem internet na abertura, a biblioteca não chega e a tela ficava em branco, sem
+// dizer nada. O script para na linha seguinte de qualquer jeito; antes, avisa.
+if(!window.supabase) document.getElementById('sem-conexao-screen').classList.add('show');
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 let session = null;
 let authMode = 'signin';
@@ -219,6 +222,9 @@ function applyTheme(name){
   const metaCor = document.querySelector('meta[name="theme-color"]');
   if(metaCor) metaCor.setAttribute('content', t.bg);
 }
+// O tema mora no banco, e até ele responder a tela abria clara: quem usa o
+// Grafite levava um clarão toda vez.
+function guardarTema(){ try{ localStorage.setItem('temaSalvo', state.savedTheme); }catch(e){} }
 
 function toggleSidebar(){
   const collapsed = document.getElementById('app').classList.toggle('sidebar-collapsed');
@@ -251,6 +257,7 @@ function openSettings(){
   updateGoogleStatusUI();
   desenharIntegracoes();
   abrirSecaoConfig(secaoConfig, false);
+  retratarFolha('settings-modal');
   document.getElementById('settings-modal').classList.add('open');
 }
 
@@ -354,6 +361,7 @@ function openRoutineModal(id){
     document.getElementById('rt-active-field').style.display = 'none';
     document.getElementById('rt-delete').style.display = 'none';
   }
+  retratarFolha('routine-modal');
   document.getElementById('routine-modal').classList.add('open');
   setTimeout(()=>document.getElementById('rt-title').focus(), 50);
 }
@@ -505,6 +513,8 @@ function closeSettings(){
   if(currentTheme !== original) applyTheme(original);
   document.getElementById('settings-modal').classList.remove('open');
   esquecerChaveIphone();
+  // A tela Mais mostra o tema e as rotinas, que mudam lá dentro.
+  if(state.view === 'mais') render();
 }
 
 function selectTheme(name){
@@ -544,6 +554,7 @@ async function saveSettings(){
   if(error){console.error(error);showToast('Não deu para salvar. Confira a conexão e tente de novo.', 'erro');return;}
   state.myName = name;
   state.savedTheme = currentTheme;
+  guardarTema();
   state.soundEnabled = soundEnabled;
   localStorage.setItem('hideDateOnDone', hideDateOnDone ? '1' : '0');
   state.hideDateOnDone = hideDateOnDone;
@@ -829,6 +840,7 @@ function openColumnModal(key, projectId){
   }
   renderColorSwatches();
   atualizarPreviewColuna();
+  retratarFolha('column-modal');
   modal.classList.add('open');
   setTimeout(()=>document.getElementById('col-name').focus(), 50);
 }
@@ -1131,7 +1143,7 @@ async function bulkMove(status){
     const prevCompletedAt = t.completed_at;
     t.completed_at = resolveCompletedAt(status, prevStatus, t.completed_at, columnsForTask(t));
     t.status = status;
-    if(await updateTaskRemote(t.id, t)){
+    if(await updateTaskRemote(t.id, t, CAMPOS_DE_STATUS)){
       n++;
       await syncTaskToGoogle(t);
     }else{
@@ -1307,8 +1319,28 @@ function sortByDateThenPriority(list){
   });
 }
 
+let tentandoConexao = false;
+async function tentarConexao(){
+  if(!window.supabase){ location.reload(); return; }
+  if(tentandoConexao) return;
+  const btn = document.getElementById('sem-conexao-btn');
+  tentandoConexao = true;
+  btn.disabled = true;
+  btn.textContent = 'Tentando…';
+  try{ await checkAuth(); }
+  finally{
+    tentandoConexao = false;
+    btn.disabled = false;
+    btn.textContent = 'Tentar de novo';
+  }
+}
+
 async function checkAuth(){
-  const {data} = await sb.auth.getSession();
+  const semConexaoEl = document.getElementById('sem-conexao-screen');
+  const {data, error: erroSessao} = await sb.auth.getSession();
+  // A sessão existe, mas não deu para renovar sem rede: pedir a senha de novo
+  // faria parecer que a conta saiu.
+  if(erroSessao && erroSessao.name === 'AuthRetryableFetchError'){ semConexaoEl.classList.add('show'); return; }
   session = data.session;
   const appEl = document.getElementById('app');
   const authEl = document.getElementById('auth-screen');
@@ -1325,7 +1357,17 @@ async function checkAuth(){
   }
   if(session){
     authEl.classList.remove('show');
-    const {data: myProfile} = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+    const {data: myProfile, error: erroPerfil} = await sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle();
+    // Falha de rede não é perfil vazio: sem separar as duas, quem já tinha conta
+    // caía no "Como devemos te chamar?" e o Continuar gravava por cima do nome.
+    if(erroPerfil){
+      console.error(erroPerfil);
+      appEl.style.display = 'none';
+      onbEl.classList.remove('show');
+      semConexaoEl.classList.add('show');
+      return;
+    }
+    semConexaoEl.classList.remove('show');
     if(!myProfile || !myProfile.name){
       appEl.style.display = 'none';
       onbEl.classList.add('show');
@@ -1345,6 +1387,7 @@ async function checkAuth(){
     state.soundEnabled = myProfile.sound_enabled !== false;
     state.novidadesVistas = Array.isArray(myProfile.novidades_vistas) ? myProfile.novidades_vistas : [];
     applyTheme(state.savedTheme);
+    guardarTema();
     state.columns = normalizarColunas(myProfile.kanban_columns) || JSON.parse(JSON.stringify(DEFAULT_COLUMNS));
     document.getElementById('user-name-display').textContent = state.myName;
     aplicarFonteNoMeuNome();
@@ -1375,6 +1418,7 @@ async function checkAuth(){
   } else {
     appEl.style.display = 'none';
     onbEl.classList.remove('show');
+    semConexaoEl.classList.remove('show');
     authEl.classList.add('show');
     document.getElementById('auth-sub').textContent = subtituloAuth();
     // Sem sessão não há o que proteger: quem entrar de novo com a senha antiga
@@ -1406,7 +1450,8 @@ async function saveOnboarding(){
   if(!name){errorEl.textContent = 'Digite seu nome.';errorEl.classList.add('show');return;}
   btn.disabled = true;
   btn.textContent = 'Salvando…';
-  const {error} = await sb.from('profiles').upsert({id: session.user.id, name, theme: 'vidro', updated_at: new Date().toISOString()});
+  // Sem o tema: o banco já nasce com 'vidro', e um perfil que existe guarda o dele.
+  const {error} = await sb.from('profiles').upsert({id: session.user.id, name, updated_at: new Date().toISOString()});
   btn.disabled = false;
   btn.textContent = 'Continuar';
   if(error){console.error(error);errorEl.textContent = 'Não deu para salvar seu nome. Confira a conexão e tente de novo.';errorEl.classList.add('show');return;}
@@ -1549,10 +1594,13 @@ function apiHeaders(){
   };
 }
 
+// O servidor não respondeu: não dá para dizer se a conta está conectada ou não.
+let googleSemResposta = false;
 async function loadGoogleSession(){
   if(!session) return false;
   try{
     const res = await fetch('/api/google/token', {headers: apiHeaders()});
+    googleSemResposta = res.status >= 500;
     if(!res.ok) return false;
     const data = await res.json();
     if(!data.connected){
@@ -1568,7 +1616,19 @@ async function loadGoogleSession(){
     gcalSyncToken = data.sync_token || null;
     gcalConnectedAt = data.connected_at ? new Date(data.connected_at).getTime() : null;
     return true;
-  }catch(e){ return false; }
+  }catch(e){ googleSemResposta = true; return false; }
+}
+
+// "Tentar de novo" da Agenda, quando a conexão com o Google não respondeu.
+async function reverGoogle(btn){
+  btn.disabled = true;
+  btn.textContent = 'Tentando…';
+  const ok = await loadGoogleSession();
+  updateGoogleStatusUI();
+  skipEntranceOnce = true;
+  render();
+  if(ok){ startGoogleSyncLoop(); runGoogleSync(); }
+  else if(googleSemResposta) showToast('Ainda sem resposta do Google. Tente daqui a pouco.', 'erro');
 }
 
 // Dias restantes até o Google derrubar sozinho a conexão (contas de teste — ver
@@ -1639,7 +1699,8 @@ async function gapi(path, options, retried){
       clearGoogleToken();
       stopGoogleSyncLoop();
       updateGoogleStatusUI();
-      showToast('A conexão com o Google expirou. Reconecte em Configurações.', 'erro');
+      safeRerender();
+      showToast('A conexão com o Google expirou. Conecte de novo na Agenda.', 'erro');
     }
     return null;
   }
@@ -1652,8 +1713,9 @@ async function gapi(path, options, retried){
 
 // Leva o usuário à tela de contas do Google. O backend monta a URL porque é ele
 // que assina o state com a identidade — o navegador só navega.
-async function connectGoogleCalendar(){
-  const btn = document.getElementById('google-cal-btn');
+async function connectGoogleCalendar(origem){
+  // Pelas Configurações vem o evento do clique; pela Agenda do celular, o botão.
+  const btn = origem instanceof HTMLElement ? origem : document.getElementById('google-cal-btn');
   if(btn){ btn.disabled = true; btn.textContent = 'Abrindo Google…'; }
   try{
     const res = await fetch('/api/google/start', {headers: apiHeaders()});
@@ -2157,6 +2219,7 @@ async function applyGoogleEvent(evt){
 // Devolve quantas tarefas foram enviadas.
 let gcalSyncFila = Promise.resolve();
 let gcalSyncNaFila = 0;
+let gcalUltimaOk = true; // a última busca chegou ao fim
 function runGoogleSync(opts){
   const o = opts || {};
   const envia = !!(o.full || o.push);
@@ -2166,10 +2229,12 @@ function runGoogleSync(opts){
   const passo = gcalSyncFila.then(async ()=>{
     if(!isGoogleConnected()) return 0;
     let enviadas = 0;
+    gcalUltimaOk = false;
     try{
       if(envia) enviadas = await syncAllTasksToGoogle();
       const completa = !!o.full || gcalCompletaVencida();
-      if(await pullFromGoogle({full: completa}) && completa) marcarGcalCompleta();
+      gcalUltimaOk = await pullFromGoogle({full: completa});
+      if(gcalUltimaOk && completa) marcarGcalCompleta();
     }catch(e){ console.error('[google sync]', e); }
     return enviadas;
   }).finally(()=>{ gcalSyncNaFila--; });
@@ -2207,6 +2272,9 @@ async function syncCalendarNow(){
   skipEntranceOnce = true;
   render();
 
+  // Desconectou no meio: o gapi já avisou.
+  if(!isGoogleConnected()) return;
+  if(!gcalUltimaOk){ showToast('Não deu para sincronizar com o Google. Tente de novo em instantes.', 'erro'); return; }
   const novas = state.tasks.length - before;
   showToast(novas > 0
     ? `${novas} nova${novas!==1?'s':''} tarefa${novas!==1?'s':''} do Google`
@@ -2219,6 +2287,8 @@ async function forceFullGoogleSync(){
   if(btn){ btn.disabled = true; btn.textContent = 'Sincronizando…'; }
   const n = await runGoogleSync({full: true});
   if(btn){ btn.disabled = false; btn.textContent = 'Sincronizar tudo agora'; }
+  if(!isGoogleConnected()) return;
+  if(!gcalUltimaOk){ showToast('Não deu para sincronizar com o Google. Tente de novo em instantes.', 'erro'); return; }
   showToast(`${n} tarefa${n!==1?'s':''} enviada${n!==1?'s':''} ao Google`);
 }
 
@@ -2331,6 +2401,9 @@ function checkAlarms(){
   // Aba aberta na virada do dia: "Hoje" continuava sendo ontem até algo mudar.
   const dia = isoDateFromTimestamp(Date.now());
   if(diaNaTela && diaNaTela !== dia){
+    // Na virada do mês, a Agenda que estava no mês de hoje continua no de hoje.
+    const mesDaTela = `${state.calDate.getFullYear()}-${String(state.calDate.getMonth() + 1).padStart(2, '0')}`;
+    if(!state.calSelectedDate && diaNaTela.startsWith(mesDaTela)) state.calDate = new Date();
     skipEntranceOnce = true;
     safeRerender();
     generateRoutineInstances();
@@ -2448,8 +2521,8 @@ function showAlarmBanner(task){
   el.className = 'alarm-banner';
   const showStopBtn = state.soundEnabled !== false;
   el.innerHTML = `
-    <div class="alarm-banner-icon">⏰</div>
-    <div class="alarm-banner-body">
+    <div class="alarm-banner-icon" aria-hidden="true">⏰</div>
+    <div class="alarm-banner-body" role="alert">
       <div class="alarm-banner-label">Está na hora</div>
       <div class="alarm-banner-title">${esc(task.title)}</div>
       ${task.client ? `<div class="alarm-banner-sub">${esc(task.client)}</div>` : ''}
@@ -2497,6 +2570,9 @@ function teardownRealtime(){
 }
 
 async function logout(){
+  const perdem = notasPendentes().length;
+  // No celular o "Sair" fica a um toque de distância na tela Mais.
+  if((perdem || celAtivo()) && !await confirmar(perdem ? 'Uma nota de projeto ainda não foi salva e se perde se você sair agora.' : 'Suas tarefas continuam salvas. É só entrar de novo.', {title: 'Sair da conta?', okLabel: 'Sair', danger: !!perdem})) return;
   if(chamada) await sairDaChamada({silencioso: true});
   teardownRealtime();
   stopAlarmChecker();
@@ -2718,7 +2794,9 @@ async function loadTasks(){
   const {data, error} = await sb.from('tasks').select('*').order('created_at', {ascending: true});
   // Falhou: fica o que já estava na tela, em vez de uma lista vazia que parece
   // "tudo feito". Quem chamou avisa.
-  if(error){console.error(error);render();return false;}
+  // safeRerender e não render: a lista também recarrega pelo realtime, e redesenhar
+  // com uma nota do projeto em edição apagava o que ainda não tinha sido salvo.
+  if(error){console.error(error);safeRerender();return false;}
   // A coluna kind vem do supabase/eventos_projeto.sql. Sem ela (ou sem nenhuma
   // tarefa para conferir) a opção "Evento" fica escondida em vez de falhar.
   if(data.length) state.temTipoEvento = 'kind' in data[0];
@@ -2744,7 +2822,7 @@ async function loadTasks(){
     owner_id: t.user_id,
     created: new Date(t.created_at).getTime()
   }));
-  render();
+  safeRerender();
 }
 
 async function createTaskRemote(data, opts){
@@ -2951,7 +3029,20 @@ async function deleteRoutineRemote(id){
   return true;
 }
 
-async function updateTaskRemote(id, data){
+// Uma gravação por vez em cada tarefa. Concluir e desfazer em seguida mandava dois
+// pedidos juntos, e o que chegasse por último ao banco ganhava, não o último toque.
+const filaDaTarefa = new Map();
+function naFilaDaTarefa(id, gravar){
+  const passo = (filaDaTarefa.get(id) || Promise.resolve()).then(gravar);
+  const fim = passo.catch(()=>{}).then(()=>{ if(filaDaTarefa.get(id) === fim) filaDaTarefa.delete(id); });
+  filaDaTarefa.set(id, fim);
+  return passo;
+}
+
+// so: grava apenas esses campos. Concluir ou adiar mandava a linha inteira e
+// desfazia o que outra pessoa do projeto tivesse acabado de mudar no resto.
+const CAMPOS_DE_STATUS = ['status', 'completed_at'];
+async function updateTaskRemote(id, data, so){
   const payload = {
     title: data.title,
     client: data.client || null,
@@ -2968,9 +3059,18 @@ async function updateTaskRemote(id, data){
   if('assigned_to' in data) payload.assigned_to = data.assigned_to || null;
   if('tags' in data) payload.tags = data.tags || [];
   if('kind' in data) payload.kind = data.kind === 'evento' ? 'evento' : 'tarefa';
-  const {error} = await sb.from('tasks').update(payload).eq('id', id);
+  if(so) Object.keys(payload).forEach(k=>{ if(!so.includes(k)) delete payload[k]; });
+  const {error} = await naFilaDaTarefa(id, ()=>sb.from('tasks').update(payload).eq('id', id));
   if(error){console.error(error);showToast('Não deu para atualizar. Tente de novo em instantes.', 'erro');return false;}
   return true;
+}
+
+// O realtime pode recarregar a lista entre gravar e receber a resposta: a tarefa
+// já está lá, e o push mostrava ela duas vezes.
+function guardarTarefaNova(t){
+  const ja = state.tasks.find(x=>x.id === t.id);
+  if(!ja) state.tasks.push(t);
+  return ja || t;
 }
 
 async function deleteTaskRemote(id){
@@ -4084,12 +4184,16 @@ function openProjectView(projectId){
   const outroLugar = state.currentProjectId !== projectId || state.view !== 'project';
   if(state.currentProjectId !== projectId) state.projCalSelectedDate = null;
   if(state.view !== 'project') state.viewBeforeProject = state.view;
+  // Sair do quadro no meio de "Selecionar várias" deixava a escolha ligada nas
+  // outras telas, onde não há barra para sair dela.
+  if(state.selecting){ state.selecting = false; state.selected.clear(); }
   if(outroLugar) state.projectTasksView = visaoProjetoSalva(projectId);
   state.currentProjectId = projectId;
   state.view = 'project';
   // Chegar num projeto (ou trocar de projeto) tem a transição da tela; clicar
   // no projeto em que já se está só redesenha.
-  if(outroLugar) trocarComTransicao(()=>render(), 'projeto', false);
+  if(outroLugar && celAtivo()) celEntrar(()=>render(), projectId);
+  else if(outroLugar) trocarComTransicao(()=>render(), 'projeto', false);
   else render();
   window.scrollTo(0,0);
 }
@@ -4112,7 +4216,10 @@ function scheduleProjectNotesSave(){
   notesSaveTimer = setTimeout(()=>{ notesSaveTimer = null; saveProjectNotes(); }, 900);
 }
 // Recarregar ou fechar a aba logo depois de digitar perdia o fim da nota.
-window.addEventListener('beforeunload', (e)=>{ if(notesSaveTimer){ flushNotesIfPending(); e.preventDefault(); } });
+window.addEventListener('beforeunload', (e)=>{
+  if(notesSaveTimer){ flushNotesIfPending(); e.preventDefault(); }
+  else if(notasPendentes().length) e.preventDefault();
+});
 document.addEventListener('visibilitychange', ()=>{ if(document.hidden) flushNotesIfPending(); });
 
 async function saveProjectNotes(){
@@ -4274,6 +4381,7 @@ if(document.fonts && document.fonts.ready) document.fonts.ready.then(()=>posicio
 // vídeo congelaria na captura) ou com um modal por cima, a troca é direta e
 // só a entrada anima.
 let trocaVtSeq = 0;
+let trocaAtual = null; // a transição em andamento, para poder pular
 function trocarComTransicao(mudar, tipo, volta){
   const reduzir = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   if(!document.startViewTransition || reduzir || chamada || document.visibilityState !== 'visible' || topOpenModal()){ mudar(); return; }
@@ -4283,11 +4391,13 @@ function trocarComTransicao(mudar, tipo, volta){
   if(volta) raiz.dataset.trocaVolta = ''; else delete raiz.dataset.trocaVolta;
   const limpar = ()=>{
     if(trocaVtSeq !== meu) return;
+    trocaAtual = null;
     delete raiz.dataset.troca;
     delete raiz.dataset.trocaVolta;
   };
   try{
     const t = document.startViewTransition(mudar);
+    trocaAtual = t;
     // Uma troca nova no meio de outra faz o navegador pular a antiga; não é erro.
     t.ready.catch(()=>{});
     t.updateCallbackDone.catch(()=>{});
@@ -4374,8 +4484,22 @@ function renderNotaUnicaProjeto(p, canEdit){
     </div>`;
 }
 
+function passaNosFiltrosDoProjeto(t){
+  const f = state.filter;
+  if(f.kanbanClient && t.client !== f.kanbanClient) return false;
+  if(f.kanbanTag && !taskHasTag(t, f.kanbanTag)) return false;
+  if(f.kanbanAssignee){
+    if(f.kanbanAssignee === 'unassigned'){ if(t.assigned_to) return false; }
+    else if(t.assigned_to !== f.kanbanAssignee) return false;
+  }
+  // O filtro de prazo some no calendário (a navegação por mês faz esse papel);
+  // aplicá-lo escondido deixaria o mês vazio sem explicação.
+  if(state.projectTasksView !== 'calendar' && f.kanbanDate && f.kanbanDate !== 'all' && !matchesDateFilter(t, f.kanbanDate)) return false;
+  return matchesKanbanSearch(t, f.kanbanSearch);
+}
+
 function renderProjectPage(){
-  const p = state.projects.find(x=>x.id===state.currentProjectId);
+  const p =state.projects.find(x=>x.id===state.currentProjectId);
   if(!p){
     return `<div class="view-header"><div><h1>Projeto não encontrado</h1></div></div>
       <div class="empty"><strong>Esse projeto não existe mais ou você não tem acesso.</strong><button class="btn-secondary" style="margin-top:12px;" onclick="voltarDoProjeto()">Voltar</button></div>`;
@@ -4411,19 +4535,7 @@ function renderProjectPage(){
   const filtrando = !!(state.filter.kanbanSearch || state.filter.kanbanClient || state.filter.kanbanTag || state.filter.kanbanAssignee
     || (!asCalendar && state.filter.kanbanDate && state.filter.kanbanDate !== 'all'));
   // O calendário mostra tarefas e eventos; o quadro filtra os eventos fora.
-  const filteredProjectTasks = projectItems.filter(t=>{
-    if(state.filter.kanbanClient && t.client !== state.filter.kanbanClient) return false;
-    if(state.filter.kanbanTag && !taskHasTag(t, state.filter.kanbanTag)) return false;
-    if(state.filter.kanbanAssignee){
-      if(state.filter.kanbanAssignee === 'unassigned'){ if(t.assigned_to) return false; }
-      else if(t.assigned_to !== state.filter.kanbanAssignee) return false;
-    }
-    // O filtro de prazo some no calendário (a navegação por mês faz esse papel);
-    // aplicá-lo escondido deixaria o mês vazio sem explicação.
-    if(!asCalendar && state.filter.kanbanDate && state.filter.kanbanDate !== 'all' && !matchesDateFilter(t, state.filter.kanbanDate)) return false;
-    if(!matchesKanbanSearch(t, state.filter.kanbanSearch)) return false;
-    return true;
-  });
+  const filteredProjectTasks = projectItems.filter(passaNosFiltrosDoProjeto);
 
   const avatares = people.slice(0, 4).map(pe=>avatarChip(pe.id === session.user.id ? {avatar_url: state.myAvatarUrl} : pe.profile, (pe.label || '?')[0])).join('');
   const excedente = people.length > 4 ? `<span class="member-avatar proj-avatar-mais">+${people.length - 4}</span>` : '';
@@ -4437,7 +4549,8 @@ function renderProjectPage(){
   };
   const abas = ordemAbasDoProjeto(p).map(key=>({key, label: ABAS_PROJETO[key], ...(extrasDaAba[key] || {})}));
 
-  const filtros = (asNotes || asInicio || asChat) ? '' : `
+  // No celular, a busca e os filtros vêm junto do quadro e do calendário (celular.js).
+  const filtros = (asNotes || asInicio || asChat || celAtivo()) ? '' : `
       <div class="proj-filtros">
         <div class="search-box">
           <svg class="search-box-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -4472,6 +4585,8 @@ function renderProjectPage(){
     corpo = renderProjectChat(p);
   } else if(!asCalendar && !mexe && projectTasks.length === 0){
     corpo = `<div class="glass proj-surface proj-vazio"><strong>Nenhuma tarefa neste projeto ainda.</strong>Quem edita o projeto cria as tarefas aqui; elas aparecem para você assim que forem criadas.</div>`;
+  } else if(celAtivo()){
+    corpo = asCalendar ? celProjetoAgenda(filteredProjectTasks, mexe) : celProjetoQuadro(mexe);
   } else if(asCalendar){
     corpo = `<div class="glass proj-surface">${renderProjectCalendar(p, filteredProjectTasks)}</div>
       ${state.projCalSelectedDate ? renderDayPanel(state.projCalSelectedDate, groupTasksByCalDate(filteredProjectTasks)[state.projCalSelectedDate] || [], {projectId: p.id, canEdit: mexe}) : ''}`;
@@ -5552,12 +5667,15 @@ function showToast(msg, type, acao){
     t.appendChild(b);
   }
   document.body.appendChild(t);
-  toastTimer = setTimeout(()=>{
+  // Com o foco ou o mouse no botão do aviso, ele espera a decisão.
+  const sumir = ()=>{
+    if(t.matches(':hover, :focus-within')){ toastTimer = setTimeout(sumir, 1500); return; }
     t.style.transition = 'opacity .25s ease, transform .25s ease';
     t.style.opacity = '0';
     t.style.transform = 'translate(-50%, 8px)';
     setTimeout(()=>t.remove(), 250);
-  }, acao ? 6000 : type === 'erro' ? 5000 : 2200);
+  };
+  toastTimer = setTimeout(sumir, acao ? 6000 : type === 'erro' ? 5000 : 2200);
 }
 
 /* --- Dialogos do app ------------------------------------------------------
@@ -5913,7 +6031,7 @@ function moverTarefas(desenhar){
 
 // Barra de progresso: o innerHTML recria a barra já no valor novo, e a
 // transição de largura do CSS nunca chegava a rodar.
-const BARRAS_SEL = '.meta-barra > span, .desafio-bar > span, .dash-meta-barra > span';
+const BARRAS_SEL = '.meta-barra > span, .desafio-bar > span, .dash-meta-barra > span, .cel-barra > span';
 function medirBarras(m){ return [...m.querySelectorAll(BARRAS_SEL)].map(b=>b.style.width); }
 function animarBarras(m, eram){
   const barras = [...m.querySelectorAll(BARRAS_SEL)];
@@ -5954,12 +6072,13 @@ async function concluirTarefa(e, id){
   t.status = fim.key;
   if(linha) linha.classList.add('concluindo');
   const [ok] = await Promise.all([
-    updateTaskRemote(id, t),
+    updateTaskRemote(id, t, CAMPOS_DE_STATUS),
     new Promise(r=>setTimeout(r, semMovimento() ? 0 : 520))
   ]);
   if(!ok){
     // updateTaskRemote já avisou.
-    Object.assign(t, era);
+    // A lista pode ter recarregado na espera: vale a tarefa que está nela agora.
+    Object.assign(state.tasks.find(x=>x.id === id) || t, era);
     render();
     return;
   }
@@ -5974,8 +6093,8 @@ async function desfazerConclusao(id, era){
   const agora = {status: t.status, completed_at: t.completed_at};
   Object.assign(t, era);
   render();
-  if(!await updateTaskRemote(id, t)){
-    Object.assign(t, agora);
+  if(!await updateTaskRemote(id, t, CAMPOS_DE_STATUS)){
+    Object.assign(state.tasks.find(x=>x.id === id) || t, agora);
     render();
     return;
   }
@@ -6004,7 +6123,10 @@ function desenharTela(){
     try{ selIni = ativo.selectionStart; selFim = ativo.selectionEnd; }catch(e){}
   }
 
-  if(state.view === 'dashboard') m.innerHTML = renderDashboard();
+  // No celular, as telas do dia a dia têm desenho próprio (celular.js).
+  const noCelular = celDesenhar();
+  if(noCelular !== null) m.innerHTML = noCelular;
+  else if(state.view === 'dashboard') m.innerHTML = renderDashboard();
   else if(state.view === 'kanban') m.innerHTML = renderKanban();
   else if(state.view === 'calendar') m.innerHTML = renderCalendar();
   else if(state.view === 'table') m.innerHTML = renderTable();
@@ -6027,6 +6149,7 @@ function desenharTela(){
   tornarClicaveisAcessiveis(m);
   if(state.view === 'project' && state.projectTasksView === 'chat') aposRenderChat();
   sincronizarCanaisChamada();
+  celDepoisDeDesenhar(sameView);
 
   if(focoId){
     const denovo = document.getElementById(focoId);
@@ -6606,16 +6729,8 @@ function colHandlePointerUp(){
 
   setTimeout(()=>{
     if(changed){
-      if(projectId){
-        const p = state.projects.find(x=>x.id===projectId);
-        const era = p && p.columns;
-        applyProjectColumnOrder(projectId, finalOrder);
-        skipEntranceOnce = true;
-        render();
-        persistProjectColumns(projectId, getProjectColumns(p)).then(ok=>{
-          if(!ok && p){ p.columns = era; skipEntranceOnce = true; render(); }
-        });
-      }else{
+      if(projectId) gravarOrdemDoProjeto(projectId, finalOrder);
+      else{
         const era = state.columns;
         applyColumnOrder(finalOrder);
         skipEntranceOnce = true;
@@ -6650,6 +6765,17 @@ function applyColumnOrder(orderedKeys){
   const reordered = orderedKeys.map(k=>byKey[k]).filter(Boolean);
   state.columns.forEach(c=>{ if(!reordered.includes(c)) reordered.push(c); });
   state.columns = reordered;
+}
+
+// A ordem que não foi salva não pode ficar na tela como se tivesse sido.
+async function gravarOrdemDoProjeto(projectId, ordem){
+  const p = state.projects.find(x=>x.id===projectId);
+  if(!p) return;
+  const era = p.columns;
+  applyProjectColumnOrder(projectId, ordem);
+  skipEntranceOnce = true;
+  render();
+  if(!await persistProjectColumns(projectId, getProjectColumns(p))){ p.columns = era; skipEntranceOnce = true; render(); }
 }
 
 function applyProjectColumnOrder(projectId, orderedKeys){
@@ -6728,7 +6854,7 @@ async function drop(e, status){
       cartaoSolto = {id, rect: new DOMRect(e.clientX - pegada.x, e.clientY - pegada.y, pegada.largura, pegada.altura)};
     }
     render();
-    const ok = await updateTaskRemote(id, task);
+    const ok = await updateTaskRemote(id, task, CAMPOS_DE_STATUS);
     if(!ok){task.status = prevStatus;task.completed_at = prevCompletedAt;render();}
     else if(task.completed_at !== prevCompletedAt) syncTaskToGoogle(task);
   }
@@ -7080,7 +7206,7 @@ function attachEvents(){
     window.scrollTo(0,0);
   };});
   const fs = document.getElementById('f-search');
-  if(fs) fs.oninput = (e)=>{state.filter.search = e.target.value;skipEntranceOnce=true;render();};
+  ligarBusca(fs, 'search');
   const fst = document.getElementById('f-status');
   if(fst) fst.onchange = (e)=>{state.filter.status = e.target.value;skipEntranceOnce=true;render();};
   const fc = document.getElementById('f-client');
@@ -7103,7 +7229,7 @@ function attachEvents(){
   const kfa = document.getElementById('kf-assignee');
   if(kfa) kfa.onchange = (e)=>{state.filter.kanbanAssignee = e.target.value;skipEntranceOnce=true;render();};
   const kfs = document.getElementById('kf-search');
-  if(kfs) kfs.oninput = (e)=>{state.filter.kanbanSearch = e.target.value;skipEntranceOnce=true;render();};
+  ligarBusca(kfs, 'kanbanSearch');
 
   document.querySelectorAll('.cal-cell[data-date]').forEach(cell=>{
     cell.addEventListener('click', (e)=>{
@@ -7131,6 +7257,22 @@ function renderTaskColorSwatches(){
     <button type="button" role="radio" aria-checked="${selectedTaskColor===c.id}" class="task-color-btn${corEhClara(c.hex) ? ' claro' : ''} ${selectedTaskColor===c.id?'selected':''}"
       style="--sw:${c.hex}" onclick="selectTaskColor('${c.id}')" title="${c.name}" aria-label="${c.name}"></button>
   `).join('');
+}
+
+// Redesenhar troca o campo de busca por outro igual. No meio de uma letra ainda
+// em composição (acento, corretor do teclado), o navegador escrevia ela de novo
+// no campo novo e a palavra saía com letras repetidas.
+function ligarBusca(campo, chave){
+  if(!campo) return;
+  const buscar = ()=>{
+    if(state.filter[chave] === campo.value) return;
+    state.filter[chave] = campo.value;
+    if(celAtivo()){ celBuscar(); return; }
+    skipEntranceOnce = true;
+    render();
+  };
+  campo.oninput = (e)=>{ if(!e.isComposing || celAtivo()) buscar(); };
+  campo.addEventListener('compositionend', buscar);
 }
 
 function selectTaskColor(id){
@@ -7566,7 +7708,7 @@ let retratoModal = null;
 function retratarModal(){
   const v = id=>{ const el = document.getElementById(id); return el.type === 'checkbox' ? el.checked : el.value; };
   return JSON.stringify([
-    ['m-title', 'm-client', 'm-status', 'm-date', 'm-time', 'm-priority', 'm-project', 'm-assignee', 'm-notes', 'm-tag-input', 'm-repeat', 'comment-input'].map(v),
+    ['m-title', 'm-client', 'm-status', 'm-date', 'm-time', 'm-priority', 'm-project', 'm-assignee', 'm-notes', 'm-tag-input', 'm-repeat', 'm-gcal', 'comment-input'].map(v),
     selectedTaskColor, selectedTaskTags, tipoItemModal
   ]);
 }
@@ -7580,6 +7722,33 @@ async function podeDescartarModal(){
 
 async function closeModal(){
   if(await podeDescartarModal()) fecharModalTarefa();
+}
+
+// O mesmo cuidado nas outras folhas com campo. No celular, tocar fora, arrastar
+// para baixo e o voltar do aparelho fecham sem querer com muito mais facilidade.
+const camposDaFolha = (id)=>[...document.querySelectorAll(`#${id} input, #${id} select, #${id} textarea`)].map(el=>el.type === 'checkbox' ? el.checked : el.value);
+const RETRATO_FOLHA = {
+  'settings-modal': ()=>[document.getElementById('s-name').value, document.getElementById('s-sound').checked, document.getElementById('s-hide-date-done').checked, currentTheme, rascunhoNome],
+  'column-modal': ()=>[camposDaFolha('column-modal'), selectedColumnColor],
+  'routine-modal': ()=>[camposDaFolha('routine-modal'), [...document.querySelectorAll('#rt-days .selected')].map(b=>b.dataset.day)],
+  // Numa meta nova, só ter escolhido o tipo ou o prazo não é trabalho a perder.
+  'meta-modal': ()=>{ const r = metaRascunho; return !r || metaEditandoId ? r : [r.title, r.why, r.unit, r.start, r.target, r.steps.map(s=>s.t)]; }
+};
+const FECHAR_FOLHA = {
+  'settings-modal': ()=>closeSettings(),
+  'column-modal': ()=>closeColumnModal(),
+  'routine-modal': ()=>closeRoutineModal(),
+  'meta-modal': ()=>fecharNovaMeta()
+};
+const retratosDasFolhas = {};
+function retratarFolha(id){ retratosDasFolhas[id] = JSON.stringify(RETRATO_FOLHA[id]()); }
+
+// X, Cancelar, fundo, Esc e voltar passam por aqui; salvar fecha direto.
+async function sairDaFolha(id){
+  if(JSON.stringify(RETRATO_FOLHA[id]()) !== retratosDasFolhas[id]
+    && !await confirmar('O que você mudou aqui se perde.', {title: 'Descartar as alterações?', okLabel: 'Descartar'})) return false;
+  FECHAR_FOLHA[id]();
+  return true;
 }
 
 function fecharModalTarefa(){
@@ -7721,7 +7890,7 @@ async function salvarTarefaDoModal(title){
     }
   }else{
     const newTask = await createTaskRemote(data);
-    if(newTask){state.tasks.push(newTask);savedTask = newTask;}
+    if(newTask) savedTask = guardarTarefaNova(newTask);
   }
   // Falhou: mantém o modal aberto com o que foi digitado. Antes ele fechava e
   // o "Tarefa criada" cobria o toast de erro — falha com cara de sucesso.
@@ -7759,19 +7928,21 @@ async function deleteTask(){
 // DOM é a ordem de empilhamento, então o último aberto é o de cima.
 const FECHAR_MODAL = {
   'modal': ()=>closeModal(),
-  'settings-modal': ()=>closeSettings(),
-  'column-modal': ()=>closeColumnModal(),
-  'routine-modal': ()=>closeRoutineModal(),
+  'settings-modal': ()=>sairDaFolha('settings-modal'),
+  'column-modal': ()=>sairDaFolha('column-modal'),
+  'routine-modal': ()=>sairDaFolha('routine-modal'),
   'status-modal': ()=>closeStatusModal(),
   'projects-modal': ()=>closeProjectsModal(),
   'config-projeto': ()=>fecharConfigProjeto(),
-  'meta-modal': ()=>fecharNovaMeta(),
+  'meta-modal': ()=>sairDaFolha('meta-modal'),
   'metas-intro-modal': ()=>fecharApresentacaoMetas(),
   'metas-historico-modal': ()=>fecharHistoricoMetas(),
   'chamada-previa': ()=>fecharPreviaChamada(),
   'projeto-rapido': ()=>fecharProjetoRapido(),
   'canal-rapido': ()=>fecharCanalRapido(),
   'icone-projeto': ()=>fecharIconeProjeto(),
+  'cel-captura': ()=>celFecharCaptura(),
+  'cel-folha': ()=>celFecharFolha(),
   'confirm-modal': ()=>resolveDialog(null)
 };
 const SALVAR_MODAL = {
@@ -7779,6 +7950,7 @@ const SALVAR_MODAL = {
   'column-modal': ()=>saveColumn(),
   'routine-modal': ()=>saveRoutineModal(),
   'meta-modal': ()=>avancarMeta(),
+  'cel-captura': ()=>celSalvarCaptura(),
   'confirm-modal': ()=>submitDialog()
 };
 
@@ -7964,6 +8136,7 @@ function setDesafioAba(aba){
   try{ localStorage.setItem('desafioAba', aba); }catch(e){}
   render();
   window.scrollTo(0,0);
+  document.getElementById('main').scrollTop = 0; // no celular quem rola é o main
 }
 
 function isDesafioOwner(){
@@ -8334,7 +8507,17 @@ async function deleteDesafioEntry(id){
     state.desafio.entries.splice(idx, 0, removido);
     desafioRerender();
     showToast('Não deu pra apagar', 'erro');
+    return;
   }
+  // O × fica ao lado de tudo que se toca nessas listas, e apagava sem volta.
+  showToast('Apagado', null, {rotulo: 'Desfazer', fazer: async ()=>{
+    // Só o que está preenchido: a cópia da tela troca vazio por '', que o banco recusa.
+    const linha = Object.fromEntries(Object.entries(removido).filter(([, v])=>v !== null && v !== ''));
+    const {error: erroVolta} = await sb.from('challenge_entries').insert({...linha, user_id: session.user.id});
+    if(erroVolta){ console.error(erroVolta); showToast('Não deu pra trazer de volta', 'erro'); return; }
+    if(!state.desafio.entries.some(x=>x.id === id)) state.desafio.entries.splice(Math.min(idx, state.desafio.entries.length), 0, removido);
+    desafioRerender();
+  }});
 }
 
 function desafioOnEnter(e, kind){
@@ -9110,6 +9293,7 @@ function setSaudeAba(aba){
   state.saude.aba = aba;
   render();
   window.scrollTo(0,0);
+  document.getElementById('main').scrollTop = 0;
   const el = document.getElementById(`saude-aba-${aba}`);
   if(el) el.focus({preventScroll: true});
 }
@@ -10659,7 +10843,7 @@ function desenharIntegracoes(){
       <div class="set-integracao">
         <div class="set-integracao-topo"><h4 class="set-sub-titulo">Saúde do celular</h4></div>
         <p class="set-painel-desc">Antes de conectar, abra a Saúde e veja o que fica guardado.</p>
-        <div class="set-integracao-acoes"><button class="btn-secondary" onclick="closeSettings();goSaude()">Abrir a Saúde</button></div>
+        <div class="set-integracao-acoes"><button class="btn-secondary" onclick="sairDaFolha('settings-modal').then(saiu=>saiu && goSaude())">Abrir a Saúde</button></div>
       </div>`;
     return;
   }
@@ -11123,7 +11307,7 @@ function abrirMeta(id){
   state.view = 'meta';
   state.selecting = false;
   state.selected.clear();
-  render();
+  celEntrar(()=>render());
   window.scrollTo(0, 0);
 }
 
@@ -11185,6 +11369,7 @@ function abrirNovaMeta(){
   if(state.metas.precisaSql){ showToast('Falta rodar o supabase/metas.sql no Supabase.', 'erro'); return; }
   metaEditandoId = null;
   metaRascunho = novoRascunhoMeta();
+  retratarFolha('meta-modal');
   metaPasso = 0;
   metaDirecao = 1;
   renderMetaWizard();
@@ -11196,6 +11381,7 @@ function editarMeta(id){
   if(!g) return;
   metaEditandoId = id;
   metaRascunho = rascunhoDaMeta(g);
+  retratarFolha('meta-modal');
   metaPasso = 0;
   metaDirecao = 1;
   renderMetaWizard();
@@ -11535,7 +11721,7 @@ function avancarMeta(){
 
 function voltarMeta(){
   if(!metaRascunho) return;
-  if(metaPasso === 0){ fecharNovaMeta(); return; }
+  if(metaPasso === 0){ sairDaFolha('meta-modal'); return; }
   metaPasso--;
   metaDirecao = -1;
   renderMetaWizard();
@@ -11794,8 +11980,10 @@ async function apagarRegistroMeta(goalId, regId){
   if(!g) return;
   const {error} = await sb.from('goal_entries').delete().eq('id', regId);
   if(error){ console.error(error); showToast('Não deu para apagar o registro. Tente de novo em instantes.', 'erro'); return; }
+  const era = metaRegistros(g).find(r=>r.id === regId);
   state.metas.registros[g.id] = metaRegistros(g).filter(r=>r.id !== regId);
   metaRerender();
+  if(era) showToast('Registro apagado', null, {rotulo: 'Desfazer', fazer: async ()=>{ if(await gravarRegistroMeta(g, era.date, era.value)) metaRerender(); }});
 }
 
 async function alternarDiaHabito(goalId, iso){
@@ -11821,7 +12009,7 @@ async function alternarDiaHabito(goalId, iso){
   setTimeout(()=>{ const b = document.querySelector(`${veioDoCalendario ? '.meta-cal-dia' : '.meta-dia'}[data-dia="${iso}"]`); if(b) b.focus(); }, 30);
 }
 
-async function salvarEtapasMeta(g, novas, msgErro){
+async function salvarEtapasMeta(g, novas, msgErro, semConcluir){
   const antes = g.steps;
   g.steps = novas;
   metaRerender();
@@ -11830,7 +12018,7 @@ async function salvarEtapasMeta(g, novas, msgErro){
     metaRerender();
     return false;
   }
-  await concluirSeNoAlvo(g);
+  if(!semConcluir) await concluirSeNoAlvo(g);
   return true;
 }
 
@@ -11856,7 +12044,16 @@ async function adicionarEtapa(goalId){
 async function tirarEtapa(goalId, stepId){
   const g = metaPorId(goalId);
   if(!g) return;
-  await salvarEtapasMeta(g, g.steps.filter(s=>s.id !== stepId), 'Não deu para apagar a etapa. Tente de novo em instantes.');
+  const i = g.steps.findIndex(s=>s.id === stepId);
+  if(i < 0) return;
+  const era = g.steps[i];
+  // Apagar a última que faltava não é chegar lá: a meta era dada por concluída.
+  if(!await salvarEtapasMeta(g, g.steps.filter(s=>s.id !== stepId), 'Não deu para apagar a etapa. Tente de novo em instantes.', true)) return;
+  showToast('Etapa apagada', null, {rotulo: 'Desfazer', fazer: ()=>{
+    const com = g.steps.filter(s=>s.id !== era.id);
+    com.splice(i, 0, era);
+    salvarEtapasMeta(g, com, 'Não deu para trazer a etapa de volta. Tente de novo em instantes.', true);
+  }});
 }
 
 /* ---------- página da meta ---------- */
@@ -12217,8 +12414,8 @@ function renderMetasMobile(){
 
 const DATA_CONCLUSAO = new Intl.DateTimeFormat(LOCALE_APP, {day: 'numeric', month: 'short', year: 'numeric'});
 
-function abrirHistoricoMetas(){
-  closeSettings();
+async function abrirHistoricoMetas(){
+  if(!await sairDaFolha('settings-modal')) return;
   const concluidas = state.metas.lista
     .filter(g=>g.status === 'concluida')
     .sort((a, b)=>(b.completedAt || '').localeCompare(a.completedAt || ''));
@@ -12507,7 +12704,9 @@ async function carregarNotasProjeto(pid){
     if(semTabela) console.warn('Notas do projeto: a tabela project_notes não foi encontrada (rode supabase/notas_projeto.sql). Usando a nota única.', error);
     else showToast('Não deu para carregar as notas. Confira a conexão e tente de novo.', 'erro');
   }else{
-    const lista = (data || []).map(notaProjetoLinha);
+    // A nota que ainda não chegou ao banco fica com o texto daqui: o de lá é o
+    // antigo, e trazer ele apagava o que a pessoa escreveu sem conexão.
+    const lista = (data || []).map(notaProjetoLinha).map(x=>(anterior && anterior.lista.find(a=>a.id === x.id && a.pendente)) || x);
     const aberta = anterior && lista.some(x=>x.id === anterior.aberta) ? anterior.aberta : (lista[0] ? lista[0].id : null);
     state.notasProjeto[pid] = {lista, semTabela: false, aberta, lendo: !!(anterior && anterior.lendo && aberta === anterior.aberta)};
     ligarRealtimeNotas();
@@ -12602,6 +12801,58 @@ async function excluirNotaProjeto(id){
   showToast('Nota apagada');
 }
 
+// pendente: o texto daqui ainda não está no banco. falhou: já tentou e não foi.
+const NOTA_NAO_SALVOU = 'Ainda não salvou. Tentando de novo…';
+let notasPendentesTimer = null;
+let notasPendentesEspera = 10000;
+
+async function gravarNota(nota){
+  const {title, body} = nota;
+  const agora = new Date().toISOString();
+  nota.pendente = true;
+  const {error} = await sb.from('project_notes').update({title, body, updated_at: agora}).eq('id', nota.id);
+  if(error){
+    console.error(error);
+    nota.falhou = true;
+    if(!notasPendentesTimer){
+      notasPendentesTimer = setTimeout(tentarNotasPendentes, notasPendentesEspera);
+      notasPendentesEspera = Math.min(notasPendentesEspera * 2, 120000);
+    }
+    return false;
+  }
+  // Escreveu mais durante a espera: a próxima gravação leva o resto.
+  if(nota.title === title && nota.body === body) nota.pendente = false;
+  nota.falhou = false;
+  nota.updated = agora;
+  notasPendentesEspera = 10000;
+  return true;
+}
+
+function notasPendentes(){
+  return Object.values(state.notasProjeto).flatMap(n=>n.lista || []).filter(x=>x.falhou);
+}
+
+async function tentarNotasPendentes(){
+  clearTimeout(notasPendentesTimer);
+  notasPendentesTimer = null;
+  const lista = notasPendentes();
+  if(!lista.length || !session) return;
+  for(const nota of lista) await gravarNota(nota);
+  if(!notasPendentes().length) showToast('Notas salvas');
+  const el = document.getElementById('project-notes-editor');
+  const aberta = el && lista.find(x=>x.id === el.dataset.nota);
+  if(aberta) mostrarNotaPendente(aberta);
+}
+window.addEventListener('online', tentarNotasPendentes);
+
+function mostrarNotaPendente(nota){
+  const el = document.getElementById('project-notes-editor');
+  const indicator = document.getElementById('notes-save-indicator');
+  if(!indicator || !el || el.dataset.nota !== nota.id) return;
+  indicator.textContent = nota.falhou ? NOTA_NAO_SALVOU : 'Salvo automaticamente';
+  indicator.classList.toggle('erro', !!nota.falhou);
+}
+
 async function salvarNotaProjeto(el){
   const n = notasDoProjetoAtual();
   const nota = n && n.lista.find(x=>x.id === el.dataset.nota);
@@ -12609,21 +12860,19 @@ async function salvarNotaProjeto(el){
   const tituloEl = document.getElementById('project-note-title');
   const title = tituloEl ? tituloEl.value.slice(0, 160) : nota.title;
   const body = sanitizeNotesHtml(el.innerHTML);
-  const agora = new Date().toISOString();
   // Na memória antes do banco: durante a espera a nota ainda parecia vazia, e
   // "Nova nota" reaproveitava ela por cima do que tinha acabado de ser escrito.
   // E, se não salvar, o texto continua na tela ao voltar para a aba.
   nota.title = title;
   nota.body = body;
-  const {error} = await sb.from('project_notes').update({title, body, updated_at: agora}).eq('id', nota.id);
-  const indicator = document.getElementById('notes-save-indicator');
-  if(error){
-    console.error(error);
-    if(indicator){ indicator.textContent = 'Não salvou — edite de novo'; indicator.classList.add('erro'); }
-    showToast('A nota não foi salva. Confira a conexão e edite de novo.', 'erro');
+  const jaFalhava = nota.falhou;
+  if(!await gravarNota(nota)){
+    mostrarNotaPendente(nota);
+    if(!jaFalhava) showToast('A nota ainda não foi salva. O app tenta de novo sozinho; deixe ele aberto.', 'erro');
     return;
   }
-  nota.updated = agora;
+  const indicator = document.getElementById('notes-save-indicator');
+  if(indicator) indicator.classList.remove('erro');
   // A lista ao lado acompanha o título e a prévia sem redesenhar o editor.
   const item = document.querySelector(`.pn-item[data-nota="${nota.id}"]`);
   if(item){
@@ -12702,7 +12951,7 @@ function renderNotasProjeto(p, canEdit, n){
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
           </button>
         </div>
-        <span id="notes-save-indicator" class="proj-notas-salvo" role="status">Salvo automaticamente</span>
+        <span id="notes-save-indicator" class="proj-notas-salvo ${nota.falhou ? 'erro' : ''}" role="status">${nota.falhou ? NOTA_NAO_SALVOU : 'Salvo automaticamente'}</span>
         <button class="pn-apagar" onclick="excluirNotaProjeto('${nota.id}')" title="Apagar nota" aria-label="Apagar nota">
           <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
         </button>
@@ -18908,4 +19157,5 @@ function fecharAvisoChamada(){
 
 watchModalFocus();
 capturarConviteDaUrl();
+try{ applyTheme(localStorage.getItem('temaSalvo') || 'vidro'); }catch(e){}
 checkAuth();

@@ -4,3 +4,9 @@
 !.env.example
 .vercel
 node_modules/
+# Restos de ferramentas locais. A pasta do Playwright guarda cópias de páginas com
+# dados pessoais.
+.playwright-mcp/
+.searchoclock/
+.impeccable/review/
+.impeccable/questions/
