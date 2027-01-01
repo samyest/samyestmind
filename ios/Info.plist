@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Site</key>
+	<string>$(SITE)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Para mostrar seus passos, sono, batimentos, peso e treinos na área Saúde do samyest.mind. O app só lê, e você pode desligar quando quiser.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Para você fotografar uma refeição ou anexar uma foto.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Para gravar o som quando você anexa um vídeo.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>Fundo</string>
+	</dict>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Janela</string>
+					<key>UISceneDelegateClassName</key>
+					<string>$(PRODUCT_MODULE_NAME).Janela</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+</dict>
+</plist>

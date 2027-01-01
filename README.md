@@ -215,6 +215,11 @@ quem ela liberar.
   `build-tools;36.0.0`. Com `JAVA_HOME` e `ANDROID_HOME` definidos, rode
   `gradle assembleDebug` dentro de `android/`. O `-Psite=<endereço>` troca o site que a
   versão de teste abre; a de publicação sempre abre o de verdade.
+- **Aplicativo de iPhone (RFC 0012, em teste):** fica em `ios/` e precisa só do Xcode. Para pôr
+  no próprio iPhone: entre com a conta Apple em **Xcode → Settings → Accounts**, ligue o celular
+  pelo cabo, ative **Ajustes → Privacidade e Segurança → Modo de Desenvolvedor**, abra
+  `ios/samyestmind.xcodeproj`, escolha sua equipe em **Signing & Capabilities** e toque em ▶. Com
+  conta grátis o app vence em 7 dias; é só repetir.
 
 ### Como funciona
 
