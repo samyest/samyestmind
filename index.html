@@ -299,6 +299,13 @@
             </div>
             <button class="btn-danger" onclick="logout()">Sair</button>
           </div>
+          <div class="set-linha">
+            <div class="set-linha-texto">
+              <div class="set-linha-titulo">Excluir conta</div>
+              <div class="set-linha-desc">Apaga a conta e os seus dados de vez.</div>
+            </div>
+            <button class="btn-danger" onclick="abrirExcluirConta()">Excluir</button>
+          </div>
           <a class="set-link" href="/privacidade.html" target="_blank" rel="noopener">Política de privacidade</a>
         </section>
 
@@ -970,6 +977,29 @@
     <button type="button" class="modal-close modal-rapido-fechar" onclick="fecharIconeProjeto()" aria-label="Fechar">
       <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
+  </form>
+</div>
+
+<!-- Excluir a conta (RFC 0013). A lista sai de abrirExcluirConta() no script.js.
+     O fechar vem primeiro para o teclado do celular não subir por cima da lista. -->
+<div class="modal-bg" id="excluir-conta" role="dialog" aria-modal="true" aria-labelledby="excluir-conta-titulo" aria-describedby="excluir-conta-texto">
+  <form class="modal modal-rapido" onsubmit="event.preventDefault();excluirConta()" novalidate>
+    <button type="button" class="modal-close modal-rapido-fechar" onclick="fecharExcluirConta()" aria-label="Fechar">
+      <svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+    </button>
+    <div class="modal-rapido-corpo">
+      <h2 class="modal-rapido-titulo" id="excluir-conta-titulo">Excluir sua conta?</h2>
+      <p class="modal-rapido-texto" id="excluir-conta-texto">É na hora e não dá para desfazer.</p>
+      <ul class="excluir-lista" id="excluir-conta-lista"></ul>
+      <input type="email" id="excluir-conta-email" name="email" autocomplete="username" hidden>
+      <label class="excluir-rotulo" for="excluir-conta-senha">Sua senha, para confirmar</label>
+      <input type="password" class="input modal-rapido-campo" id="excluir-conta-senha" name="password" autocomplete="current-password" spellcheck="false" maxlength="200" aria-describedby="excluir-conta-erro" oninput="digitarSenhaExcluir()">
+      <p class="modal-rapido-erro" id="excluir-conta-erro" role="alert" hidden></p>
+    </div>
+    <div class="modal-rapido-acoes">
+      <button type="button" class="btn-secondary" id="excluir-conta-cancelar" onclick="fecharExcluirConta()">Cancelar</button>
+      <button type="submit" class="btn-danger excluir-ok" id="excluir-conta-ok" disabled>Excluir conta</button>
+    </div>
   </form>
 </div>
 
