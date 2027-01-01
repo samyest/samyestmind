@@ -5741,6 +5741,9 @@ function watchModalFocus(){
       } else if(!aberto && marcado){
         delete modal.dataset.focusTracked;
         const {el: anterior, marca} = modalFocusStack.pop() || {};
+        // A ação escolhida na folha já pôs o cursor num campo da tela: fica lá.
+        const agora = document.activeElement;
+        if(campoDeTexto(agora) && !modal.contains(agora)) return;
         if(anterior && document.contains(anterior)) anterior.focus();
         else devolverFoco(marca);
       }
@@ -8465,6 +8468,7 @@ async function addDesafioEntry(kind){
   desafioRerender();
   showToast({peso:'Peso registrado', cintura:'Cintura registrada', freela:'Freela lançado', vaga:'Vaga adicionada', meta:'Meta criada'}[kind]);
   if(kind === 'peso') desafioMarcarSozinho('pesar');
+  return e;
 }
 
 async function setDesafioVagaStatus(id, status){
@@ -8954,7 +8958,8 @@ function renderComidaDoDia(c){
     </div>`;
 }
 
-function renderDesafioComida(){
+// semResumo: no celular, a Saúde já mostra as metas do dia num cartão próprio.
+function renderDesafioComida(semResumo){
   const hoje = todayIso();
   const comidas = desafioDoTipo('comida').filter(c=>c.date === hoje);
   const kcal = comidas.reduce((s, c)=>s + (c.value || 0), 0);
@@ -8991,16 +8996,16 @@ function renderDesafioComida(){
         <h2 class="panel-title">Comida</h2>
         <div class="panel-hint">estimativa</div>
       </div>
-      <div class="desafio-macros">
+      ${semResumo ? '' : `<div class="desafio-macros">
         <div>
           <div class="desafio-meta-line"><strong>${desafioNum(prot)}g</strong><span>de ${alvo.proteina}g de proteína</span></div>
           ${renderDesafioBarra(prot / alvo.proteina)}
         </div>
-        <div>
+        <div data-kcal>
           <div class="desafio-meta-line"><strong>${desafioNum(kcal)}</strong><span>de ${desafioNum(alvo.kcal)} kcal</span></div>
           ${renderDesafioBarra(kcal / alvo.kcal)}
         </div>
-      </div>
+      </div>`}
       ${renderFotoRefeicao()}
       <div class="desafio-form">
         <input class="input" id="desafio-comida" value="${esc(state.desafio.comidaTexto)}" placeholder="Ex: 3 ovos + 1 banana" aria-label="O que você comeu" autocomplete="off" oninput="desafioComidaInput(this)" onkeydown="desafioComidaKeydown(event)">
@@ -9290,8 +9295,11 @@ function goSaude(){
 
 // O render() refaz as abas: sem devolver o foco, quem usa teclado volta ao topo.
 function setSaudeAba(aba){
+  const era = state.saude.aba;
   state.saude.aba = aba;
+  if(celAtivo()) skipEntranceOnce = true;
   render();
+  if(celAtivo()) celSaudeTrocouAba(era, aba);
   window.scrollTo(0,0);
   document.getElementById('main').scrollTop = 0;
   const el = document.getElementById(`saude-aba-${aba}`);
@@ -9362,7 +9370,7 @@ async function atualizarDiasSaude(){
   const {data, error} = await sb.from('saude_dias').select('*').gte('day', desafioAddDays(todayIso(), -1));
   if(error){ console.error(error); return; }
   (data || []).forEach(d=>{ state.saude.dias[d.day] = d; });
-  [['saude-relogio', renderSaudeRelogio], ['saude-dicas', renderSaudeDicasHoje]].forEach(([id, desenhar])=>{
+  [['saude-relogio', renderSaudeRelogio], ['saude-dicas', renderSaudeDicasHoje], ['cel-saude-resumo', celSaudeResumo]].forEach(([id, desenhar])=>{
     const cartao = document.getElementById(id);
     if(!cartao) return;
     const novo = document.createElement('div');
@@ -9592,7 +9600,7 @@ async function adicionarFotoAoDia(id){
   if(!saida || semMovimento()) return;
   // O prato vai para a barra de calorias, e as barras crescem quando ele chega.
   const alvos = barras();
-  const alvo = alvos[1];
+  const alvo = alvos.find(b=>b.closest('[data-kcal]'));
   if(!alvo) return;
   const r = alvo.getBoundingClientRect();
   voarFoto(`soma-${id}`, saida.el, saida.rect, {left: r.right - 11, top: r.top + r.height / 2 - 11, width: 22, height: 22}, '50%', '50%');
@@ -10535,7 +10543,8 @@ function saudeHoras(min){
 
 // Tudo o que vem do relógio fica junto: chega de uma vez e troca de uma vez.
 function renderSaudeRelogio(){
-  const d = state.saude.dias[todayIso()];
+  if(celAtivo()) return celSaudeRelogio();
+  const d =state.saude.dias[todayIso()];
   return `
     <div class="saude-coluna" id="saude-relogio" data-versao="${esc(d ? `${d.day} ${d.updated_at || ''}` : todayIso())}">
       ${renderSaudeMovimento()}${renderSaudeSono()}${renderSaudeCoracao()}
@@ -10614,6 +10623,8 @@ function saudeFigura(g){
 
 // O alvo é a coluna inteira, não a barra: com 30 dias ela tem poucos pixels.
 function lerGrafSaude(ev, saiu){
+  // Levantar o dedo também é "sair", e o valor sumia antes de dar para ler.
+  if(saiu && ev.pointerType === 'touch') return;
   const fig = ev.currentTarget;
   const saida = fig.querySelector('output');
   const colunas = [...fig.querySelectorAll('.saude-graf-area > span')];
@@ -10651,9 +10662,15 @@ const SAUDE_TENDENCIAS = [
 ];
 
 function renderSaudeTendencia(t, dias){
+  const g = dadosDaTendencia(t, dias);
+  return g ? saudeFigura(g) : '';
+}
+
+// O que o gráfico precisa, pronto para desenhar. null: ainda não há o que mostrar.
+function dadosDaTendencia(t, dias){
   const lidos = dias.map(iso=>({iso, v: state.saude.dias[iso] && saudeTem(state.saude.dias[iso][t.key]) ? Number(state.saude.dias[iso][t.key]) : null}));
   const valores = lidos.filter(l=>l.v !== null).map(l=>l.v);
-  if(valores.length < 2) return '';
+  if(valores.length < 2) return null;
   // Hoje ainda não terminou: entra no gráfico, mas não na média. A noite, sim.
   const media = (ini, fim)=>{
     const l = lidos.slice(ini, fim).filter(x=>x.v !== null).map(x=>x.v);
@@ -10666,7 +10683,7 @@ function renderSaudeTendencia(t, dias){
   const min = t.ponto ? menor - 2 : 0, max = Math.max(t.ponto ? maior + 2 : maior, meta) || 1;
   const pct = (v)=>(v - min) / (max - min) * 100;
   const dif = semana && anterior ? Math.round((semana / anterior - 1) * 100) : null;
-  return saudeFigura({
+  return {
     nome: t.nome,
     padrao: semana === null ? `${valores.length} dias` : `média ${t.fmt(semana)}`,
     resumo: `${t.nome}, últimos ${dias.length} dias: de ${t.fmt(menor)} a ${t.fmt(maior)}`,
@@ -10678,20 +10695,27 @@ function renderSaudeTendencia(t, dias){
     }),
     eixo: [desafioFmt(dias[0]), ...(t.ponto ? [`${desafioNum(menor)} a ${desafioNum(maior)}`] : []), 'Hoje'],
     nota: dif === null ? '' : dif === 0 ? 'Igual à semana anterior' : `${Math.abs(dif)}% ${dif > 0 ? 'acima' : 'abaixo'} da semana anterior`
-  });
+  };
 }
 
+const saudeDiasDoMes = ()=>Array.from({length: 30}, (_, n)=>desafioAddDays(todayIso(), n - 29));
+
 function renderSaudeTendencias(){
-  const dias = Array.from({length: 30}, (_, n)=>desafioAddDays(todayIso(), n - 29));
+  const dias = saudeDiasDoMes();
   const graficos = SAUDE_TENDENCIAS.map(t=>renderSaudeTendencia(t, dias)).join('');
   if(!graficos.trim()) return '';
-  const cel = (d, k, f)=>`<td>${saudeTem(d[k]) ? f(d[k]) : '—'}</td>`;
-  const num = (v)=>desafioNum(v);
   return `
     <div class="glass panel saude-larga">
       <div class="panel-head"><h2 class="panel-title">Últimos 30 dias</h2><div class="panel-hint">médias dos últimos 7 dias</div></div>
       <div class="saude-grafs">${graficos}</div>
-      <details class="saude-numeros">
+      ${renderSaudeNumeros(dias)}
+    </div>`;
+}
+
+function renderSaudeNumeros(dias){
+  const cel = (d, k, f)=>`<td>${saudeTem(d[k]) ? f(d[k]) : '—'}</td>`;
+  const num = (v)=>desafioNum(v);
+  return `<details class="saude-numeros">
         <summary>Ver os números de cada dia</summary>
         <div class="saude-tabela-wrap" tabindex="0" role="region" aria-label="Números de cada dia"><table class="saude-tabela">
           <thead><tr>${['Dia', 'Passos', 'Ativas (kcal)', 'Exercício (min)', 'Sono', 'Repouso (bpm)', 'Média (bpm)', 'Menor e maior', 'Variab. (ms)', 'Peso (kg)'].map(t=>`<th scope="col">${t}</th>`).join('')}</tr></thead>
@@ -10700,8 +10724,7 @@ function renderSaudeTendencias(){
             return `<tr${iso === todayIso() ? ' class="hoje"' : ''}><th scope="row">${iso === todayIso() ? 'Hoje' : desafioFmt(iso)}</th>${cel(d, 'passos', num)}${cel(d, 'kcal_ativas', num)}${cel(d, 'exercicio_min', num)}${cel(d, 'sono_min', saudeHoras)}${cel(d, 'fc_repouso', num)}${cel(d, 'fc_media', num)}${cel(d, 'fc_min', v=>`${num(v)} a ${num(d.fc_max)}`)}${cel(d, 'vfc_ms', num)}${cel(d, 'peso_kg', v=>desafioNum(v, 1))}</tr>`;
           }).join('')}</tbody>
         </table></div>
-      </details>
-    </div>`;
+      </details>`;
 }
 
 // O app grátis do iPhone não manda a distância do dia, só a de cada treino: a
@@ -10918,7 +10941,7 @@ function renderSaude(){
   if(!state.saude.carregado || !state.desafio.loaded){
     return `
       <div class="view-header"><div><h1>Saúde</h1></div></div>
-      <div class="glass panel"><div class="empty"><strong>${state.desafio.error ? 'Não deu pra carregar a Saúde.' : 'Carregando…'}</strong>${state.desafio.error ? 'Toca em Atualizar. Se continuar, confere se o supabase/desafio.sql foi rodado.' : ''}</div></div>`;
+      <div class="glass panel"><div class="empty"><strong>${state.desafio.error ? 'Não deu pra carregar a Saúde.' : 'Carregando…'}</strong>${state.desafio.error ? `${celAtivo() ? 'Puxa a tela para baixo' : 'Toca em Atualizar'}. Se continuar, confere se o supabase/desafio.sql foi rodado.` : ''}</div></div>`;
   }
   const aba = SAUDE_ABAS.some(a=>a.key === state.saude.aba) ? state.saude.aba : 'hoje';
   const alvo = metasComida();
@@ -10926,12 +10949,13 @@ function renderSaude(){
   const resta = alvo.kcal - hoje.kcal;
   const corpo = aba === 'metas' ? renderSaudeMetas()
     : aba === 'analise' ? renderSaudeAnalise()
+    : celAtivo() ? (aba === 'evolucao' ? celSaudeEvolucao() : celSaudeHoje())
     : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeTendencias()}${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
     : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeDicasHoje()}${renderSaudeTreinos(5)}</div>${renderSaudeRelogio()}</div>`;
   // O que falta de comida só interessa em Hoje; nas outras abas vale saber de
-  // quando são os dados.
+  // quando são os dados. No celular o que falta está no cartão logo abaixo.
   const envio = state.saude.conexoes && state.saude.conexoes.iphone_recebido_em;
-  const resumo = aba === 'hoje'
+  const resumo = aba === 'hoje' && !celAtivo()
     ? `${resta >= 0 ? `faltam ${desafioNum(resta)} kcal` : `${desafioNum(-resta)} kcal acima da meta`} <span aria-hidden="true">·</span> ${hoje.prot >= alvo.proteina ? 'proteína batida' : `faltam ${desafioNum(alvo.proteina - hoje.prot)}g de proteína`}`
     : envio ? `dados do celular até ${new Date(envio).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'celular ainda não conectado';
   return `
@@ -10941,7 +10965,7 @@ function renderSaude(){
       <p class="desafio-resumo">${resumo}</p>
     </div>
     ${state.saude.precisaSql ? '<div class="desafio-aviso">Relógio, Hevy, cintura e metas precisam do <strong>supabase/saude.sql</strong>. Roda ele no SQL Editor do Supabase e atualiza a página.</div>' : ''}
-    <div class="desafio-abas" role="tablist" aria-label="Seções da Saúde" onkeydown="saudeAbasTeclado(event)">
+    <div class="desafio-abas" style="--aba:${SAUDE_ABAS.findIndex(a=>a.key === aba)}" role="tablist" aria-label="Seções da Saúde" onkeydown="saudeAbasTeclado(event)">
       ${SAUDE_ABAS.map(a=>`<button role="tab" id="saude-aba-${a.key}" aria-controls="saude-painel" aria-selected="${a.key === aba}" tabindex="${a.key === aba ? 0 : -1}" class="desafio-aba ${a.key === aba ? 'ativa' : ''}" onclick="setSaudeAba('${a.key}')">${a.label}</button>`).join('')}
     </div>
     <div role="tabpanel" id="saude-painel" aria-labelledby="saude-aba-${aba}">${corpo}</div>

@@ -41,9 +41,13 @@ para a App Store e a Play Store depois, então a base precisa se comportar como 
 11. **A página do projeto usa as peças de Tarefas e da Agenda.** O quadro mostra uma coluna
     por vez e move pelos três pontos ou pelo toque longo, e o calendário mostra o mês
     inteiro. Convidar, configurar e mexer nas colunas ficam nos três pontos do topo.
+12. **A Saúde começa pelo que se olha e se registra todo dia.** Primeiro o que falta de
+    calorias, proteína e passos, depois a comida. Sono, coração e movimento são linhas que
+    abrem, os gráficos aparecem um por vez, e o + registra foto, comida, peso e cintura. As
+    contas e os cartões de dentro continuam os do computador.
 
 ## Riscos aceitos
 
-- Hoje, Tarefas e Agenda têm dois desenhos, um por tamanho de tela. Mudança numa delas
+- Hoje, Tarefas, Agenda e Saúde têm dois desenhos, um por tamanho de tela. Mudança numa delas
   precisa ser olhada nos dois.
 - Vibração só existe no Android; o iPhone ignora.

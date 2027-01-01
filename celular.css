@@ -718,7 +718,7 @@
   .proj-title{font-size:23px;}
   .proj-role:not(.leitura){display:none;}
   .proj-toolbar{margin-bottom:14px;}
-  body:has(.cel-criar:not(.fora))[data-tela=project] main{padding-bottom:calc(var(--cel-barra) + 96px);}
+  body:has(.cel-criar:not(.fora)):is([data-tela=project], [data-tela=saude]) main{padding-bottom:calc(var(--cel-barra) + 96px);}
   .cel-cabeca-mes h2{font-family:'Space Grotesk', sans-serif;font-size:22px;font-weight:500;letter-spacing:-.015em;color:var(--text-strong);}
   .cel-cabeca-mes h2 span{font-weight:400;color:var(--cel-apoio);}
   .proj-view-abas{display:flex;width:100%;overflow-x:auto;scrollbar-width:none;border:none;background:color-mix(in srgb, var(--text) 9%, transparent);}
@@ -733,6 +733,162 @@
   .kb-card-client, .kb-card-meta{font-family:inherit;font-size:13px;letter-spacing:0;text-transform:none;}
   .meta-titulo{font-size:27px;}
   .meta-registro .btn-primary{flex:1 0 100%;min-height:48px;justify-content:center;}
+
+  /* --- Saúde ------------------------------------------------------------------------------ */
+  .saude-tela .desafio-topo{margin-bottom:16px;}
+  .saude-tela .desafio-resumo{margin-top:3px;font-size:15px;color:var(--cel-apoio);}
+  .saude-tela .desafio-abas{position:relative;isolation:isolate;gap:0;padding:3px;margin-bottom:16px;border:none;border-radius:12px;background:color-mix(in srgb, var(--text) 9%, transparent);}
+  .saude-tela .desafio-abas::before{
+    content:'';
+    position:absolute;
+    z-index:-1;
+    top:3px;bottom:3px;left:3px;
+    width:calc(25% - 1.5px);
+    border-radius:9px;
+    background:var(--nav-ativo);
+    box-shadow:0 1px 3px color-mix(in srgb, var(--text-strong) 14%, transparent);
+    transform:translateX(calc(var(--aba) * 100%));
+  }
+  .saude-tela .desafio-aba{flex:1 1 0;min-width:0;padding:0 2px;border-radius:9px;font-size:15px;color:var(--cel-apoio);}
+  .saude-tela .desafio-aba.ativa{background:none;box-shadow:none;color:var(--text-strong);}
+  .cel-saude, .saude-tela .desafio-progresso{display:grid;grid-template-columns:minmax(0, 1fr);gap:14px;}
+  .saude-tela .panel-head{margin-bottom:12px;}
+  .saude-tela .panel-hint, .saude-tela .saude-rotulo{font-size:13.5px;color:var(--cel-apoio);}
+  .saude-tela .desafio-empty{padding:4px 0;font-size:15px;line-height:1.45;color:var(--cel-apoio);}
+  .saude-tela .saude-texto{font-size:14px;color:var(--cel-apoio);}
+
+  /* As metas de hoje: o que falta de caloria manda, o resto acompanha. */
+  .saude-tela #cel-saude-resumo{grid-template-columns:repeat(2, minmax(0, 1fr));gap:18px 20px;margin:0;}
+  #cel-saude-resumo p{font-size:14px;color:var(--cel-apoio);font-variant-numeric:tabular-nums;}
+  #cel-saude-resumo strong{font-family:'Space Grotesk', sans-serif;font-size:21px;font-weight:500;letter-spacing:-.015em;color:var(--text-strong);}
+  #cel-saude-resumo h3{font-family:inherit;font-size:14px;font-weight:500;color:var(--text);}
+  #cel-saude-resumo .desafio-bar{height:6px;margin:6px 0 0;}
+  #cel-saude-resumo .bateu .desafio-bar span{background:var(--done);}
+  .cel-saude-kcal{grid-column:1 / -1;}
+  #cel-saude-resumo .cel-saude-kcal p{font-size:16px;color:var(--text);}
+  #cel-saude-resumo .cel-saude-kcal strong{margin-right:3px;font-size:38px;line-height:1.05;letter-spacing:-.03em;}
+  #cel-saude-resumo .cel-saude-kcal .desafio-bar{height:9px;margin-top:8px;border-radius:9px;}
+  .cel-saude-kcal small{display:block;margin-top:6px;font-size:14px;color:var(--cel-apoio);font-variant-numeric:tabular-nums;}
+
+  .saude-tela .saude-foto-btn:not(.menor){padding:10px 14px 10px 10px;border-style:solid;border-color:transparent;background:color-mix(in srgb, var(--accent) 13%, transparent);}
+  .saude-tela .saude-foto-btn strong{font-size:16px;font-weight:500;}
+  .saude-tela .saude-foto-btn small{font-size:14px;color:var(--cel-apoio);}
+  .saude-tela .desafio-form{margin-bottom:6px;}
+  .saude-tela .desafio-form .input{min-width:0;}
+  .saude-tela .desafio-refeicoes{margin:8px 0;}
+  .saude-tela .desafio-refeicao{min-height:44px;font-size:14.5px;color:var(--text);}
+  .saude-tela .desafio-preview-item{flex-direction:row;padding:10px 0;font-size:15px;}
+  .saude-tela .desafio-preview-item small{font-size:13.5px;}
+  .saude-tela .desafio-preview-item span:last-child, .saude-tela .desafio-preview-total span{font-size:14px;color:var(--cel-apoio);}
+  .saude-tela .desafio-desconhecido{font-size:15px;color:var(--cel-apoio);}
+  .saude-tela .desafio-desconhecido button{min-height:44px;padding:0 4px;border:none;background:none;font-family:inherit;font-size:15px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--cel-link);}
+  .saude-tela .desafio-preview-acoes{flex-wrap:wrap;}
+  .saude-tela .desafio-preview-acoes button{flex:1 0 auto;min-height:48px;justify-content:center;text-align:center;}
+  .saude-tela .saude-foto-lado p, .saude-tela .saude-foto-cancelar{font-size:14.5px;}
+  .saude-tela .saude-foto-cancelar{min-height:44px;margin-top:0;}
+  .saude-tela .saude-palco-fechar{width:44px;height:44px;}
+  .saude-tela .saude-item{font-size:15px;}
+  .saude-tela .saude-item-valor{font-size:14px;}
+
+  /* Comida e treino: nome em cima, números embaixo. Lado a lado, o nome sobrava
+     com três palavras e reticências. */
+  .saude-tela .desafio-list{margin:4px 0 0;}
+  .saude-tela .saude-comida{align-items:center;gap:4px;padding:0;border-top:1px solid var(--cel-fio);}
+  .saude-tela .saude-comida summary, .saude-tela .desafio-list .desafio-row:not(.saude-comida){
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) auto;
+    align-items:center;
+    gap:2px 10px;
+    min-height:56px;
+    padding:10px 0;
+    border-radius:0;
+    background:none;
+  }
+  .saude-tela .desafio-list .desafio-row-label{
+    grid-column:1;
+    grid-row:1;
+    font-size:16px;
+    line-height:1.35;
+    color:var(--text-strong);
+    white-space:normal;
+    display:-webkit-box;
+    -webkit-box-orient:vertical;
+    -webkit-line-clamp:2;
+    overflow:hidden;
+    overflow-wrap:anywhere;
+  }
+  .saude-tela .saude-comida [open] .desafio-row-label{display:block;}
+  .saude-tela .desafio-list .desafio-row-val{grid-column:1;grid-row:2;font-size:14px;font-weight:400;color:var(--cel-apoio);white-space:normal;font-variant-numeric:tabular-nums;}
+  .saude-tela .saude-comida summary::after{grid-column:2;grid-row:1 / span 2;margin-right:2px;}
+  .saude-tela .saude-treino summary::after{grid-column:2;grid-row:2;justify-self:end;margin-right:3px;}
+  .saude-tela .desafio-list > .desafio-row, .saude-tela .saude-treino{border-top:1px solid var(--cel-fio);}
+  .saude-tela .saude-treino .desafio-row{border-top:none;}
+  .saude-tela .saude-comida ul, .saude-tela .saude-treino ul{padding:0 0 12px;font-size:14.5px;color:var(--cel-apoio);}
+  .saude-tela .saude-comida .desafio-del{margin-right:-14px;font-size:20px;color:var(--cel-apoio);}
+  .saude-tela .desafio-list .desafio-row-date{grid-column:2;grid-row:1;width:auto;font-size:14px;color:var(--cel-apoio);}
+  .saude-tela .desafio-add{margin:4px 0 -8px;font-size:15px;text-decoration:none;color:var(--cel-link);}
+
+  /* Sono, coração e movimento: o número na linha, o detalhe ao abrir. */
+  .cel-saude-corpo{overflow:hidden;}
+  .cel-saude-corpo[hidden]{display:none;}
+  .cel-dobra-saude + .cel-dobra-saude{border-top:1px solid var(--cel-fio);}
+  .cel-dobra-saude > summary{display:flex;align-items:center;gap:10px;min-height:56px;padding:8px 14px 8px 16px;font-size:16px;color:var(--text-strong);list-style:none;cursor:pointer;}
+  .cel-dobra-saude > summary::-webkit-details-marker{display:none;}
+  .cel-dobra-saude > summary:active{background:color-mix(in srgb, var(--text) 5%, transparent);}
+  .cel-dobra-saude > summary span{flex:1;}
+  .cel-dobra-saude > summary b{font-size:15px;font-weight:400;color:var(--cel-apoio);font-variant-numeric:tabular-nums;}
+  .cel-dobra-saude > summary svg{width:17px;height:17px;color:var(--cel-apoio);transition:transform .2s ease;}
+  .cel-dobra-saude[open] > summary svg{transform:rotate(90deg);}
+  /* Dentro vai o cartão do computador, sem a moldura e sem o que a linha e o
+     resumo do dia já disseram. */
+  .saude-tela .cel-dobra-saude .panel{padding:0 16px 14px;border-radius:0;background:none;}
+  .cel-dobra-saude :is(.panel-head, .desafio-meta-line, .desafio-bar){display:none;}
+  .saude-tela .saude-dado{padding:10px 0;font-size:15px;border-top-color:var(--cel-fio);}
+  .saude-tela .saude-dado dt{color:var(--cel-apoio);}
+  .saude-tela .saude-dados .saude-dado:first-child{border-top:none;}
+  #saude-relogio .saude-fases{margin-top:4px;}
+  #saude-relogio .saude-graf{margin:4px 0 8px;}
+
+  .saude-tela .saude-dicas li{padding-block:12px;font-size:15px;border-top-color:var(--cel-fio);}
+  .saude-tela .saude-dicas li:first-child{padding-top:2px;}
+  .saude-tela .saude-dicas strong{font-size:16px;font-weight:500;}
+  .saude-tela .saude-leitura{margin:0;font-size:15px;}
+
+  .cel-medidas{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px;}
+  .cel-medida{display:flex;flex-direction:column;align-items:stretch;min-width:0;padding:14px;text-align:left;transition:transform .15s ease;}
+  .cel-medida:active{transform:scale(.98);}
+  .cel-medida > span{display:flex;align-items:center;justify-content:space-between;font-size:15px;color:var(--text);}
+  .cel-medida > span svg{width:16px;height:16px;color:var(--cel-apoio);}
+  .cel-medida strong{margin-top:2px;font-family:'Space Grotesk', sans-serif;font-size:27px;font-weight:500;letter-spacing:-.025em;color:var(--text-strong);}
+  .cel-medida small{font-size:13.5px;color:var(--cel-apoio);}
+  .cel-medida .desafio-chart{height:38px;margin:10px 0 0;}
+  .cel-medida-folha{padding:4px 8px 0;}
+  .cel-medida-folha form{display:flex;gap:10px;}
+  .cel-medida-folha .input{flex:1;min-width:0;min-height:50px;}
+  .cel-medida-folha form button{min-height:50px;}
+  .cel-medida-folha p{margin:10px 2px 14px;font-size:14px;color:var(--cel-apoio);}
+  .cel-medida-folha ul{list-style:none;}
+  .cel-medida-folha li{display:flex;align-items:center;gap:12px;min-height:48px;border-top:1px solid var(--cel-fio);font-size:16px;color:var(--text);}
+  .cel-medida-folha li span{flex:1;}
+  .cel-medida-folha li b{font-weight:500;color:var(--text-strong);font-variant-numeric:tabular-nums;}
+  .cel-medida-folha li small{font-size:13.5px;color:var(--cel-apoio);}
+  .cel-medida-folha .desafio-del{width:44px;height:44px;margin-right:-10px;font-size:20px;color:var(--cel-apoio);}
+
+  #cel-tendencias .saude-graf-area{height:128px;}
+  .saude-tela .saude-graf figcaption{font-size:16px;color:var(--text-strong);}
+  .saude-tela .saude-graf-eixo, .saude-tela .saude-graf p{font-size:13.5px;color:var(--cel-apoio);}
+  .cel-tendencias{margin:14px -8px 0;}
+  .cel-tendencias button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:46px;padding:0 10px;border-radius:10px;font-size:15px;text-align:left;color:var(--text);}
+  .cel-tendencias b{font-weight:400;white-space:nowrap;color:var(--cel-apoio);font-variant-numeric:tabular-nums;}
+  .cel-tendencias [aria-pressed=true]{background:color-mix(in srgb, var(--accent) 15%, transparent);font-weight:500;color:var(--text-strong);}
+  .cel-tendencias [aria-pressed=true] b{color:var(--text-strong);}
+  .saude-tela .saude-numeros{margin-top:8px;}
+  .saude-tela .saude-link{min-height:44px;}
+  .saude-tela .saude-numeros summary{font-size:15px;}
+  .saude-tela .saude-tabela{font-size:14px;}
+  .saude-tela .saude-tabela thead th{font-size:13px;color:var(--cel-apoio);}
+  .saude-tela .saude-tabela :is(th, td):first-child{padding-left:0;}
+  .saude-tela .saude-tabela :is(th, td):last-child{padding-right:0;}
 
   /* --- Entrada -------------------------------------------------------------------------- */
   .auth-screen{align-items:stretch;padding:0;background:var(--bg-base);overflow-y:auto;}
