@@ -743,16 +743,20 @@
     position:absolute;
     z-index:-1;
     top:3px;bottom:3px;left:3px;
-    width:calc(25% - 1.5px);
+    width:calc(20% - 1.2px);
     border-radius:9px;
     background:var(--nav-ativo);
     box-shadow:0 1px 3px color-mix(in srgb, var(--text-strong) 14%, transparent);
     transform:translateX(calc(var(--aba) * 100%));
   }
-  .saude-tela .desafio-aba{flex:1 1 0;min-width:0;padding:0 2px;border-radius:9px;font-size:15px;color:var(--cel-apoio);}
+  .saude-tela .desafio-aba{flex:1 1 0;min-width:0;padding:0 2px;border-radius:9px;font-size:14px;color:var(--cel-apoio);}
   .saude-tela .desafio-aba.ativa{background:none;box-shadow:none;color:var(--text-strong);}
+  /* Cinco abas: em tela estreita a letra diminui, e nenhuma fica escondida. */
+  @media (max-width:340px){ .saude-tela .desafio-aba{font-size:12.5px;letter-spacing:-.01em;} }
   .cel-saude, .saude-tela .desafio-progresso{display:grid;grid-template-columns:minmax(0, 1fr);gap:14px;}
   .saude-tela .panel-head{margin-bottom:12px;}
+  .saude-carregando{gap:14px;}
+  .saude-carregando .osso-dupla{gap:12px;}
   .saude-tela .panel-hint, .saude-tela .saude-rotulo{font-size:13.5px;color:var(--cel-apoio);}
   .saude-tela .desafio-empty{padding:4px 0;font-size:15px;line-height:1.45;color:var(--cel-apoio);}
   .saude-tela .saude-texto{font-size:14px;color:var(--cel-apoio);}
@@ -824,6 +828,8 @@
   .saude-tela .desafio-list > .desafio-row, .saude-tela .saude-treino{border-top:1px solid var(--cel-fio);}
   .saude-tela .saude-treino .desafio-row{border-top:none;}
   .saude-tela .saude-comida ul, .saude-tela .saude-treino ul{padding:0 0 12px;font-size:14.5px;color:var(--cel-apoio);}
+  .saude-tela .saude-treino li span{min-width:0;overflow-wrap:anywhere;}
+  .saude-tela .saude-treino li span:last-child{flex-shrink:0;max-width:60%;white-space:normal;text-align:right;}
   .saude-tela .saude-comida .desafio-del{margin-right:-14px;font-size:20px;color:var(--cel-apoio);}
   .saude-tela .desafio-list .desafio-row-date{grid-column:2;grid-row:1;width:auto;font-size:14px;color:var(--cel-apoio);}
   .saude-tela .desafio-add{margin:4px 0 -8px;font-size:15px;text-decoration:none;color:var(--cel-link);}
@@ -853,6 +859,27 @@
   .saude-tela .saude-dicas li:first-child{padding-top:2px;}
   .saude-tela .saude-dicas strong{font-size:16px;font-weight:500;}
   .saude-tela .saude-leitura{margin:0;font-size:15px;}
+
+  /* Treinos: nome em cima, melhor série embaixo, a mudança à direita. */
+  .saude-tela .treino-progresso h3{font-size:14px;color:var(--cel-apoio);}
+  .saude-tela .treino-ex{border-top-color:var(--cel-fio);}
+  .saude-tela .treino-ex > summary{grid-template-columns:56px minmax(0,1fr) auto 12px;column-gap:12px;min-height:60px;padding:9px 0;}
+  .saude-tela .treino-ex > summary:hover{background:none;}
+  .treino-mini{grid-row:1 / span 2;width:56px;height:56px;}
+  .treino-mini i{width:48px;height:48px;}
+  .treino-ex > summary .treino-ex-nome{grid-column:2;align-self:end;font-size:16px;}
+  .treino-ex > summary b{grid-column:2;grid-row:2;align-self:start;font-size:14px;color:var(--cel-apoio);}
+  .treino-ex > summary small{grid-column:3;grid-row:1 / span 2;font-size:14px;color:var(--cel-apoio);}
+  .treino-ex > summary::after{grid-column:4;grid-row:1 / span 2;}
+  .saude-tela .treino-ex-corpo{padding:4px 0 14px;}
+  .treino-ex-corpo.com-desenho{grid-template-columns:minmax(0,1fr);gap:16px;}
+  .treino-desenho{width:100%;height:210px;}
+  .treino-ex-corpo .saude-graf-area{height:104px;}
+  .saude-tela .treino-credito{font-size:13px;color:var(--cel-apoio);}
+  .treino-credito a{display:inline-block;padding:6px 0;}
+  .saude-tela .treino-recorde, .saude-tela .treino-ex-corpo li{font-size:14.5px;}
+  .saude-tela .treino-ex-corpo li{border-top-color:var(--cel-fio);}
+  .saude-tela .treino-outros > summary{min-height:44px;font-size:15px;color:var(--cel-link);text-decoration:none;}
 
   .cel-medidas{display:grid;grid-template-columns:repeat(2, minmax(0, 1fr));gap:12px;}
   .cel-medida{display:flex;flex-direction:column;align-items:stretch;min-width:0;padding:14px;text-align:left;transition:transform .15s ease;}

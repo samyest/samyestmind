@@ -45,6 +45,7 @@ para a App Store e a Play Store depois, então a base precisa se comportar como 
     calorias, proteína e passos, depois a comida. Sono, coração e movimento são linhas que
     abrem, os gráficos aparecem um por vez, e o + registra foto, comida, peso e cintura. As
     contas e os cartões de dentro continuam os do computador.
+    Enquanto carrega, a tela já mostra as abas e o formato do que vem.
 
 ## Riscos aceitos
 

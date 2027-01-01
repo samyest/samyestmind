@@ -10,7 +10,9 @@ Sem framework e sem build step. Não existe `package.json`; nada é compilado.
 
 - **Front** — `index.html`, `styles.css` (~2.600 linhas), `script.js` (~4.000 linhas),
   em HTML/CSS/JS puro. Todo o app vive nesses três arquivos. O `alimentos.js` é só
-  dado: o banco de comidas da área Saúde, com a fonte de cada valor.
+  dado: o banco de comidas da área Saúde, com a fonte de cada valor. O `exercicios.js`
+  também: liga cada desenho de `icones/exercicios/` aos exercícios do Hevy. Os desenhos são
+  de terceiro (CC BY-SA 4.0) e o crédito na aba Treinos é obrigatório.
 - **Celular** — até 900px, Hoje, Tarefas, Agenda, Mais, o quadro e o calendário do
   projeto, a Saúde, a captura rápida e os gestos vêm de `celular.js` e `celular.css` (RFC 0009). O `celular.js` carrega antes do
   `script.js` e só desenha: regra de negócio continua no `script.js`. Mudou uma dessas

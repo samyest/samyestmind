@@ -199,6 +199,8 @@ quem ela liberar.
     `fc_repouso` (todos opcionais). Sem `dia`, vale hoje; com ele, `2026-12-31` ou
     `31/12/2026`. Se as amostras forem sem somar, uma por linha, o app soma. Quando
     algo é recusado, a resposta diz qual campo corrigir.
+- **Faixa de repetições:** rode `supabase/saude_faixa.sql` depois do `saude.sql`, com a
+  última linha toda `true`. Sem ele, a aba Treinos usa 8 a 12.
 - **Outras pessoas e Android:** rode `supabase/saude_convidados.sql` depois do
   `saude_completa.sql`, com a última linha toda `true`. Em **Configurações → Integrações**,
   libere o email da conta da pessoa. Ela aceita guardar os dados, toca em **Conectar** pelo
