@@ -1,2 +1,3 @@
-# O aplicativo Android é compilado à parte e não faz parte do site (RFC 0011).
+# Os aplicativos são compilados à parte e não fazem parte do site (RFC 0011 e 0012).
 android/
+ios/

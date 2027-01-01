@@ -10170,11 +10170,13 @@ const PASSOS_ANDROID = [
     ])}`}
 ];
 
-/* Aplicativo Android (RFC 0011, SEC-097) ------------------------------------ */
-// Dentro do app existe window.samyestApp, que lê a Conexão Saúde e envia sozinho. Ele
+/* Aplicativo Android e iPhone (RFC 0011 e 0012, SEC-097) --------------------- */
+// Dentro do app existe window.samyestApp, que lê a saúde do celular e envia sozinho. Ele
 // só conta a situação: nem a chave nem uma leitura voltam para cá.
 
 const noApp = ()=>!!window.samyestApp;
+const noAppIphone = ()=>noApp() && window.samyestApp.sistema === 'ios';
+// Com "appAndroid" no nome porque o do Android veio primeiro.
 let appAndroid = null;
 let appOcupado = false;
 const appEsperando = {};
@@ -10190,6 +10192,8 @@ function pedirAoApp(acao, extra){
 }
 // Chave trocada por outro celular conta como desligado: só conectando de novo.
 const appLigado = ()=>!!(appAndroid && appAndroid.ligado && appAndroid.conta === session.user.id && appAndroid.erro !== 'chave');
+// "vazio" só existe no iPhone: ele não conta que a pessoa recusou, só não entrega nada.
+const appPronto = ()=>appLigado() && appAndroid.permitido && appAndroid.erro !== 'vazio';
 
 // Ao abrir o app e ao voltar para ele: manda o que juntou enquanto estava fechado.
 async function atualizarPeloApp(){
@@ -10214,7 +10218,7 @@ async function conectarPeloApp(){
     await pedirAoApp('permitir');
     if(appAndroid.disponivel !== 'ok' || !appAndroid.permitido) return;
     if(!state.saude.conexoes) await carregarConexoesSaude();
-    if(appLigado()) await pedirAoApp('enviar');
+    if(appLigado()) await pedirAoApp('enviar', {tudo: appAndroid.erro === 'vazio'});
     else {
       if(!await gerarChaveIphone()) return;
       const chave = state.saude.chaveNova;
@@ -10243,6 +10247,15 @@ async function enviarPeloApp(){
 
 function avisoDoApp(){
   const a = appAndroid || {};
+  if(noAppIphone()){
+    if(a.disponivel === 'sem') return 'Este aparelho não tem o app Saúde.';
+    return {
+      vazio: 'Não chegou nenhum dado. No app Saúde, toque na sua foto, depois em Apps, samyest.mind, e ative tudo.',
+      chave: 'Outro celular foi conectado a esta conta, e este parou de enviar.',
+      rede: 'Não deu para enviar agora. O app tenta de novo sozinho.',
+      leitura: 'O app Saúde não respondeu. Tente de novo daqui a pouco.'
+    }[a.erro] || '';
+  }
   if(a.disponivel === 'instalar') return 'Falta instalar ou atualizar a Conexão Saúde, do Google.';
   if(a.disponivel === 'sem') return 'Este celular não tem a Conexão Saúde.';
   // Recusou agora ou desligou depois: a situação é a mesma.
@@ -10257,24 +10270,32 @@ function avisoDoApp(){
 function botoesDoApp(){
   const a = appAndroid || {};
   const aviso = avisoDoApp();
-  const semPermissao = a.disponivel === 'ok' && !a.permitido && aviso;
+  const semPermissao = a.disponivel === 'ok' && (!a.permitido || a.erro === 'vazio') && aviso;
   const principal = a.disponivel === 'sem' ? ''
     : a.disponivel === 'instalar' ? `<button class="btn-primary" onclick="pedirAoApp('instalar')">Instalar a Conexão Saúde</button>`
-    : appLigado() && a.permitido ? `<button class="btn-secondary" onclick="enviarPeloApp()" ${appOcupado ? 'disabled' : ''}>${appOcupado ? 'Enviando…' : 'Enviar agora'}</button>`
+    : appPronto() ? `<button class="btn-secondary" onclick="enviarPeloApp()" ${appOcupado ? 'disabled' : ''}>${appOcupado ? 'Enviando…' : 'Enviar agora'}</button>`
     : `<button class="btn-primary" id="iphone-conectar" onclick="conectarPeloApp()" ${appOcupado ? 'disabled' : ''}>${appOcupado ? 'Conectando…' : semPermissao ? 'Tentar de novo' : 'Conectar'}</button>`;
-  return principal + (semPermissao ? `<button class="btn-secondary" onclick="pedirAoApp('ajustes')">Abrir a Conexão Saúde</button>` : '');
+  return principal + (semPermissao ? `<button class="btn-secondary" onclick="pedirAoApp('ajustes')">${noAppIphone() ? 'Abrir o app Saúde' : 'Abrir a Conexão Saúde'}</button>` : '');
 }
+
+// Como responder à pergunta do sistema, que é diferente em cada celular.
+const comoPermitir = ()=>noAppIphone()
+  ? 'Na tela do iPhone, toque em <b>Ativar Tudo</b> (Turn On All) e em <b>Permitir</b>.'
+  : 'Na tela do Android, ative <b>Permitir tudo</b> (Allow all) e toque em <b>Permitir</b>.';
 
 // Em Configurações, no lugar do passo a passo.
 function renderConexaoDoApp(){
   const a = appAndroid || {};
   const texto = avisoDoApp() || (appLigado()
-    ? `${a.ultimo ? `Último envio: ${new Date(a.ultimo).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}. ` : ''}O app envia sozinho, de hora em hora.`
-    : 'Toque em Conectar. Na tela do Android, ative <b>Permitir tudo</b> (Allow all) e toque em <b>Permitir</b>. Depois os dados chegam sozinhos.');
+    ? `${a.ultimo ? `Último envio: ${new Date(a.ultimo).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}. ` : ''}${noAppIphone() ? 'O app envia sozinho quando há dados novos.' : 'O app envia sozinho, de hora em hora.'}`
+    : `Toque em Conectar. ${comoPermitir()} Depois os dados chegam sozinhos.`);
   return `
     <p class="set-painel-desc">${texto}</p>
     <div class="set-integracao-acoes">${botoesDoApp()}${appLigado() ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>
-    ${ajudaTut('Falta algum dado do relógio?', [
+    ${ajudaTut('Falta algum dado do relógio?', noAppIphone() ? [
+      ['Apple Watch', 'Ele manda tudo para o app Saúde sozinho. Se faltar algo, abra o app Saúde, toque na sua foto, depois em <b>Apps</b> e <b>samyest.mind</b>, e ative tudo.'],
+      ['Outro relógio', 'O app dele precisa gravar no app Saúde. Procure por <b>Saúde</b> ou <b>Apple Health</b> nas configurações dele.']
+    ] : [
       ['O app dele precisa gravar na Conexão Saúde', 'No Samsung Health, no Google Fit ou no Zepp, abra as configurações, toque em <b>Conexão Saúde</b> (ou Health Connect) e ative tudo. Depois volte aqui e toque em <b>Enviar agora</b>.'],
       ['Huawei Health', 'Ele ainda não grava lá. Por enquanto, sono e batimentos do relógio só chegam com o <a href="https://play.google.com/store/apps/details?id=nl.appyhapps.healthsync" target="_blank" rel="noopener noreferrer">Health Sync</a>, pago depois de uma semana.']
     ])}`;
@@ -10306,9 +10327,9 @@ async function retomarConexaoCelular(){
 // No topo de Hoje, enquanto nenhum celular mandou dados.
 function renderConviteCelular(){
   const c = state.saude.conexoes;
-  if(noApp()) return !c || !appAndroid || (appLigado() && appAndroid.permitido) ? '' : `
+  if(noApp()) return !c || !appAndroid || appPronto() ? '' : `
     <section class="glass panel saude-convite" id="saude-convite">
-      <div><h2>Conecte a saúde do celular</h2><p>${avisoDoApp() || 'Passos, sono, batimentos e treinos chegam sozinhos. Na tela do Android, ative <b>Permitir tudo</b> (Allow all) e toque em <b>Permitir</b>.'}</p></div>
+      <div><h2>Conecte a saúde do celular</h2><p>${avisoDoApp() || `Passos, sono, batimentos e treinos chegam sozinhos. ${comoPermitir()}`}</p></div>
       ${botoesDoApp()}
     </section>`;
   if(!c || c.iphone_recebido_em) return '';
@@ -11525,7 +11546,7 @@ function desenharIntegracoes(){
       </div>
       ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
     </div>`;
-  wrap.innerHTML = (noApp() ? bloco('Saúde do celular', appLigado() && appAndroid.permitido, renderConexaoDoApp) : bloco('Saúde do celular', c && c.iphone && c.iphone_recebido_em, ()=>`
+  wrap.innerHTML = (noApp() ? bloco('Saúde do celular', appPronto(), renderConexaoDoApp) : bloco('Saúde do celular', c && c.iphone && c.iphone_recebido_em, ()=>`
       <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o celular mandar os primeiros dados.' : 'Traz passos, calorias, sono, batimentos, peso e treinos do iPhone ou do Android, com ou sem relógio.'}</p>
       ${!tutorial ? '' : tutorial.modo === 'app' ? renderConectarIphone() : tutorialIphone()}
       <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">' + (guia && !c.iphone_recebido_em ? 'Continuar depois' : 'Fechar') + '</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone || (noAndroid() && passoAndroid()) ? 'Continuar' : 'Conectar'}</button>`}${c.iphone && !guia ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '', tutorial ? 'com-tutorial' : ''))

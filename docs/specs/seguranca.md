@@ -456,13 +456,14 @@ depois disso. "Apagar meus dados de saúde" chama `apagar_minha_saude()`, que us
 LGPD pede consentimento específico e exclusão a pedido. **Verificação:** revisão + teste do
 SQL (convidado não lê a lista, não vê dado alheio e não alcança o Desafio).
 
-### SEC-097 — A ponte do aplicativo Android só atende o site e não devolve dado de saúde *(atendido em `android/`)*
-O app só mostra o endereço do site; o resto abre no navegador. A ponte entra por
-`addWebMessageListener`, limitada a essa origem, e só responde ao quadro principal. As
-mensagens dizem se está ligado e quando enviou: nunca a chave nem uma leitura. A chave fica
-cifrada no Android Keystore, fora do backup, e some ao desconectar ou sair da conta. A
-versão de publicação só fala HTTPS. **Por quê:** quem controlasse a página alcançaria os
-dados de saúde do celular. **Verificação:** revisão + teste no emulador.
+### SEC-097 — A ponte do aplicativo só atende o site e não devolve dado de saúde *(atendido em `android/` e `ios/`)*
+O app só mostra o endereço do site; o resto abre no navegador. A ponte é limitada a essa
+origem (`addWebMessageListener` no Android; no iPhone, a origem é conferida a cada mensagem) e
+só responde ao quadro principal. As mensagens dizem se está ligado e quando enviou: nunca a
+chave nem uma leitura. A chave fica cifrada no Android Keystore ou no Chaveiro do iPhone, só
+naquele aparelho e fora do backup, e some ao desconectar ou sair da conta. O envio não segue
+desvio para outro endereço. A versão de publicação só fala HTTPS. **Por quê:** quem controlasse a página alcançaria os
+dados de saúde do celular. **Verificação:** revisão + teste no emulador e no iPhone.
 
 ### SEC-095 — Foto da refeição não é guardada, e a resposta da IA é validada *(atendido em `script.js` e `api/saude/foto.mjs`)*
 O app redesenha a foto no canvas antes de enviar (tira EXIF e localização). A rota

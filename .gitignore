@@ -16,5 +16,9 @@ android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
+*.p12
 *.jks
 *.keystore
+# Aplicativo de iPhone: saída da compilação e ajustes de quem abriu no Xcode.
+ios/build/
+xcuserdata/
