@@ -221,6 +221,8 @@ function applyTheme(name){
   // tema padrão, mesmo com o Grafite escuro na tela.
   const metaCor = document.querySelector('meta[name="theme-color"]');
   if(metaCor) metaCor.setAttribute('content', t.bg);
+  // No app Android, as barras do sistema (RFC 0011).
+  if(window.samyestApp) window.samyestApp.postMessage(JSON.stringify({acao: 'cor', cor: t.bg, escuro: !!t.dark}));
 }
 // O tema mora no banco, e até ele responder a tela abria clara: quem usa o
 // Grafite levava um clarão toda vez.
@@ -1413,6 +1415,8 @@ async function checkAuth(){
     }
     await handleGoogleRedirect();
     await aceitarConvitePendente();
+    atualizarPeloApp();
+    if(await retomarConexaoCelular()) return;
     talvezMostrarFraseDoDia();
     talvezApresentarMetas();
   } else {
@@ -1774,6 +1778,19 @@ function limparConvitePendente(){
 
 function linkDoConvite(code){
   return `${location.origin}/?convite=${encodeURIComponent(code)}`;
+}
+
+// Link do QR code: ?conectar=celular abre direto na conexão da Saúde. Fica guardado
+// até a pessoa entrar, como o convite.
+const CONECTAR_KEY = 'conectarCelular';
+function capturarConexaoDaUrl(){
+  const params = new URLSearchParams(location.search);
+  if(!params.has('conectar')) return;
+  const celular = params.get('conectar') === 'celular';
+  params.delete('conectar');
+  const q = params.toString();
+  history.replaceState({}, '', location.pathname + (q ? '?' + q : ''));
+  if(celular) try{ localStorage.setItem(CONECTAR_KEY, '1'); }catch(e){}
 }
 
 // Aceita o código puro ("7F3K2A") ou o link inteiro colado no campo.
@@ -2579,6 +2596,7 @@ async function logout(){
   stopGoogleSyncLoop();
   stopRoutineCheckLoop();
   try{ const k = projectsCacheKey(); if(k) localStorage.removeItem(k); }catch(e){}
+  if(noApp()) await pedirAoApp('desligar');
   await sb.auth.signOut();
   location.reload();
 }
@@ -9885,7 +9903,11 @@ async function carregarConexoesSaude(){
   const chegou = dados && antes && !antes.iphone_recebido_em && dados.iphone_recebido_em;
   if(chegou){
     showToast('O celular mandou os primeiros dados');
-    if(state.view === 'saude') atualizarDiasSaude();
+    guardarAndroid(null);
+    const t = state.saude.tutorial;
+    if(t && t.modo === 'android') t.passo = PASSOS_ANDROID.length - 1;
+    // O primeiro envio traz o mês inteiro e os treinos, não só o dia de hoje.
+    if(state.saude.carregado) loadSaude();
   }
   // Com o tutorial aberto isto roda a cada 5s: redesenhar sem mudança reiniciaria
   // a animação e fecharia o que a pessoa abriu.
@@ -9912,6 +9934,11 @@ function vigiarEnvioIphone(){
 
 // A chave aparece uma vez só: fechou as Configurações, sai da memória e da tela.
 function esquecerChaveIphone(){
+  if(lerAndroid().aberto){
+    guardarAndroid({aberto: 0});
+    // O convite no topo da Saúde mostra em que passo a pessoa parou.
+    if(state.view === 'saude') desafioRerender();
+  }
   if(!state.saude.chaveNova) return;
   state.saude.chaveNova = null;
   desenharIntegracoes();
@@ -9948,7 +9975,7 @@ async function desligarHevy(){
 // Só pergunta se algo já funciona: a chave nova derruba a que está em uso.
 async function gerarChaveIphone(){
   const c = state.saude.conexoes;
-  if(c && c.iphone_recebido_em && !await confirmar('O envio atual para na hora, até você configurar o celular de novo.', {title: 'Conectar de novo?', okLabel: 'Conectar de novo'})) return false;
+  if(c && c.iphone_recebido_em && !await confirmar(noApp() ? 'Se outro celular envia para esta conta, ele para. O que já veio continua aqui.' : 'O envio atual para na hora, até você configurar o celular de novo.', {title: noApp() ? 'Conectar este celular?' : 'Conectar de novo?', okLabel: noApp() ? 'Conectar' : 'Conectar de novo', danger: !noApp()})) return false;
   return !!await acaoConexaoSaude({acao: 'gerar_chave_iphone'});
 }
 
@@ -9985,13 +10012,329 @@ async function baixarConfigAndroid(){
   a.download = 'samyest-mind-saude.json';
   a.click();
   setTimeout(()=>URL.revokeObjectURL(a.href), 10000);
-  showToast('Baixada. Agora importe pelo HC Webhook, sem abrir o arquivo');
+  showToast('Baixado. Agora abra o HC Webhook');
+}
+
+/* Passo a passo do Android ------------------------------------------------- */
+// Os nomes entre botões são os que o HC Webhook mostra em português (1.9.34 e
+// 1.9.40). Mudou o app? Confira no values-pt/strings.xml do repositório dele.
+
+// A pessoa sai do navegador várias vezes no meio, e o Android costuma recarregar a
+// página na volta: o passo fica guardado. "aberto" diz que ela não fechou a tela.
+const androidChave = ()=>`androidConexao-${session.user.id}`;
+function lerAndroid(){
+  try{ return JSON.parse(localStorage.getItem(androidChave())) || {}; }catch(e){ return {}; }
+}
+function guardarAndroid(novo){
+  try{
+    if(novo) localStorage.setItem(androidChave(), JSON.stringify({...lerAndroid(), ...novo}));
+    else localStorage.removeItem(androidChave());
+  }catch(e){}
+}
+const passoAndroid = ()=>Math.min(Math.max(parseInt(lerAndroid().passo, 10) || 0, 0), PASSOS_ANDROID.length - 1);
+
+// A versão e o modelo só servem para escolher o texto certo aqui: não são enviados.
+// O navegador que não conta (Firefox) fica com 0, e a tela mostra as duas opções.
+let aparelhoAndroid = {versao: 0, samsung: false};
+async function lerAparelhoAndroid(){
+  try{
+    const d = await navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model']);
+    aparelhoAndroid = {versao: parseInt(d.platformVersion, 10) || 0, samsung: /^SM-/i.test(d.model || '')};
+  }catch(e){}
+}
+
+const botaoTut = (t)=>`<b class="tut-botao">${t}</b>`;
+const toquesTut = (lista)=>`<ol class="tut-toques">${lista.filter(Boolean).map(t=>`<li>${t}</li>`).join('')}</ol>`;
+const ajudaTut = (titulo, itens)=>`<details class="tut-ajuda"><summary>${titulo}</summary><ul>${itens.filter(Boolean).map(([t, x])=>`<li><strong>${t}</strong>${x}</li>`).join('')}</ul></details>`;
+const inicioAndroid = ()=>aparelhoAndroid.versao && aparelhoAndroid.versao < 12 ? 'Lar' : 'Início';
+// aba: a que aparece marcada na barra de baixo do app.
+const telaAndroid = (botao, aba)=>`<div class="tut-tela" aria-hidden="true"><div class="tut-tela-corpo"><span></span><b>${botao}</b></div><div class="tut-tela-barra">${[inicioAndroid(), 'Webhooks', 'Registros', 'Configurações'].map(n=>`<div class="${n === aba ? 'aqui' : ''}"><i></i>${n}</div>`).join('')}</div></div>`;
+
+const LOJA_CONEXAO_SAUDE = 'https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata';
+const FONTES_ANDROID = {
+  samsung: ['Samsung Health', ()=>[
+    `Abra o <b>Samsung Health</b>, toque no menu e em ${botaoTut('Configurações')}.`,
+    `Toque em ${botaoTut('Conexão Saúde')} (pode aparecer como Health Connect).`,
+    'Ative tudo e confirme.'
+  ]],
+  fit: ['Google Fit', ()=>[
+    `Abra o <b>Google Fit</b>, toque em ${botaoTut('Perfil')} e na engrenagem.`,
+    `Ative a sincronização com a ${botaoTut('Conexão Saúde')} (pode aparecer como Health Connect).`,
+    'Ative tudo e confirme.'
+  ]],
+  // A Huawei anuncia o envio direto desde 09/2026, mas no aparelho testado a opção
+  // não existe: o principal é o Health Sync (RFC 0008).
+  huawei: ['Huawei Health', ()=>[
+    'Instale o <a class="saude-link" href="https://play.google.com/store/apps/details?id=nl.appyhapps.healthsync" target="_blank" rel="noopener noreferrer">Health Sync</a>, que leva os dados do Huawei Health para a Conexão Saúde. Tem uma semana grátis e depois é pago.',
+    `Escolha ${botaoTut('HUAWEI Health')} como origem e ${botaoTut('Health Connect')} como destino.`,
+    'Informe o país da sua conta Huawei, entre nela e autorize.',
+    'Marque passos, sono, batimentos e atividades. Na tela da Conexão Saúde, permita tudo.'
+  ], ()=>ajudaTut('Quer tentar sem outro app?', [
+    ['Veja se o seu Huawei Health envia direto', 'Nele, toque em <b>Eu</b>, <b>Gerenciamento de privacidade</b> e <b>Compartilhamento de dados e autorização</b>. Se aparecer Health Connect ou Conexão Saúde, ative tudo e pule o Health Sync. Se só aparecerem apps como Strava e adidas Running, o seu não tem.'],
+    ['Use só um dos dois', 'Com os dois ligados, passos e treinos podem contar em dobro.'],
+    ['Faltam dias antigos', 'No período grátis, o Health Sync começa pelo dia anterior à instalação.'],
+    ['Seu celular é Huawei sem Google', 'A Conexão Saúde precisa dos serviços do Google. Sem eles, não dá para conectar.']
+  ])],
+  zepp: ['Zepp (Amazfit)', ()=>[
+    `Abra o <b>Zepp</b> e toque em ${botaoTut('Perfil')}.`,
+    'Entre na opção de vincular contas de outros apps.',
+    `Toque em ${botaoTut('Conexão Saúde')} (pode aparecer como Health Connect), ative tudo e confirme.`
+  ]],
+  outro: ['Outro', ()=>[
+    'Abra o app do seu relógio ou da sua pulseira e vá nas configurações dele.',
+    `Procure por ${botaoTut('Conexão Saúde')} ou <b>Health Connect</b>.`,
+    'Ative tudo e confirme. Se não tiver essa opção, esse app não consegue mandar os dados.'
+  ]]
+};
+
+function escolherFonteAndroid(fonte){
+  state.saude.tutorial.fonte = fonte;
+  guardarAndroid({fonte});
+  desenharIntegracoes();
+  const b = document.getElementById(`tut-fonte-${fonte}`);
+  if(b) b.focus({preventScroll: true});
+}
+function fontesAndroidTeclado(ev){
+  const passo = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[ev.key];
+  if(!passo) return;
+  ev.preventDefault();
+  const chaves = Object.keys(FONTES_ANDROID);
+  escolherFonteAndroid(chaves[(chaves.indexOf(state.saude.tutorial.fonte) + passo + chaves.length) % chaves.length]);
+}
+
+const PASSOS_ANDROID = [
+  {titulo: 'Junte seus dados na Conexão Saúde', feito: 'Já ativei', corpo: (t)=>`
+    <p class="tut-texto">É onde o Android guarda os dados de saúde. Qual app conta seus passos hoje?</p>
+    <div class="tut-fontes" role="radiogroup" aria-label="App que conta seus passos" onkeydown="fontesAndroidTeclado(event)">${Object.entries(FONTES_ANDROID).map(([k, [nome]])=>`<button type="button" role="radio" id="tut-fonte-${k}" aria-checked="${k === t.fonte}" tabindex="${k === t.fonte ? 0 : -1}" onclick="escolherFonteAndroid('${k}')">${nome}</button>`).join('')}</div>
+    ${toquesTut([
+      aparelhoAndroid.versao && aparelhoAndroid.versao < 14 ? `Instale a <a class="saude-link" href="${LOJA_CONEXAO_SAUDE}" target="_blank" rel="noopener noreferrer">Conexão Saúde</a>, do Google. É grátis.` : '',
+      ...FONTES_ANDROID[t.fonte][1]()
+    ])}
+    ${FONTES_ANDROID[t.fonte][2] ? FONTES_ANDROID[t.fonte][2]() : ''}
+    <p class="tut-nota">Não usa relógio? O Samsung Health e o Google Fit contam os passos pelo próprio celular.${aparelhoAndroid.versao ? '' : ` Do Android 9 ao 13, instale antes a <a class="saude-link" href="${LOJA_CONEXAO_SAUDE}" target="_blank" rel="noopener noreferrer">Conexão Saúde</a>.`}</p>`},
+  {titulo: 'Instale o app que envia os dados', feito: 'Já instalei', corpo: ()=>{
+    const v = aparelhoAndroid.versao;
+    return `
+    <p class="tut-texto">É o <strong>HC Webhook</strong>, grátis. Ele lê a Conexão Saúde e manda para cá.</p>
+    <a class="btn-primary tut-principal" href="${v && v < 12 ? APP_ANDROID_ANTIGO : APP_ANDROID}" rel="noopener noreferrer">Baixar o HC Webhook</a>
+    ${v ? '' : `<p class="tut-nota">Android 9, 10 ou 11? <a class="saude-link" href="${APP_ANDROID_ANTIGO}" rel="noopener noreferrer">Baixe esta versão</a>.</p>`}
+    ${toquesTut([
+      'Quando terminar, toque no arquivo baixado.',
+      `Se o Android perguntar, toque em ${botaoTut('Configurações')}, ative a permissão para o navegador e volte.`,
+      `Toque em ${botaoTut('Instalar')}.`
+    ])}
+    ${ajudaTut('O celular não deixou instalar?', [
+      ['É um Samsung', 'O Bloqueador automático impede. Em Configurações, Segurança e privacidade, desligue o <b>Bloqueador automático</b>, instale o app e <b>ligue de novo</b>.'],
+      ['Prefere a loja', `O mesmo app está na <a href="https://play.google.com/store/apps/details?id=com.hcwebhook.app" target="_blank" rel="noopener noreferrer">Play Store</a>, mas lá ele é pago. Os próximos passos são iguais.`]
+    ])}`;
+  }},
+  {titulo: 'Ligue o app à sua conta', feito: 'Já importei', corpo: ()=>{
+    const c = state.saude.conexoes, chave = state.saude.chaveNova;
+    return `
+    <p class="tut-texto">Este arquivo diz ao app para onde mandar. Baixe e <strong>não toque nele</strong>: quem abre é o HC Webhook.</p>
+    <button class="btn-primary tut-principal" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outro arquivo' : 'Baixar meu arquivo'}</button>
+    ${!chave && c.iphone ? '<p class="tut-nota">Já baixou antes? Use aquele. Se baixar outro, o anterior deixa de valer.</p>' : ''}
+    ${toquesTut([
+      `Abra o <b>HC Webhook</b> e toque em ${botaoTut('Pular')} duas vezes.`,
+      `Na barra de baixo, toque em ${botaoTut('Configurações')}.`,
+      `Toque em ${botaoTut('Backup de configurações')} e em ${botaoTut('Importar')}.`,
+      `Toque em ${botaoTut('Escolha Arquivo e Importar')} e escolha <b>samyest-mind-saude.json</b>, em Downloads.`
+    ])}
+    ${telaAndroid('Backup de configurações', 'Configurações')}
+    <p class="tut-nota">O arquivo tem a sua chave: não mande para ninguém e apague depois de importar.</p>`;
+  }},
+  {titulo: 'Deixe o app ler seus dados', feito: 'Já liberei', corpo: ()=>`
+    ${toquesTut([
+      `No HC Webhook, volte pela seta do topo e toque em ${botaoTut(inicioAndroid())}.`,
+      `Toque em ${botaoTut('Selecione Tipos de Dados Configurar')} e, no fim da tela, em ${botaoTut('Permitir acesso')}.`,
+      'Ative tudo e confirme. Depois volte pela seta.',
+      `Toque em ${botaoTut('Conceder permissão em segundo plano')} e permita.`,
+      `Em ${botaoTut('Otimização de bateria ativa')}, toque em ${botaoTut('Corrigir agora')} e permita.`
+    ])}
+    ${telaAndroid('Selecione Tipos de Dados Configurar', inicioAndroid())}
+    <p class="tut-nota">Os dois últimos deixam o app enviar sozinho, com a tela apagada. Se algum não aparecer, já está liberado.</p>`},
+  {titulo: 'Faça o primeiro envio', tituloPronto: 'Pronto, seu celular está conectado', corpo: ()=>state.saude.conexoes.iphone_recebido_em ? `
+    ${renderEnvioIphone()}
+    <p class="tut-texto">Daqui em diante ele envia sozinho, de hora em hora. Pode apagar o arquivo <strong>samyest-mind-saude.json</strong>.</p>` : `
+    ${toquesTut([
+      `Em ${botaoTut(inicioAndroid())}, toque em ${botaoTut('Sincronizar agora')}.`,
+      `Escolha ${botaoTut('Últimos 30 dias')}.`,
+      `Toque em ${botaoTut('Sincronizar agora')} de novo e volte para cá.`
+    ])}
+    ${telaAndroid('Sincronizar agora', inicioAndroid())}
+    ${renderEnvioIphone()}
+    ${ajudaTut('Sincronizou e não chegou nada?', [
+      ['“Não há dados novos”', 'A Conexão Saúde está vazia. <button type="button" class="saude-link" onclick="irPassoIphone(0)">Volte ao passo 1</button> e confira o app que conta seus passos.'],
+      ['“Falha na sincronização”', 'O arquivo importado pode ser antigo. <button type="button" class="saude-link" onclick="irPassoIphone(2)">Volte ao passo 3</button>, baixe outro e importe de novo.'],
+      ['O botão está apagado', 'Falta importar o arquivo. <button type="button" class="saude-link" onclick="irPassoIphone(2)">Volte ao passo 3</button>.']
+    ])}`}
+];
+
+/* Aplicativo Android (RFC 0011, SEC-097) ------------------------------------ */
+// Dentro do app existe window.samyestApp, que lê a Conexão Saúde e envia sozinho. Ele
+// só conta a situação: nem a chave nem uma leitura voltam para cá.
+
+const noApp = ()=>!!window.samyestApp;
+let appAndroid = null;
+let appOcupado = false;
+const appEsperando = {};
+if(noApp()) window.samyestApp.onmessage = (e)=>{
+  try{ appAndroid = JSON.parse(e.data); }catch(err){ return; }
+  (appEsperando[appAndroid.acao] || []).splice(0).forEach(ok=>ok(appAndroid));
+};
+function pedirAoApp(acao, extra){
+  return new Promise(ok=>{
+    (appEsperando[acao] = appEsperando[acao] || []).push(ok);
+    window.samyestApp.postMessage(JSON.stringify({acao, ...extra}));
+  });
+}
+// Chave trocada por outro celular conta como desligado: só conectando de novo.
+const appLigado = ()=>!!(appAndroid && appAndroid.ligado && appAndroid.conta === session.user.id && appAndroid.erro !== 'chave');
+
+// Ao abrir o app e ao voltar para ele: manda o que juntou enquanto estava fechado.
+async function atualizarPeloApp(){
+  if(!noApp() || !session || appOcupado) return;
+  await pedirAoApp('estado');
+  // Outra conta entrou neste celular: os dados não podem ir para a de antes.
+  if(appAndroid.ligado && appAndroid.conta !== session.user.id) await pedirAoApp('desligar');
+  if(appLigado() && Date.now() - (new Date(appAndroid.ultimo).getTime() || 0) > 15 * 60 * 1000){
+    await pedirAoApp('enviar');
+    atualizarDiasSaude();
+  }
+  redesenharConexoes();
+}
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden) atualizarPeloApp(); });
+
+async function conectarPeloApp(){
+  if(appOcupado) return;
+  appOcupado = true;
+  redesenharConexoes();
+  try{
+    // A permissão vem antes da chave: quem recusa não perde a conexão que já tinha.
+    await pedirAoApp('permitir');
+    if(appAndroid.disponivel !== 'ok' || !appAndroid.permitido) return;
+    if(!state.saude.conexoes) await carregarConexoesSaude();
+    if(appLigado()) await pedirAoApp('enviar');
+    else {
+      if(!await gerarChaveIphone()) return;
+      const chave = state.saude.chaveNova;
+      state.saude.chaveNova = null;
+      await pedirAoApp('ligar', {chave, conta: session.user.id});
+    }
+    if(appAndroid.erro){ showToast(avisoDoApp(), 'erro'); return; }
+    showToast('Celular conectado');
+    await loadSaude();
+  } finally {
+    appOcupado = false;
+    redesenharConexoes();
+  }
+}
+
+async function enviarPeloApp(){
+  if(appOcupado) return;
+  appOcupado = true;
+  redesenharConexoes();
+  await pedirAoApp('enviar', {tudo: true});
+  appOcupado = false;
+  showToast(appAndroid.erro ? avisoDoApp() : 'Dados enviados', appAndroid.erro ? 'erro' : undefined);
+  await loadSaude();
+  redesenharConexoes();
+}
+
+function avisoDoApp(){
+  const a = appAndroid || {};
+  if(a.disponivel === 'instalar') return 'Falta instalar ou atualizar a Conexão Saúde, do Google.';
+  if(a.disponivel === 'sem') return 'Este celular não tem a Conexão Saúde.';
+  // Recusou agora ou desligou depois: a situação é a mesma.
+  if(a.erro === 'permissao' || ((a.ligado || a.acao === 'permitir') && !a.permitido)) return 'O Android não deixou ler seus dados. Ative em Permissões de apps, na Conexão Saúde.';
+  return {
+    chave: 'Outro celular foi conectado a esta conta, e este parou de enviar.',
+    rede: 'Não deu para enviar agora. O app tenta de novo sozinho.',
+    leitura: 'A Conexão Saúde não respondeu. O app tenta de novo sozinho.'
+  }[a.erro] || '';
+}
+
+function botoesDoApp(){
+  const a = appAndroid || {};
+  const aviso = avisoDoApp();
+  const semPermissao = a.disponivel === 'ok' && !a.permitido && aviso;
+  const principal = a.disponivel === 'sem' ? ''
+    : a.disponivel === 'instalar' ? `<button class="btn-primary" onclick="pedirAoApp('instalar')">Instalar a Conexão Saúde</button>`
+    : appLigado() && a.permitido ? `<button class="btn-secondary" onclick="enviarPeloApp()" ${appOcupado ? 'disabled' : ''}>${appOcupado ? 'Enviando…' : 'Enviar agora'}</button>`
+    : `<button class="btn-primary" id="iphone-conectar" onclick="conectarPeloApp()" ${appOcupado ? 'disabled' : ''}>${appOcupado ? 'Conectando…' : semPermissao ? 'Tentar de novo' : 'Conectar'}</button>`;
+  return principal + (semPermissao ? `<button class="btn-secondary" onclick="pedirAoApp('ajustes')">Abrir a Conexão Saúde</button>` : '');
+}
+
+// Em Configurações, no lugar do passo a passo.
+function renderConexaoDoApp(){
+  const a = appAndroid || {};
+  const texto = avisoDoApp() || (appLigado()
+    ? `${a.ultimo ? `Último envio: ${new Date(a.ultimo).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'})}. ` : ''}O app envia sozinho, de hora em hora.`
+    : 'Toque em Conectar. Na tela do Android, ative <b>Permitir tudo</b> (Allow all) e toque em <b>Permitir</b>. Depois os dados chegam sozinhos.');
+  return `
+    <p class="set-painel-desc">${texto}</p>
+    <div class="set-integracao-acoes">${botoesDoApp()}${appLigado() ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>
+    ${ajudaTut('Falta algum dado do relógio?', [
+      ['O app dele precisa gravar na Conexão Saúde', 'No Samsung Health, no Google Fit ou no Zepp, abra as configurações, toque em <b>Conexão Saúde</b> (ou Health Connect) e ative tudo. Depois volte aqui e toque em <b>Enviar agora</b>.'],
+      ['Huawei Health', 'Ele ainda não grava lá. Por enquanto, sono e batimentos do relógio só chegam com o <a href="https://play.google.com/store/apps/details?id=nl.appyhapps.healthsync" target="_blank" rel="noopener noreferrer">Health Sync</a>, pago depois de uma semana.']
+    ])}`;
+}
+
+/* Portas de entrada da conexão ---------------------------------------------- */
+
+let conectarAoAceitar = false;
+async function conectarCelular(){
+  if(!temSaude()){ showToast('A Saúde ainda não está liberada nesta conta', 'erro'); return; }
+  // Primeiro o aceite (SEC-096); a conexão abre logo depois dele.
+  if(faltaAceitarSaude()){ conectarAoAceitar = true; goSaude(); return; }
+  if(noApp()){ await conectarPeloApp(); return; }
+  abrirIntegracoes();
+  if(!state.saude.conexoes) await carregarConexoesSaude();
+  if(state.saude.conexoes && document.getElementById('settings-modal').classList.contains('open')) await conectarIphone();
+}
+
+// Chegou pelo QR code, ou o navegador recarregou no meio do passo a passo.
+async function retomarConexaoCelular(){
+  let pedido = false;
+  try{ pedido = localStorage.getItem(CONECTAR_KEY) === '1'; localStorage.removeItem(CONECTAR_KEY); }catch(e){}
+  const meio = noAndroid() && !noApp() && temSaude() && Date.now() - (Number(lerAndroid().aberto) || 0) < 60 * 60 * 1000;
+  if(!pedido && !meio) return false;
+  await conectarCelular();
+  return true;
+}
+
+// No topo de Hoje, enquanto nenhum celular mandou dados.
+function renderConviteCelular(){
+  const c = state.saude.conexoes;
+  if(noApp()) return !c || !appAndroid || (appLigado() && appAndroid.permitido) ? '' : `
+    <section class="glass panel saude-convite" id="saude-convite">
+      <div><h2>Conecte a saúde do celular</h2><p>${avisoDoApp() || 'Passos, sono, batimentos e treinos chegam sozinhos. Na tela do Android, ative <b>Permitir tudo</b> (Allow all) e toque em <b>Permitir</b>.'}</p></div>
+      ${botoesDoApp()}
+    </section>`;
+  if(!c || c.iphone_recebido_em) return '';
+  const passo = noAndroid() ? passoAndroid() : 0;
+  const meio = c.iphone || passo > 0;
+  const texto = passo ? `Você parou no passo ${passo + 1} de ${PASSOS_ANDROID.length}: ${PASSOS_ANDROID[passo].titulo.toLowerCase().replace('conexão saúde', 'Conexão Saúde')}.`
+    : meio ? 'O celular ainda não mandou os primeiros dados.'
+    : `Passos, sono, batimentos e treinos ${noAndroid() ? 'do Samsung Health, do Google Fit ou do app do seu relógio' : noIphone() ? 'do app Saúde e do Apple Watch' : 'do Android ou do iPhone, com ou sem relógio'}.`;
+  return `
+    <section class="glass panel saude-convite" id="saude-convite">
+      <div><h2>${meio ? 'Falta terminar a conexão do celular' : 'Traga os dados do seu celular'}</h2><p>${texto}</p></div>
+      <button class="btn-primary" onclick="conectarCelular()">${meio ? 'Continuar' : 'Conectar'}</button>
+    </section>`;
 }
 
 // No computador a chave não serve para nada: quem precisa dela é o celular. Quem
 // já criou uma e voltou para ver se chegou não pode perdê-la só por abrir a tela.
 async function conectarIphone(){
   const c = state.saude.conexoes;
+  if(noAndroid()){
+    await lerAparelhoAndroid();
+    const {fonte} = lerAndroid(), passo = passoAndroid();
+    guardarAndroid({passo, aberto: Date.now()});
+    abrirTutorialIphone({modo: 'android', passo, de: null, fonte: Object.prototype.hasOwnProperty.call(FONTES_ANDROID, fonte) ? fonte : aparelhoAndroid.samsung ? 'samsung' : 'fit'});
+    return;
+  }
   if(noIphone() && !state.saude.chaveNova && !(c && c.iphone) && !await gerarChaveIphone()) return;
   abrirTutorialIphone({modo: 'app', passo: 0, de: null});
 }
@@ -10010,18 +10353,21 @@ function renderEnvioIphone(){
     </div>`;
 }
 
+// Endereço desenhado em icones/conectar-celular.svg (RFC 0008).
+const SITE_DO_QR = 'https://samyestmind.vercel.app';
+
+// iPhone e computador. O Android tem o passo a passo próprio, em PASSOS_ANDROID.
 function renderConectarIphone(){
   const passo = (titulo, texto, botoes, resto)=>`<li><strong>${titulo}</strong><p>${texto}</p>${botoes ? `<div class="set-integracao-acoes">${botoes}</div>` : ''}${resto || ''}</li>`;
   const chave = state.saude.chaveNova;
-  const c = state.saude.conexoes;
-  const passos = noAndroid() ? [
-    passo('Instale o app grátis', 'É o <b>HC Webhook</b>. Na Play Store ele é pago; este link baixa a versão grátis, do próprio autor. Quando terminar de baixar, toque no arquivo e em <b>Instalar</b>. O Android pergunta se pode instalar pelo navegador: permita e volte.', `<a class="btn-primary" href="${APP_ANDROID}" rel="noopener noreferrer">Baixar o app</a>`, `<p class="tut-nota">Android 9, 10 ou 11? <a href="${APP_ANDROID_ANTIGO}" rel="noopener noreferrer">Baixe esta versão</a>. Do 9 ao 13, instale também o <a href="https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata" target="_blank" rel="noopener noreferrer">Health Connect</a>; do 14 em diante ele já vem no celular.</p>`),
-    passo('Importe a configuração', 'Baixe o arquivo aqui embaixo: ele liga o app à sua conta. Não toque nele depois de baixar, porque outro app pode tentar abrir e dizer que o formato é inválido. Abra o <b>HC Webhook</b> e vá em <b>Configurações</b>, <b>Backup de configurações</b>, <b>Importar</b> e <b>Escolha Arquivo e Importar</b>. O arquivo é o <b>samyest-mind-saude.json</b>, em Downloads.', `<button class="btn-primary" id="android-config" onclick="baixarConfigAndroid()">${chave ? 'Baixar de novo' : c.iphone ? 'Baixar outra configuração' : 'Baixar configuração'}</button>`, `<p class="tut-nota">${!chave && c.iphone ? 'O arquivo que você já baixou deixa de valer. ' : ''}Ele tem a sua chave: não mande para ninguém e apague depois de importar.</p>`),
-    passo('Libere os dados e sincronize', 'No app, toque em <b>Permitir acesso</b> e ative tudo. Em <b>Início</b>, toque em <b>Sincronizar agora</b>, escolha <b>Últimos 30 dias</b> e confirme. Daí em diante ele envia sozinho, de hora em hora.')
-  ] : !noIphone() ? [
-    passo('Abra este site no celular', 'Serve iPhone ou Android. É ele que manda os dados, então a conexão é feita por lá.', `<input class="sr-only" id="saude-site" value="${esc(location.origin)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar ${esc(location.host)}</button>`),
-    passo('Vá em Configurações → Integrações', 'É esta mesma tela.'),
-    passo('Toque em Conectar', 'São três passos, tudo grátis.')
+  // O desenho do QR code é fixo: em outro endereço (teste, prévia) levaria ao site errado.
+  const comQr = location.origin === SITE_DO_QR;
+  const copiar = `<input class="sr-only" id="saude-site" value="${esc(`${location.origin}/?conectar=celular`)}" readonly tabindex="-1" aria-hidden="true"><button class="btn-secondary" onclick="copiarSaude('saude-site')">Copiar o link</button>`;
+  const passos = !noIphone() ? [
+    comQr ? passo('Aponte a câmera do celular', 'Serve Android ou iPhone. Toque no link que aparecer.', '', `<img class="tut-qr" src="icones/conectar-celular.svg" alt="QR code que abre esta conexão no celular" width="168" height="168"><div class="set-integracao-acoes">${copiar}</div>`)
+      : passo('Abra este link no celular', 'Serve Android ou iPhone. É ele que manda os dados.', copiar),
+    passo('Entre com esta mesma conta', 'A conexão abre sozinha.'),
+    passo('Siga os passos no celular', 'É tudo grátis.')
   ] : [
     passo('Instale o app grátis', 'É o <b>Actually Free Health Data</b>, em inglês. Sem assinatura, conta ou anúncio.', '<a class="btn-primary" href="https://apps.apple.com/br/app/id6847408042" target="_blank" rel="noopener noreferrer">Abrir na App Store</a>'),
     passo('Libere os dados', 'No app, toque em <b>Get started</b> e deixe tudo ligado. Toque em <b>Allow Health access</b> e ative tudo no aviso da Apple.'),
@@ -10034,13 +10380,11 @@ function renderConectarIphone(){
   ];
   return `
     <div class="tut" id="tut-iphone" role="group" aria-label="Conectar a saúde do celular">
-      <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${noIphone() || noAndroid() ? 'Conecte em três passos' : 'Continue no celular'}</h5>
+      <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${noIphone() ? 'Conecte em três passos' : 'Continue no celular'}</h5>
       <ol class="tut-lista">${passos.join('')}</ol>
       ${renderEnvioIphone()}
     </div>
-    <p class="tut-outro">${noAndroid()
-      ? 'Sincronizou e não veio nada? O app do seu relógio (Samsung Health, Google Fit, Zepp) precisa estar ligado ao <b>Health Connect</b>, onde o Android junta os dados de saúde. A opção fica nas configurações desse app.'
-      : `${noIphone() ? 'Prefere não instalar nada?' : 'No iPhone, prefere não instalar nada?'} Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, também grátis e mais demorado.`}</p>`;
+    <p class="tut-outro">${noIphone() ? 'Prefere não instalar nada?' : 'No iPhone, prefere não instalar nada?'} Dá para <button class="saude-link" onclick="conectarPeloAtalhos()">montar pelo app Atalhos</button>, também grátis e mais demorado.</p>`;
 }
 
 /* Tutorial da Saúde da Apple ---------------------------------------------- */
@@ -10115,30 +10459,47 @@ const PASSOS_IPHONE = [
 
 function tutorialIphone(){
   const t = state.saude.tutorial;
-  const p = PASSOS_IPHONE[t.passo];
-  const ultimo = t.passo === PASSOS_IPHONE.length - 1;
+  const android = t.modo === 'android';
+  const passos = android ? PASSOS_ANDROID : PASSOS_IPHONE;
+  const p = passos[t.passo];
+  const ultimo = t.passo === passos.length - 1;
   const entra = t.de === null ? '' : 'entra';
+  const pronto = android && ultimo && state.saude.conexoes.iphone_recebido_em;
   return `
-    <div class="tut" id="tut-iphone" role="group" aria-label="Como conectar a Saúde da Apple">
+    <div class="tut" id="tut-iphone" role="group" aria-label="${android ? 'Como conectar a saúde do Android' : 'Como conectar a Saúde da Apple'}">
       <div class="tut-topo">
-        <div class="tut-trilha">${PASSOS_IPHONE.map((x, i)=>`<button type="button" class="${i <= t.passo ? 'feito' : ''}" aria-label="Passo ${i + 1}: ${x.titulo}" ${i === t.passo ? 'aria-current="step"' : ''} onclick="irPassoIphone(${i})"></button>`).join('')}</div>
-        <span class="tut-conta">${t.passo + 1} de ${PASSOS_IPHONE.length}</span>
+        <div class="tut-trilha">${passos.map((x, i)=>`<button type="button" class="${i <= t.passo ? 'feito' : ''}" aria-label="Passo ${i + 1}: ${x.titulo}" ${i === t.passo ? 'aria-current="step"' : ''} onclick="irPassoIphone(${i})"></button>`).join('')}</div>
+        <span class="tut-conta">${t.passo + 1} de ${passos.length}</span>
       </div>
       <div class="tut-passo ${entra}" style="--tut-de:${t.de > t.passo ? '-14px' : '14px'}">
-        <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${p.titulo}</h5>
-        ${p.corpo()}
+        <h5 class="tut-titulo" id="tut-titulo" tabindex="-1">${pronto ? p.tituloPronto : p.titulo}</h5>
+        ${p.corpo(t)}
       </div>
       <div class="tut-pe">
-        ${t.passo ? `<button class="btn-secondary" onclick="irPassoIphone(${t.passo - 1})">Voltar</button>` : '<span></span>'}
-        ${ultimo ? '<button class="btn-primary" onclick="fecharTutorialIphone()">Concluir</button>' : `<button class="btn-primary" onclick="irPassoIphone(${t.passo + 1})">Próximo</button>`}
+        ${t.passo && !pronto ? `<button class="btn-secondary" onclick="irPassoIphone(${t.passo - 1})">Voltar</button>` : '<span></span>'}
+        ${pronto ? '<button class="btn-primary" onclick="verSaudeConectada()">Ver minha saúde</button>'
+          : !ultimo ? `<button class="btn-primary" onclick="irPassoIphone(${t.passo + 1})">${p.feito || 'Próximo'}</button>`
+          : android ? '' : '<button class="btn-primary" onclick="fecharTutorialIphone()">Concluir</button>'}
       </div>
     </div>
-    <p class="tut-outro">Muito passo? <button class="saude-link" onclick="abrirTutorialIphone({modo: 'app', passo: 0, de: null})">Conectar com o app grátis</button> é mais rápido.</p>`;
+    ${android ? '' : `<p class="tut-outro">Muito passo? <button class="saude-link" onclick="abrirTutorialIphone({modo: 'app', passo: 0, de: null})">Conectar com o app grátis</button> é mais rápido.</p>`}`;
 }
 
 function irPassoIphone(passo){
   const t = state.saude.tutorial;
-  abrirTutorialIphone({modo: 'atalhos', passo, de: t ? t.passo : passo});
+  if(t && t.modo === 'android') guardarAndroid({passo, aberto: Date.now()});
+  abrirTutorialIphone({modo: 'atalhos', ...t, passo, de: t ? t.passo : passo});
+}
+
+async function verSaudeConectada(){
+  state.saude.tutorial = null;
+  guardarAndroid(null);
+  desenharIntegracoes();
+  if(!await sairDaFolha('settings-modal')) return;
+  state.saude.aba = 'hoje';
+  // O app manda em partes: o que chegou depois do aviso também entra.
+  state.saude.carregado = false;
+  goSaude();
 }
 
 function abrirTutorialIphone(novo){
@@ -10152,12 +10513,17 @@ function abrirTutorialIphone(novo){
   document.getElementById('tut-titulo').focus({preventScroll: true});
   // Recém-aberto ou rolado para baixo do começo: volta ao topo do passo.
   const topo = bloco.getBoundingClientRect().top - painel.getBoundingClientRect().top;
-  if(!t || topo < 0) painel.scrollTop += topo - 12;
+  // No Android o passo está sozinho na tela, então é o começo dela.
+  if(novo.modo === 'android') painel.scrollTop = 0;
+  else if(!t || topo < 0) painel.scrollTop += topo - 12;
 }
 
 function fecharTutorialIphone(){
+  const android = state.saude.tutorial && state.saude.tutorial.modo === 'android';
   state.saude.tutorial = null;
-  desenharIntegracoes();
+  // O passo continua guardado: "Continuar" volta para ele.
+  if(android) guardarAndroid({aberto: 0});
+  redesenharConexoes();
   const botao = document.getElementById('iphone-conectar');
   if(botao) botao.focus();
 }
@@ -10180,6 +10546,8 @@ async function copiarChaveIphone(){
 async function desligarIphone(){
   if(!await confirmar('Ele para de conseguir enviar. O que já veio continua aqui.', {title: 'Desconectar o celular?', okLabel: 'Desconectar'})) return;
   state.saude.tutorial = null;
+  guardarAndroid(null);
+  if(noApp()) await pedirAoApp('desligar');
   acaoConexaoSaude({acao: 'desligar_iphone'}, 'Celular desconectado');
 }
 
@@ -10272,12 +10640,14 @@ async function aceitarSaude(){
   state.saude.consentiu = true;
   render();
   window.scrollTo(0,0);
+  if(conectarAoAceitar){ conectarAoAceitar = false; conectarCelular(); }
 }
 
 async function apagarMinhaSaude(){
   if(!await confirmar('Apaga passos, sono, batimentos, treinos, comida, medidas e metas da Saúde, e desconecta o celular. Não dá para desfazer.', {title: 'Apagar meus dados de saúde?', okLabel: 'Apagar tudo'})) return;
   const {error} = await sb.rpc('apagar_minha_saude');
   if(error){ showToast('Não deu pra apagar. Tenta de novo.', 'erro'); return; }
+  if(noApp()) await pedirAoApp('desligar');
   conexoesSaudeVersao++;
   state.saude = Object.assign(saudeVazia(), {liberadaPara: state.saude.liberadaPara});
   state.desafio.entries = [];
@@ -11012,8 +11382,7 @@ function renderSaudeMovimento(){
           ${saudeTem(d.kcal_ativas) && saudeTem(d.kcal_repouso) ? saudeDado('Gasto até agora', `${desafioNum(Number(d.kcal_ativas) + Number(d.kcal_repouso))} kcal`) : ''}
           ${saudeTem(d.exercicio_min) ? saudeDado('Exercício', `${desafioNum(d.exercicio_min)} min`) : ''}
         </dl>` : `
-        <div class="desafio-empty">${c && c.iphone ? 'O celular ainda não mandou os dados de hoje.' : 'Conecta o celular pra ver passos, calorias gastas e sono.'}</div>
-        ${c && c.iphone ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">Conectar o celular</button>`}`}
+        <div class="desafio-empty">${c && c.iphone ? 'O celular ainda não mandou os dados de hoje.' : 'Com o celular conectado, aqui aparecem os passos, as calorias gastas e o sono.'}</div>`}
     </div>`;
 }
 
@@ -11043,7 +11412,7 @@ function renderSaudeTreinos(limite, resumido){
             <ul>${relogio.map(([nome, v])=>`<li><span>${nome}</span><span>${v}</span></li>`).join('')}${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
           </details>` : `<div class="desafio-row">${linha}</div>`;
       }).join('')}</div>` : `<div class="desafio-empty">${c && (c.hevy || c.iphone) ? 'Nenhum treino nos últimos meses.' : 'Conecta o celular ou o Hevy pra trazer seus treinos.'}</div>`}
-      ${resumido && lista.length ? `<button class="desafio-add" onclick="setSaudeAba('treinos')">Ver treinos e progresso</button>` : c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">${isDesafioOwner() || (c && c.iphone) ? 'Ligar o Hevy' : 'Conectar o celular'}</button>`}
+      ${resumido && lista.length ? `<button class="desafio-add" onclick="setSaudeAba('treinos')">Ver treinos e progresso</button>` : c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : isDesafioOwner() || (c && c.iphone) ? '<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o Hevy</button>' : '<button class="desafio-add" onclick="conectarCelular()">Conectar o celular</button>'}
     </div>`;
 }
 
@@ -11146,18 +11515,20 @@ function desenharIntegracoes(){
   const comFoco = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.id : '';
   const quando = (v)=>v ? new Date(v).toLocaleString('pt-BR', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '';
   const tutorial = c && state.saude.tutorial;
-  const bloco = (nome, ligado, corpo, espera)=>`
-    <div class="set-integracao">
+  const guia = tutorial && tutorial.modo === 'android';
+  document.getElementById('set-integracoes').classList.toggle('so-tutorial', !!guia);
+  const bloco = (nome, ligado, corpo, espera, cls)=>`
+    <div class="set-integracao ${cls || ''}">
       <div class="set-integracao-topo">
         <h4 class="set-sub-titulo">${nome}</h4>
         ${c ? `<div class="set-linha-desc"><span class="set-status ${ligado ? 'ligado' : ''}">${ligado ? 'Conectado' : espera || 'Não conectado'}</span></div>` : ''}
       </div>
       ${c ? corpo() : `<p class="set-painel-desc">${esc(state.saude.erroConexoes || 'Carregando…')}</p>`}
     </div>`;
-  wrap.innerHTML = bloco('Saúde do celular', c && c.iphone && c.iphone_recebido_em, ()=>`
+  wrap.innerHTML = (noApp() ? bloco('Saúde do celular', appLigado() && appAndroid.permitido, renderConexaoDoApp) : bloco('Saúde do celular', c && c.iphone && c.iphone_recebido_em, ()=>`
       <p class="set-painel-desc">${c.iphone_recebido_em ? `Último envio: ${quando(c.iphone_recebido_em)}.` : c.iphone ? 'Falta o celular mandar os primeiros dados.' : 'Traz passos, calorias, sono, batimentos, peso e treinos do iPhone ou do Android, com ou sem relógio.'}</p>
       ${!tutorial ? '' : tutorial.modo === 'app' ? renderConectarIphone() : tutorialIphone()}
-      <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">Fechar</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone ? 'Continuar' : 'Conectar'}</button>`}${c.iphone ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '')
+      <div class="set-integracao-acoes">${tutorial ? '<button class="btn-secondary" id="iphone-conectar" onclick="fecharTutorialIphone()">' + (guia && !c.iphone_recebido_em ? 'Continuar depois' : 'Fechar') + '</button>' : `<button class="btn-secondary" id="iphone-conectar" onclick="conectarIphone()">${c.iphone_recebido_em ? 'Conectar de novo' : c.iphone || (noAndroid() && passoAndroid()) ? 'Continuar' : 'Conectar'}</button>`}${c.iphone && !guia ? '<button class="btn-secondary" onclick="desligarIphone()">Desconectar</button>' : ''}</div>`, c && c.iphone ? 'Esperando envio' : '', tutorial ? 'com-tutorial' : ''))
   + bloco('Hevy', c && c.hevy, ()=>c.hevy ? `
       <p class="set-painel-desc">${c.hevy_sync_em ? `Última busca: ${quando(c.hevy_sync_em)}.` : 'Ainda não buscou.'} O app busca sozinho quando você abre a Saúde.</p>
       <div class="set-integracao-acoes"><button class="btn-secondary" id="hevy-buscar" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando…' : 'Buscar agora'}</button><button class="btn-secondary" onclick="desligarHevy()">Desconectar</button></div>` : `
@@ -11248,7 +11619,7 @@ function renderSaude(){
     : aba === 'treinos' ? `<div class="desafio-progresso saude-treinos">${renderSaudeProgresso()}${renderSaudeTreinos(10)}</div>`
     : celAtivo() ? (aba === 'evolucao' ? celSaudeEvolucao() : celSaudeHoje())
     : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeTendencias()}${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
-    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeDicasHoje()}${renderSaudeTreinos(1, true)}</div>${renderSaudeRelogio()}</div>`;
+    : `${renderConviteCelular()}<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeDicasHoje()}${renderSaudeTreinos(1, true)}</div>${renderSaudeRelogio()}</div>`;
   // O que falta de comida só interessa em Hoje; nas outras abas vale saber de
   // quando são os dados. No celular o que falta está no cartão logo abaixo.
   const envio = state.saude.conexoes && state.saude.conexoes.iphone_recebido_em;
@@ -19492,5 +19863,6 @@ function fecharAvisoChamada(){
 
 watchModalFocus();
 capturarConviteDaUrl();
+capturarConexaoDaUrl();
 try{ applyTheme(localStorage.getItem('temaSalvo') || 'vidro'); }catch(e){}
 checkAuth();

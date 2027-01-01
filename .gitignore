@@ -10,3 +10,11 @@ node_modules/
 .searchoclock/
 .impeccable/review/
 .impeccable/questions/
+# Aplicativo Android: saída da compilação, ajustes da máquina e chaves de assinatura.
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.jks
+*.keystore

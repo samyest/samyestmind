@@ -497,7 +497,7 @@ const celDobras = new Set(); // linhas que estão abertas
 let celTendencia = 'passos'; // o gráfico que está na tela
 
 function celSaudeHoje(){
-  return `<div class="cel-saude">${celSaudeResumo()}${renderDesafioComida(true)}${renderSaudeRelogio()}${renderSaudeDicasHoje()}${renderSaudeTreinos(1, true)}</div>`;
+  return `<div class="cel-saude">${renderConviteCelular()}${celSaudeResumo()}${renderDesafioComida(true)}${renderSaudeRelogio()}${renderSaudeDicasHoje()}${renderSaudeTreinos(1, true)}</div>`;
 }
 
 function celSaudeResumo(){
