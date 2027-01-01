@@ -9269,6 +9269,7 @@ const SAUDE_ABAS = [
   {key:'hoje', label:'Hoje'},
   {key:'analise', label:'Análise'},
   {key:'evolucao', label:'Evolução'},
+  {key:'treinos', label:'Treinos'},
   {key:'metas', label:'Metas'}
 ];
 const FOTO_LADO_MAX = 1280;
@@ -9354,7 +9355,17 @@ async function loadSaude(){
   state.saude.erroConexoes = conexoes.erro || '';
   redesenharConexoes();
   const c = state.saude.conexoes;
-  if(c && c.hevy && Date.now() - new Date(c.hevy_sync_em || 0).getTime() > SAUDE_HEVY_A_CADA) sincronizarHevy(true);
+  if(c && c.hevy && (faltamSeriesHevy() || Date.now() - new Date(c.hevy_sync_em || 0).getTime() > SAUDE_HEVY_A_CADA)) sincronizarHevy(true);
+}
+
+// Treino guardado antes da RFC 0010 não tem cada série. Uma busca completa resolve;
+// a marca evita repetir a cada abertura se o Hevy não devolver algum deles.
+let hevySeriesPedidas = false;
+const hevySeriesChave = ()=>`hevySeries-${session.user.id}`;
+function faltamSeriesHevy(){
+  let feita = hevySeriesPedidas;
+  try{ feita = feita || localStorage.getItem(hevySeriesChave()) === '1'; }catch(e){}
+  return !feita && state.saude.treinos.some(t=>t.fonte === 'hevy' && Array.isArray(t.exercicios) && t.exercicios.some(x=>!Array.isArray(x.lista)));
 }
 
 // O celular envia quando quer, e a tela só mostrava o que já existia ao abrir.
@@ -9390,7 +9401,10 @@ async function sincronizarHevy(silencioso){
   if(state.saude.sincronizando) return;
   state.saude.sincronizando = true;
   redesenharConexoes();
-  const {dados, erro} = await apiSaude('hevy', {});
+  const tudo = faltamSeriesHevy();
+  if(tudo) hevySeriesPedidas = true;
+  const {dados, erro} = await apiSaude('hevy', tudo ? {tudo: true} : {});
+  if(tudo && !erro) try{ localStorage.setItem(hevySeriesChave(), '1'); }catch(e){}
   state.saude.sincronizando = false;
   if(erro){
     redesenharConexoes();
@@ -10293,11 +10307,18 @@ async function salvarMetasSaude(){
   if(!(m.proteina >= 40 && m.proteina <= 300)){ showToast('Proteína entre 40 e 300g', 'erro'); return; }
   if(!(m.passos >= 1000 && m.passos <= 40000)){ showToast('Passos entre 1.000 e 40.000', 'erro'); return; }
   if(altura && !(altura >= 120 && altura <= 230)){ showToast('Altura em cm, entre 120 e 230', 'erro'); return; }
-  const {data, error} = await sb.from('saude_metas').upsert({user_id: session.user.id, ...m, altura_cm: altura || null, updated_at: new Date().toISOString()}).select().single();
+  const faixa = {reps_min: ler('saude-meta-reps-min'), reps_max: ler('saude-meta-reps-max')};
+  if(!(faixa.reps_min >= 1 && faixa.reps_max <= 30 && faixa.reps_min < faixa.reps_max)){ showToast('Repetições entre 1 e 30, com a primeira menor que a segunda', 'erro'); return; }
+  const gravar = (extra)=>sb.from('saude_metas').upsert({user_id: session.user.id, ...m, ...extra, altura_cm: altura || null, updated_at: new Date().toISOString()}).select().single();
+  let {data, error} = await gravar(faixa);
+  // Sem o supabase/saude_faixa.sql, as outras metas não podem ficar presas.
+  const semFaixa = faltaColuna(error);
+  if(semFaixa) ({data, error} = await gravar({}));
   if(error){ showToast('Não deu pra salvar as metas', 'erro'); return; }
   state.saude.metas = data;
   desafioRerender();
-  showToast('Metas salvas');
+  if(semFaixa) showToast(`Metas salvas, menos a faixa de repetições.${isDesafioOwner() ? ' Falta rodar o supabase/saude_faixa.sql.' : ''}`, 'erro');
+  else showToast('Metas salvas');
 }
 
 /* ---------- Contas ---------- */
@@ -10489,7 +10510,243 @@ function analisesSaude(){
   return lista;
 }
 
+/* ---------- Progresso de carga (RFC 0010) ---------- */
+
+const TREINO_FAIXA = {min: 8, max: 12};
+const TREINO_ATIVO_DIAS = 28;  // sem aparecer há mais tempo que isso, sai das dicas
+const TREINO_PRINCIPAIS = 8;
+const TREINO_MINIMO = 5;       // treinos do exercício até dar para falar em progresso
+
+function faixaDeReps(){
+  const m = state.saude.metas;
+  return m && m.reps_min && m.reps_max ? {min: m.reps_min, max: m.reps_max} : TREINO_FAIXA;
+}
+
+// Junta peso e repetições num número só. Serve para comparar a pessoa com ela mesma.
+const forcaEstimada = (s)=>s.reps > 1 ? s.kg * (1 + s.reps / 30) : s.kg;
+
+// Treino antigo só tem a série mais pesada: entra no gráfico, mas não diz se as
+// outras foram completas.
+function seriesDoExercicio(x){
+  if(Array.isArray(x.lista)) return x.lista.map(s=>({kg: Number(s.kg) || 0, reps: Number(s.reps) || 0, rpe: Number(s.rpe) || null}));
+  return Number(x.kg) || Number(x.reps) ? [{kg: Number(x.kg) || 0, reps: Number(x.reps) || 0, rpe: null}] : [];
+}
+
+// "Supino Reto (Barra)", "supino reto com barra" e "barra supino reto" dão a mesma chave.
+const ARTE_IGUAIS = {barbell: 'barra', dumbbell: 'halter', dumbbells: 'halter', halteres: 'halter', cable: 'cabo', polia: 'cabo', machine: 'maquina', aparelho: 'maquina'};
+const ARTE_SOBRA = new Set(['com', 'de', 'do', 'da', 'dos', 'no', 'na', 'nas', 'em', 'e', 'o', 'a', 'the', 'with']);
+function chaveDoExercicio(nome){
+  const palavras = String(nome).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/);
+  return [...new Set(palavras.filter(p=>p && !ARTE_SOBRA.has(p)).map(p=>ARTE_IGUAIS[p] || p))].sort().join(' ');
+}
+let arteIndice = null;
+// Devolve o arquivo do desenho, ou '' quando não há par certo. O código do Hevy vem antes:
+// não muda com o idioma nem quando a pessoa troca o nome.
+function arteDoExercicio(nome, modelo){
+  if(!arteIndice){
+    arteIndice = {codigo: new Map(), nome: new Map()};
+    (typeof EXERCICIOS_ARTE === 'undefined' ? [] : EXERCICIOS_ARTE).forEach(([arquivo, codigos, nomes])=>{
+      codigos.split(' ').filter(Boolean).forEach(c=>arteIndice.codigo.set(c, arquivo));
+      [arquivo, ...nomes.split('|')].filter(Boolean).forEach(n=>{
+        const k = chaveDoExercicio(n);
+        if(!arteIndice.nome.has(k)) arteIndice.nome.set(k, arquivo);
+      });
+    });
+  }
+  return arteIndice.codigo.get(modelo) || arteIndice.nome.get(chaveDoExercicio(nome)) || '';
+}
+
+// Um item por exercício, do que mais se repete para o que menos.
+function progressoDosTreinos(){
+  const porNome = new Map();
+  treinosDaSaude().filter(t=>t.fonte === 'hevy' && Array.isArray(t.exercicios)).reverse().forEach(t=>{
+    const noTreino = new Map();
+    t.exercicios.forEach(x=>{
+      const nome = String(x.nome || '').trim();
+      if(!nome) return;
+      const s = noTreino.get(nome) || {iso: desafioIso(new Date(t.inicio)), series: [], completo: true};
+      s.series.push(...seriesDoExercicio(x));
+      s.completo = s.completo && Array.isArray(x.lista);
+      s.modelo = x.modelo || s.modelo || '';
+      noTreino.set(nome, s);
+    });
+    noTreino.forEach((s, nome)=>{
+      if(!porNome.has(nome)) porNome.set(nome, []);
+      porNome.get(nome).push(s);
+    });
+  });
+  return [...porNome].map(([nome, sessoes])=>progressoDoExercicio(nome, sessoes))
+    .sort((a, b)=>b.vezes - a.vezes || b.ultimo.localeCompare(a.ultimo) || a.nome.localeCompare(b.nome));
+}
+
+function progressoDoExercicio(nome, sessoes){
+  const ultima = sessoes[sessoes.length - 1];
+  const temPeso = ultima.series.some(s=>s.kg > 0), temReps = ultima.series.some(s=>s.reps > 0);
+  // Na barra com ajuda da máquina o peso é a ajuda: menos é melhor, e a conta inverteria.
+  const tipo = !temReps || /\bassist/i.test(nome) ? 'historico' : temPeso ? 'carga' : 'reps';
+  const valor = tipo === 'carga' ? forcaEstimada : (s)=>s.reps;
+  // O melhor de cada treino. Um dia sem peso não se compara com um dia com peso.
+  const pontos = tipo === 'historico' ? [] : sessoes.map(s=>{
+    const servem = s.series.filter(x=>x.reps > 0 && (tipo === 'carga') === (x.kg > 0));
+    if(!servem.length) return null;
+    const melhor = servem.reduce((a, b)=>valor(b) > valor(a) ? b : a);
+    return {iso: s.iso, melhor, v: valor(melhor), series: servem, completo: s.completo};
+  }).filter(Boolean);
+  const e = {nome, tipo, sessoes, pontos, vezes: sessoes.length, ultimo: ultima.iso, arte: arteDoExercicio(nome, ultima.modelo), estado: 'juntando', mudou: 0, subir: null};
+  e.ativo = desafioDiff(e.ultimo, todayIso()) <= TREINO_ATIVO_DIAS;
+  e.recorde = pontos.length ? pontos.reduce((a, b)=>b.v > a.v ? b : a) : null;
+  if(pontos.length >= TREINO_MINIMO){
+    const v = pontos.map(p=>p.v), n = v.length;
+    const agora = saudeMedia(v.slice(-2)), antes = saudeMedia(v.slice(-5, -2));
+    const ref = Math.max(...v.slice(Math.max(0, n - 7), n - 4)), recente = Math.max(...v.slice(-4));
+    // Os dois têm que estar abaixo: um dia muito ruim sozinho já derrubava a média.
+    if(agora <= antes * 0.95 && v.slice(-2).every(x=>x < antes)){ e.estado = 'caindo'; e.mudou = agora / antes - 1; }
+    else if(recente <= ref) e.estado = 'parado';
+    else{ e.estado = 'subindo'; e.mudou = recente / ref - 1; }
+  }
+  if(tipo === 'carga') e.subir = cargaParaSubir(pontos.slice(-2));
+  return e;
+}
+
+// Só sugere mais peso com todas as séries do peso de trabalho no topo da faixa, em
+// dois treinos seguidos e com a mesma carga.
+function cargaParaSubir(dois){
+  if(dois.length < 2 || !dois.every(p=>p.completo)) return null;
+  const {max} = faixaDeReps();
+  const topo = dois.map(p=>Math.max(...p.series.map(s=>s.kg)));
+  if(topo[0] !== topo[1] || !dois.every(p=>p.series.filter(s=>s.kg === topo[0]).every(s=>s.reps >= max))) return null;
+  return {de: topo[0], para: topo[0] + (topo[0] < 20 ? 1 : 2.5)};
+}
+
+const cargaTexto = (kg)=>`${desafioNum(kg, kg % 1 ? (Number.isInteger(kg * 10) ? 1 : 2) : 0)}kg`;
+const serieTexto = (s)=>s.kg ? `${cargaTexto(s.kg)} × ${s.reps}` : `${s.reps} ${s.reps === 1 ? 'repetição' : 'repetições'}`;
+
+// "70kg × 10, 10, 8 · 60kg × 12": séries seguidas com o mesmo peso ficam juntas.
+function seriesTexto(series){
+  const grupos = [];
+  series.forEach(s=>{
+    const g = grupos[grupos.length - 1];
+    if(g && g.kg === s.kg) g.reps.push(s.reps);
+    else grupos.push({kg: s.kg, reps: [s.reps]});
+  });
+  return grupos.map(g=>g.kg ? `${cargaTexto(g.kg)}${g.reps.some(r=>r) ? ` × ${g.reps.join(', ')}` : ''}` : g.reps.some(r=>r) ? `${g.reps.join(', ')} repetições` : `${g.reps.length} ${g.reps.length === 1 ? 'série' : 'séries'}`).join(' · ');
+}
+
+// Sono e proteína das duas últimas semanas, só quando estão baixos. Vai como fato ao
+// lado da queda: daqui não dá para saber se um causou o outro.
+function contextoDoTreino(){
+  const sono = saudeValores('sono_min', 0, 13), alvo = metasComida().proteina;
+  const comida = Array.from({length: 14}, (_, n)=>comidaDoDia(desafioAddDays(todayIso(), -n - 1))).filter(c=>c.n > 0);
+  const fatos = [];
+  if(sono.length >= 4 && saudeMedia(sono) < 420) fatos.push(`dormiu ${saudeHoras(saudeMedia(sono))} por noite`);
+  if(comida.length >= 4){
+    const prot = saudeMedia(comida.map(c=>c.prot));
+    if(prot < alvo * 0.9) fatos.push(`comeu ${desafioNum(prot)}g de proteína por dia, de ${desafioNum(alvo)}g`);
+  }
+  return fatos.length ? `Nas duas últimas semanas, em média, você ${fatos.join(' e ')}. Pode ter relação ou não.` : '';
+}
+
+// Uma dica por exercício, da mais útil para a menos. O contexto entra uma vez só.
+function dicasDeTreino(lista){
+  const {min} = faixaDeReps(), dicas = [];
+  const ativos = lista.filter(e=>e.ativo);
+  ativos.filter(e=>e.subir && e.estado !== 'caindo').forEach(e=>dicas.push({tipo: 'bom', titulo: `${e.nome}: dá pra tentar ${cargaTexto(e.subir.para)}`,
+    texto: `Você completou todas as séries com ${cargaTexto(e.subir.de)} nos dois últimos treinos.`,
+    dica: `Sobe se a última série saiu com boa execução. É normal voltar pra perto de ${min} repetições.`}));
+  const mudar = ativos.filter(e=>e.estado === 'caindo' || (e.estado === 'parado' && !e.subir)).sort((a, b)=>a.mudou - b.mudou);
+  const contexto = mudar.length ? contextoDoTreino() : '';
+  mudar.forEach((e, i)=>{
+    const ult = e.pontos[e.pontos.length - 1], carga = e.tipo === 'carga';
+    const esforco = ult.series.map(s=>s.rpe).filter(Boolean);
+    const noLimite = esforco.length && saudeMedia(esforco) >= 9.5;
+    const d = e.estado === 'caindo'
+      ? {titulo: `${e.nome}: caiu ${Math.round(-e.mudou * 100)}%`, texto: `Média dos dois últimos treinos contra os três anteriores. O último foi ${serieTexto(ult.melhor)}.`,
+          dica: carga ? 'No próximo, repete a carga ou tira uns 5% e completa todas as séries.' : 'No próximo, descansa um pouco mais entre as séries.'}
+      : {titulo: `${e.nome}: parado há pelo menos 4 treinos`, texto: `O melhor desses treinos foi ${serieTexto(e.pontos.slice(-4).reduce((a, b)=>b.v > a.v ? b : a).melhor)}.`,
+          dica: noLimite ? 'Suas séries estão indo quase até a falha. Faz um treino mais leve e depois volta pra essa carga.' : carga ? 'Mantém o peso e tenta 1 repetição a mais na primeira série.' : 'Tenta 1 repetição a mais na primeira série.'};
+    dicas.push({tipo: 'ajustar', ...d, texto: i === 0 && contexto ? `${d.texto} ${contexto}` : d.texto});
+  });
+  return dicas;
+}
+
 /* ---------- Render ---------- */
+
+// Exercícios abertos pela pessoa: o render() refaz a tela e eles fechariam.
+const exerciciosAbertos = new Set();
+function guardarExercicioAberto(el){
+  exerciciosAbertos[el.open ? 'add' : 'delete'](el.dataset.nome);
+}
+
+// A url vai inteira: dentro de variável, endereço relativo muda de sentido entre navegadores.
+const desenhoDoExercicio = (arte)=>`<i style="--arte:url('${new URL(`icones/exercicios/${arte}.svg`, document.baseURI).href}')"></i>`;
+const TREINO_HALTER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12h8M6 7v10M18 7v10M3.5 9.5v5M20.5 9.5v5"/></svg>';
+
+function renderExercicio(e){
+  const ult = e.pontos[e.pontos.length - 1];
+  const pct = Math.round(Math.abs(e.mudou) * 100);
+  const nota = e.tipo === 'historico' ? `${e.vezes} ${e.vezes === 1 ? 'treino' : 'treinos'}`
+    : e.estado === 'subindo' ? `<span class="sobe">↑ ${pct ? `${pct}%` : 'menos de 1%'}</span>`
+    : e.estado === 'caindo' ? `<span class="cai">↓ ${pct}%</span>`
+    : e.estado === 'parado' ? '4 treinos ou mais' : `${e.pontos.length} de ${TREINO_MINIMO} treinos`;
+  const aviso = e.estado === 'subindo' ? 'subiu' : e.estado === 'caindo' ? 'caiu' : '';
+  return `
+    <details class="treino-ex" data-nome="${esc(e.nome)}" ${exerciciosAbertos.has(e.nome) ? 'open' : ''} ontoggle="guardarExercicioAberto(this)">
+      <summary><span class="treino-mini" aria-hidden="true">${e.arte ? desenhoDoExercicio(e.arte) : TREINO_HALTER}</span><span class="treino-ex-nome">${esc(e.nome)}</span><b>${ult ? serieTexto(ult.melhor) : ''}</b><small>${aviso ? `<span class="sr-only">${aviso}</span>` : ''}${nota}</small></summary>
+      <div class="treino-ex-corpo ${e.arte ? 'com-desenho' : ''}">
+        ${e.arte ? `<div class="treino-desenho" aria-hidden="true">${desenhoDoExercicio(e.arte)}</div>` : ''}
+        <div>
+        ${graficoDoExercicio(e)}
+        ${e.recorde ? `<p class="treino-recorde">Seu melhor em 4 meses: <strong>${serieTexto(e.recorde.melhor)}</strong>, em ${desafioFmt(e.recorde.iso)}</p>` : ''}
+        <ul>${e.sessoes.slice(-5).reverse().map(s=>{
+          const esforco = s.series.map(x=>x.rpe).filter(Boolean);
+          return `<li><span>${s.iso === todayIso() ? 'Hoje' : desafioFmt(s.iso)}</span><span>${s.completo ? '' : 'mais pesada: '}${seriesTexto(s.series) || '—'}${esforco.length ? ` <small>esforço ${desafioNum(saudeMedia(esforco), 1)}</small>` : ''}</span></li>`;
+        }).join('')}</ul>
+        </div>
+      </div>
+    </details>`;
+}
+
+function graficoDoExercicio(e){
+  const pontos = e.pontos.slice(-16);
+  if(pontos.length < 2) return '';
+  const carga = e.tipo === 'carga', v = pontos.map(p=>p.v);
+  const menor = Math.min(...v), maior = Math.max(...v), folga = (maior - menor) * 0.12 || 1;
+  const fmt = (n)=>carga ? `${desafioNum(n)}kg` : desafioNum(n);
+  return saudeFigura({
+    nome: carga ? 'Força estimada' : 'Repetições na melhor série',
+    padrao: `agora ${fmt(v[v.length - 1])}`,
+    resumo: `${e.nome}, ${pontos.length} treinos: de ${fmt(v[0])} a ${fmt(v[v.length - 1])}`,
+    marcas: pontos.map(p=>({cls: 'ponto', base: (p.v - menor + folga) / (maior - menor + folga * 2) * 100, alt: 0, txt: `${desafioFmt(p.iso)}: ${serieTexto(p.melhor)}${carga ? ` ≈ ${fmt(p.v)}` : ''}`})),
+    eixo: [desafioFmt(pontos[0].iso), `${fmt(menor)} a ${fmt(maior)}`, desafioFmt(pontos[pontos.length - 1].iso)]
+  });
+}
+
+const TREINO_GRUPOS = [['subindo', 'Subindo'], ['parado', 'Parado'], ['caindo', 'Caindo'], ['juntando', 'Ainda juntando dados']];
+
+function renderSaudeProgresso(){
+  const c = state.saude.conexoes, lista = progressoDosTreinos();
+  if(!lista.length) return `
+      <div class="glass panel saude-larga">
+        <div class="panel-head"><h2 class="panel-title">Progresso de carga</h2></div>
+        <div class="desafio-empty">${c && c.hevy ? 'Registra um treino no Hevy com peso e repetições, e o progresso aparece aqui.' : 'O peso e as repetições vêm do Hevy. Com ele ligado, dá pra ver o que está subindo e o que parou.'}</div>
+        ${c && !c.hevy ? '<button class="desafio-add" onclick="abrirIntegracoes()">Ligar o Hevy</button>' : ''}
+      </div>`;
+  const principais = lista.filter(e=>e.ativo && e.tipo !== 'historico').slice(0, TREINO_PRINCIPAIS);
+  const outros = lista.filter(e=>!principais.includes(e));
+  const dicas = dicasDeTreino(principais), faixa = faixaDeReps();
+  return `
+      ${dicas.length ? `<div class="glass panel saude-larga"><div class="panel-head"><h2 class="panel-title">Pro próximo treino</h2><div class="panel-hint">faixa de ${faixa.min} a ${faixa.max} repetições</div></div>${renderSaudeDicas(dicas)}</div>` : ''}
+      <div class="glass panel saude-larga treino-progresso">
+        <div class="panel-head"><h2 class="panel-title">Progresso de carga</h2><div class="panel-hint">últimos 4 meses</div></div>
+        ${principais.length ? TREINO_GRUPOS.map(([k, nome])=>{
+          const l = principais.filter(e=>e.estado === k);
+          return l.length ? `<section><h3>${nome}</h3>${l.map(renderExercicio).join('')}</section>` : '';
+        }).join('') : `<div class="desafio-empty">Nenhum exercício com repetições nos últimos ${TREINO_ATIVO_DIAS} dias.</div>`}
+        ${outros.length ? `<details class="treino-outros" data-nome="" ${exerciciosAbertos.has('') ? 'open' : ''} ontoggle="guardarExercicioAberto(this)"><summary>Ver os outros (${outros.length})</summary>${outros.map(renderExercicio).join('')}</details>` : ''}
+        <p class="saude-texto">A força estimada junta peso e repetições da sua melhor série. É uma conta aproximada, boa pra comparar você com você. Se sentir dor, para e procura um profissional.</p>
+        ${lista.some(e=>e.arte) ? '<p class="treino-credito">Desenhos: <a href="https://github.com/AlexMollard/Open-Exercise-Art" target="_blank" rel="noopener noreferrer">Open Exercise Art / Alex Mollard</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>, com a cor trocada.</p>' : ''}
+      </div>`;
+}
 
 function renderSaudeDicas(lista){
   return `<ul class="saude-dicas">${lista.map(a=>`
@@ -10760,14 +11017,15 @@ function renderSaudeMovimento(){
     </div>`;
 }
 
-function renderSaudeTreinos(limite){
+// resumido: em Hoje fica só o último, e o resto mora na aba Treinos.
+function renderSaudeTreinos(limite, resumido){
   const c = state.saude.conexoes;
   const lista = treinosDaSaude();
   const semana = lista.filter(t=>desafioIso(new Date(t.inicio)) > desafioAddDays(todayIso(), -7)).length;
   return `
     <div class="glass panel">
       <div class="panel-head">
-        <h2 class="panel-title">Treinos</h2>
+        <h2 class="panel-title">${resumido ? 'Último treino' : 'Treinos'}</h2>
         <div class="panel-hint">${semana} nos últimos 7 dias</div>
       </div>
       ${lista.length ? `<div class="desafio-list">${lista.slice(0, limite).map(t=>{
@@ -10785,7 +11043,7 @@ function renderSaudeTreinos(limite){
             <ul>${relogio.map(([nome, v])=>`<li><span>${nome}</span><span>${v}</span></li>`).join('')}${ex.map(x=>`<li><span>${esc(x.nome)}</span><span>${Number(x.series) || 0} ${Number(x.series) === 1 ? 'série' : 'séries'}${Number(x.kg) ? ` · topo ${desafioNum(x.kg, 1)}kg × ${Number(x.reps) || 0}` : ''}</span></li>`).join('')}</ul>
           </details>` : `<div class="desafio-row">${linha}</div>`;
       }).join('')}</div>` : `<div class="desafio-empty">${c && (c.hevy || c.iphone) ? 'Nenhum treino nos últimos meses.' : 'Conecta o celular ou o Hevy pra trazer seus treinos.'}</div>`}
-      ${c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">${isDesafioOwner() || (c && c.iphone) ? 'Ligar o Hevy' : 'Conectar o celular'}</button>`}
+      ${resumido && lista.length ? `<button class="desafio-add" onclick="setSaudeAba('treinos')">Ver treinos e progresso</button>` : c && c.hevy ? `<button class="desafio-add" onclick="sincronizarHevy(false)" ${state.saude.sincronizando ? 'disabled' : ''}>${state.saude.sincronizando ? 'Buscando no Hevy…' : 'Atualizar do Hevy'}</button>` : lista.length ? '' : `<button class="desafio-add" onclick="abrirIntegracoes()">${isDesafioOwner() || (c && c.iphone) ? 'Ligar o Hevy' : 'Conectar o celular'}</button>`}
     </div>`;
 }
 
@@ -10927,35 +11185,76 @@ function renderSaudeMetas(){
           ${campo('saude-meta-prot', 'Proteína (g)', m ? m.proteina : saudePadrao().proteina)}
           ${campo('saude-meta-passos', 'Passos', m ? m.passos : saudePadrao().passos)}
           ${campo('saude-meta-altura', 'Altura (cm)', m && m.altura_cm ? m.altura_cm : '')}
+          ${campo('saude-meta-reps-min', 'Repetições, de', faixaDeReps().min)}
+          ${campo('saude-meta-reps-max', 'Repetições, até', faixaDeReps().max)}
         </div>
+        <p class="saude-texto">As repetições valem pro treino de força. Quando todas as séries chegam ao máximo em dois treinos seguidos, a aba Treinos sugere subir a carga.</p>
         <div class="desafio-preview-acoes"><button class="btn-primary" onclick="salvarMetasSaude()">Salvar metas</button></div>
       </div>
       <p class="saude-texto saude-larga">O celular e o Hevy se conectam em Configurações. <button class="saude-link" onclick="abrirIntegracoes()">Abrir integrações</button></p>
     </div>`;
 }
 
+// Enquanto os dados não chegam, cada aba mostra o formato do que vem: nada pula de
+// lugar quando eles entram. As barras são só desenho, e o leitor de tela ouve o
+// texto do topo.
+function renderSaudeCarregando(aba){
+  const osso = (larg, alt, cls)=>`<i class="osso ${cls || ''}" style="width:${larg};height:${alt}px"></i>`;
+  const par = (a, b)=>`<div class="osso-par">${osso(a, 15)}${osso(b, 15)}</div>`;
+  const cartao = (corpo, cls)=>`<div class="glass panel osso-cartao ${cls || ''}">${corpo}</div>`;
+  const titulo = osso('34%', 18);
+  const meta = `<div>${osso('52%', 13)}${osso('76%', 22)}${osso('100%', 7)}</div>`;
+  const linhas = (n)=>Array.from({length: n}, (_, i)=>`<div class="osso-linha">${osso(['78%', '62%', '70%'][i % 3], 15)}${osso(['40%', '48%', '34%'][i % 3], 12)}</div>`).join('');
+  const comida = `${titulo}${osso('100%', 68, 'osso-bloco')}${osso('100%', 44, 'osso-bloco')}${linhas(2)}`;
+  const grafico = `<div class="osso-graf">${[46, 62, 78, 54, 88, 66, 40, 72, 94, 58, 70, 84, 50, 64].map(h=>`<i class="osso" style="height:${h}%"></i>`).join('')}</div>`;
+  const cel = celAtivo();
+  const corpo = aba === 'metas' ? cartao(`${titulo}<div class="osso-campos">${osso('100%', 44, 'osso-bloco').repeat(6)}</div>${osso('100%', 46, 'osso-bloco')}`)
+    : aba === 'analise' ? cartao(titulo + linhas(4)) + cartao(titulo + linhas(2))
+    : aba === 'treinos' ? cartao(titulo + linhas(2)) + cartao(titulo + par('44%', '24%') + par('36%', '28%') + par('50%', '22%') + par('40%', '26%'))
+    : aba === 'evolucao' && !cel ? `${cartao(`${titulo}<div class="saude-grafs">${`<div>${par('40%', '30%')}${grafico}</div>`.repeat(6)}</div>`)}<div class="osso-dupla">${cartao(titulo + linhas(3)).repeat(2)}</div>`
+    : aba === 'evolucao' ? `<div class="osso-dupla">${cartao(meta).repeat(2)}</div>${cartao(titulo + grafico + par('30%', '24%') + par('38%', '28%') + par('26%', '22%'))}`
+    : cel ? cartao(`${osso('64%', 36)}${osso('100%', 9)}${osso('38%', 13)}<div class="osso-dupla">${meta.repeat(2)}</div>`) + cartao(comida) + cartao(par('22%', '18%') + par('28%', '38%') + par('34%', '36%'))
+    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${cartao(`<div class="osso-dupla">${meta.repeat(2)}</div>${comida}`)}${cartao(titulo + linhas(3))}</div><div class="saude-coluna">${cartao(meta + par('44%', '22%') + par('36%', '18%'))}${cartao(titulo + osso('100%', 14) + par('30%', '16%') + par('24%', '16%') + par('28%', '16%'))}</div></div>`;
+  return `<div class="saude-carregando" aria-hidden="true">${corpo}</div>`;
+}
+
+async function tentarSaudeDeNovo(botao){
+  botao.disabled = true;
+  botao.textContent = 'Tentando…';
+  await loadDesafio();
+  if(state.view === 'saude') desafioRerender();
+  if(state.desafio.error) showToast('Ainda não deu. Confere a conexão e tenta de novo.', 'erro');
+}
+
 function renderSaude(){
   if(faltaAceitarSaude()) return renderSaudeConsentimento();
   if(!state.saude.carregado && !state.saude.carregando) loadSaude();
   else if(Date.now() - saudeDiasEm > 15000) atualizarDiasSaude();
-  if(!state.saude.carregado || !state.desafio.loaded){
+  if(state.desafio.error && !state.desafio.loaded){
     return `
-      <div class="view-header"><div><h1>Saúde</h1></div></div>
-      <div class="glass panel"><div class="empty"><strong>${state.desafio.error ? 'Não deu pra carregar a Saúde.' : 'Carregando…'}</strong>${state.desafio.error ? `${celAtivo() ? 'Puxa a tela para baixo' : 'Toca em Atualizar'}. Se continuar, confere se o supabase/desafio.sql foi rodado.` : ''}</div></div>`;
+      <div class="saude-tela">
+      <div class="desafio-topo"><h1>Saúde</h1></div>
+      <div class="glass panel"><div class="empty" role="alert"><strong>Não deu pra carregar a Saúde.</strong>Confere a conexão e tenta de novo.${isDesafioOwner() ? ' Se continuar, confere se o supabase/desafio.sql foi rodado.' : ''}<br><button class="btn-primary saude-tentar" onclick="tentarSaudeDeNovo(this)">Tentar de novo</button></div></div>
+      </div>`;
   }
   const aba = SAUDE_ABAS.some(a=>a.key === state.saude.aba) ? state.saude.aba : 'hoje';
+  const carregando = !state.saude.carregado || !state.desafio.loaded;
   const alvo = metasComida();
   const hoje = comidaDoDia(todayIso());
   const resta = alvo.kcal - hoje.kcal;
-  const corpo = aba === 'metas' ? renderSaudeMetas()
+  const corpo = carregando ? renderSaudeCarregando(aba)
+    : aba === 'metas' ? renderSaudeMetas()
     : aba === 'analise' ? renderSaudeAnalise()
+    : aba === 'treinos' ? `<div class="desafio-progresso saude-treinos">${renderSaudeProgresso()}${renderSaudeTreinos(10)}</div>`
     : celAtivo() ? (aba === 'evolucao' ? celSaudeEvolucao() : celSaudeHoje())
     : aba === 'evolucao' ? `<div class="desafio-progresso">${renderSaudeTendencias()}${renderSaudeSemana()}${renderSaudeMedida('cintura')}${renderSaudeMedida('peso')}</div>`
-    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeDicasHoje()}${renderSaudeTreinos(5)}</div>${renderSaudeRelogio()}</div>`;
+    : `<div class="desafio-hoje saude-hoje"><div class="saude-coluna">${renderDesafioComida()}${renderSaudeDicasHoje()}${renderSaudeTreinos(1, true)}</div>${renderSaudeRelogio()}</div>`;
   // O que falta de comida só interessa em Hoje; nas outras abas vale saber de
   // quando são os dados. No celular o que falta está no cartão logo abaixo.
   const envio = state.saude.conexoes && state.saude.conexoes.iphone_recebido_em;
-  const resumo = aba === 'hoje' && !celAtivo()
+  const resumo = carregando
+    ? '<span role="status">buscando seus dados</span><svg class="saude-pulso" viewBox="0 0 72 20" width="72" height="20" aria-hidden="true" focusable="false"><path pathLength="100" d="M1 11h17l4-4 4 4h5l4-9 6 16 4-7h6l3-3 3 3h14"/></svg>'
+    : aba === 'hoje' && !celAtivo()
     ? `${resta >= 0 ? `faltam ${desafioNum(resta)} kcal` : `${desafioNum(-resta)} kcal acima da meta`} <span aria-hidden="true">·</span> ${hoje.prot >= alvo.proteina ? 'proteína batida' : `faltam ${desafioNum(alvo.proteina - hoje.prot)}g de proteína`}`
     : envio ? `dados do celular até ${new Date(envio).toLocaleString('pt-BR', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'})}` : 'celular ainda não conectado';
   return `
@@ -10968,7 +11267,7 @@ function renderSaude(){
     <div class="desafio-abas" style="--aba:${SAUDE_ABAS.findIndex(a=>a.key === aba)}" role="tablist" aria-label="Seções da Saúde" onkeydown="saudeAbasTeclado(event)">
       ${SAUDE_ABAS.map(a=>`<button role="tab" id="saude-aba-${a.key}" aria-controls="saude-painel" aria-selected="${a.key === aba}" tabindex="${a.key === aba ? 0 : -1}" class="desafio-aba ${a.key === aba ? 'ativa' : ''}" onclick="setSaudeAba('${a.key}')">${a.label}</button>`).join('')}
     </div>
-    <div role="tabpanel" id="saude-painel" aria-labelledby="saude-aba-${aba}">${corpo}</div>
+    <div role="tabpanel" id="saude-painel" aria-labelledby="saude-aba-${aba}" aria-busy="${carregando}">${corpo}</div>
     </div>
   `;
 }

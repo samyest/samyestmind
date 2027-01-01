@@ -5312,6 +5312,27 @@
   /* Saúde ------------------------------------------------------------------- */
   /* Herda os painéis, listas e barras do Desafio; aqui só o que é novo. */
   #saude-nav-item[hidden], #saude-btn-mobile[hidden]{display:none !important;}
+  /* Carregando: o formato de cada aba, respirando um cartão depois do outro. */
+  .saude-carregando{display:grid;gap:22px;}
+  .osso{display:block;border-radius:6px;background:color-mix(in srgb, var(--text) 13%, transparent);}
+  .osso-bloco{border-radius:14px;}
+  .osso-cartao, .osso-linha, .osso-dupla > div:not(.panel), .osso-cartao > div:not([class]){display:grid;align-content:start;gap:10px;}
+  .osso-cartao{gap:16px;}
+  .osso-par{display:flex;justify-content:space-between;gap:16px;padding:7px 0;}
+  .osso-dupla, .osso-campos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;}
+  .osso-graf{display:flex;align-items:flex-end;gap:6px;height:128px;}
+  .saude-grafs .osso-graf{gap:4px;height:72px;}
+  .osso-graf .osso{flex:1;border-radius:4px 4px 0 0;}
+  .osso-cartao > *{animation:ossoRespira 1.6s ease-in-out infinite;}
+  .osso-cartao > :nth-child(2){animation-delay:.12s;}
+  .osso-cartao > :nth-child(3){animation-delay:.24s;}
+  .osso-cartao > :nth-child(n+4){animation-delay:.36s;}
+  @keyframes ossoRespira{50%{opacity:.45;}}
+  .saude-pulso{align-self:center;overflow:visible;}
+  .saude-pulso path{fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:100;animation:saudePulso 1.6s cubic-bezier(.4,0,.3,1) infinite;}
+  @keyframes saudePulso{from{stroke-dashoffset:100;}60%{stroke-dashoffset:0;opacity:1;}to{stroke-dashoffset:0;opacity:0;}}
+  .saude-tentar{margin-top:16px;}
+  @media (prefers-reduced-motion:reduce){ .osso-cartao > *, .saude-pulso path{animation:none;} }
   .saude-hoje{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);}
   .saude-coluna{display:grid;gap:22px;min-width:0;}
   .saude-larga{grid-column:1 / -1;}
@@ -5568,6 +5589,41 @@
   .saude-numeros{margin-top:22px;}
   .saude-numeros summary{width:max-content;max-width:100%;padding:6px 0;font-size:13px;cursor:pointer;}
   .saude-numeros td, .saude-numeros thead th{white-space:nowrap;padding-left:14px;}
+
+  /* Progresso de carga: uma linha por exercício, e o gráfico ao abrir. */
+  .treino-progresso section + section, .treino-outros{margin-top:18px;}
+  .treino-progresso h3{margin-bottom:4px;font-family:inherit;font-size:12.5px;font-weight:500;color:var(--text-muted);}
+  .treino-ex{border-top:1px solid var(--line);}
+  .treino-ex > summary{display:grid;grid-template-columns:52px minmax(0,1fr) 150px 120px 12px;align-items:center;column-gap:16px;min-height:46px;padding:8px 4px;border-radius:8px;cursor:pointer;list-style:none;}
+  .treino-ex > summary::-webkit-details-marker{display:none;}
+  .treino-ex > summary:hover{background:var(--glass-strong);}
+  .treino-ex > summary::after{content:'';width:7px;height:7px;margin-top:-4px;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .18s ease;}
+  .treino-ex[open] > summary::after{margin-top:4px;transform:rotate(225deg);}
+  .treino-ex-nome{font-size:14px;font-weight:500;line-height:1.35;color:var(--text-strong);overflow-wrap:anywhere;}
+  .treino-ex > summary b{font-size:13.5px;font-weight:400;color:var(--text);font-variant-numeric:tabular-nums;}
+  .treino-ex > summary small{text-align:right;font-size:13px;color:var(--text-muted);font-variant-numeric:tabular-nums;}
+  .treino-ex .sobe, .treino-ex .cai{font-weight:600;color:var(--text-strong);}
+  /* O desenho é um SVG de traço usado como máscara: assim pega a cor do tema. */
+  .treino-mini, .treino-desenho{display:flex;align-items:center;justify-content:center;border-radius:12px;background:color-mix(in srgb, var(--accent) 13%, transparent);color:var(--text-strong);}
+  .treino-mini{width:52px;height:52px;}
+  .treino-mini i{width:44px;height:44px;}
+  .treino-mini svg{width:24px;height:24px;color:var(--text-muted);}
+  .treino-desenho{align-self:start;height:230px;padding:16px;border-radius:14px;}
+  .treino-desenho i{width:100%;height:100%;}
+  .treino-mini i, .treino-desenho i{background:currentColor;-webkit-mask:var(--arte) center/contain no-repeat;mask:var(--arte) center/contain no-repeat;}
+  .treino-ex-corpo{padding:6px 4px 16px;}
+  .treino-ex-corpo.com-desenho{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:24px;}
+  .treino-credito{margin-top:8px;font-size:12px;color:var(--text-muted);}
+  .treino-credito a{color:inherit;text-decoration:underline;text-underline-offset:2px;}
+  .treino-recorde{margin-top:12px;font-size:13.5px;color:var(--text);}
+  .treino-recorde strong{font-weight:600;color:var(--text-strong);}
+  .treino-ex-corpo ul{list-style:none;margin-top:8px;}
+  .treino-ex-corpo li{display:flex;gap:14px;padding:7px 0;border-top:1px solid var(--line);font-size:13px;color:var(--text);font-variant-numeric:tabular-nums;}
+  .treino-ex-corpo li > span:first-child{flex:0 0 46px;color:var(--text-muted);}
+  .treino-ex-corpo li small{white-space:nowrap;font-size:inherit;color:var(--text-muted);}
+  .treino-outros > summary{display:flex;align-items:center;width:max-content;padding:6px 4px;font-size:13px;cursor:pointer;color:var(--text);text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px;}
+  .treino-progresso > .saude-texto{margin:16px 0 0;}
+  .saude-treinos > :last-child{grid-column:1 / -1;}
 
   .saude-treino summary{cursor:pointer;list-style:none;}
   .saude-treino summary::after{content:'';flex-shrink:0;width:7px;height:7px;margin:-4px 3px 0 4px;border:solid var(--text-muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);transition:transform .18s ease;}

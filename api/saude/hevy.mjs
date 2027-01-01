@@ -1,7 +1,8 @@
-import {userFromRequest, bearerToken, saudeLiberada, lerConexaoSaude, salvarConexaoSaude, gravarTreinosSaude, apagarTreinoSaude, buscar, json, fail, allowMethods} from '../_lib.mjs';
+import {userFromRequest, bearerToken, saudeLiberada, lerConexaoSaude, salvarConexaoSaude, gravarTreinosSaude, apagarTreinoSaude, buscar, json, fail, allowMethods, readJson} from '../_lib.mjs';
 
 // Traz do Hevy o que mudou desde a última vez (RFC 0007). Na primeira, os
-// últimos 120 dias.
+// últimos 120 dias. Com {tudo: true} busca esses 120 dias de novo: serve para
+// completar treinos guardados antes de cada série ser salva (RFC 0010).
 
 export const config = {maxDuration: 60};
 
@@ -22,12 +23,14 @@ function linhaDoTreino(userId, w){
     // Aquecimento fica fora do volume, como no próprio Hevy.
     const validas = (Array.isArray(ex.sets) ? ex.sets : []).filter(s=>s && s.type !== 'warmup');
     let topo = null;
+    const lista = [];
     validas.forEach(s=>{
       series++;
+      if(lista.length < 30) lista.push({kg: numero(s.weight_kg), reps: numero(s.reps), rpe: numero(s.rpe) || null});
       volume += numero(s.weight_kg) * numero(s.reps);
       if(!topo || numero(s.weight_kg) > topo.kg) topo = {kg: numero(s.weight_kg), reps: numero(s.reps)};
     });
-    return {nome: String(ex.title || 'Exercício').slice(0, 120), series: validas.length, kg: topo ? topo.kg : 0, reps: topo ? topo.reps : 0};
+    return {nome: String(ex.title || 'Exercício').slice(0, 120), series: validas.length, kg: topo ? topo.kg : 0, reps: topo ? topo.reps : 0, modelo: String(ex.exercise_template_id || '').slice(0, 60), lista};
   });
   return {
     user_id: userId,
@@ -56,7 +59,8 @@ export default async function handler(req, res){
 
     // Marcado antes de buscar: um treino salvo durante a busca entra na próxima.
     const comecou = new Date().toISOString();
-    const desde = conexao.hevy_sync_em || new Date(Date.now() - DIAS_INICIAIS * 86400000).toISOString();
+    const tudo = (readJson(req) || {}).tudo === true;
+    const desde = (!tudo && conexao.hevy_sync_em) || new Date(Date.now() - DIAS_INICIAIS * 86400000).toISOString();
     const novos = new Map(), apagados = new Set();
     let pagina = 1, total = 1;
     do{

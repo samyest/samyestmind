@@ -497,7 +497,7 @@ const celDobras = new Set(); // linhas que estão abertas
 let celTendencia = 'passos'; // o gráfico que está na tela
 
 function celSaudeHoje(){
-  return `<div class="cel-saude">${celSaudeResumo()}${renderDesafioComida(true)}${renderSaudeRelogio()}${renderSaudeDicasHoje()}${renderSaudeTreinos(5)}</div>`;
+  return `<div class="cel-saude">${celSaudeResumo()}${renderDesafioComida(true)}${renderSaudeRelogio()}${renderSaudeDicasHoje()}${renderSaudeTreinos(1, true)}</div>`;
 }
 
 function celSaudeResumo(){
@@ -638,7 +638,7 @@ function celSaudeTrocouAba(era, aba){
 function celSaudeRegistra(){
   const aberto = state.saude.fotos.length || state.desafio.comidaPreview;
   if(aberto && state.saude.aba !== 'evolucao') return false;
-  return !faltaAceitarSaude() && state.saude.carregado && state.desafio.loaded && !['analise', 'metas'].includes(state.saude.aba);
+  return !faltaAceitarSaude() && state.saude.carregado && state.desafio.loaded && !['analise', 'treinos', 'metas'].includes(state.saude.aba);
 }
 function celRegistrarSaude(){
   const naComida = (fazer)=>()=>{ if(state.saude.aba !== 'hoje') setSaudeAba('hoje'); fazer(); };
