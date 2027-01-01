@@ -31,10 +31,34 @@ escolhidas por ele, usem com um celular Android, sem pagar nada.
 7. **Uma chave por pessoa.** O iPhone e Android usam a mesma conexão: gerar outra derruba a
    anterior.
 
+8. **A conexão do Android são cinco passos, um por vez** (2027-01-01): juntar os dados na
+   Conexão Saúde, instalar, importar o arquivo, liberar a leitura e fazer o primeiro envio.
+   - Os nomes dos botões são os que o HC Webhook mostra em português, conferidos no código
+     da 1.9.34 e da 1.9.40. O texto antigo pedia "Permitir acesso" na tela inicial, que na
+     primeira vez não tem esse botão.
+   - Health Connect se chama **Conexão Saúde** no Android em português.
+   - **Huawei Health vai pelo Health Sync**, de terceiro e pago depois de uma semana. O aviso
+     de privacidade da Huawei (09/2026, versão de Hong Kong) promete envio direto para o
+     Health Connect, mas no aparelho testado em 2027-01-01 a tela de compartilhamento só tem
+     adidas Running e Strava. O direto fica na ajuda, para quem tiver a opção. Os dois juntos
+     podem contar em dobro.
+   - O passo fica guardado no aparelho, porque a pessoa sai do navegador várias vezes. Se a
+     página recarregar em menos de uma hora, a tela volta sozinha.
+   - A versão do Android e o modelo são lidos só para escolher o texto e não são enviados.
+9. **Entrada pela própria Saúde.** Enquanto nenhum celular mandou dados, um convite no topo
+   de Hoje abre direto a conexão. No computador, um QR code fixo
+   (`icones/conectar-celular.svg`) abre `/?conectar=celular`. O link só abre a tela: não
+   leva chave nem conecta nada sozinho. Mudou o endereço do site? Gere o desenho de novo e
+   troque `SITE_DO_QR` no `script.js`.
+
 ## Riscos aceitos
 
-- Instalar fora da loja assusta e exige permitir a fonte. O Google anunciou regras mais
-  rígidas para isso em 2027; se o APK deixar de instalar, resta o app pago ou outro.
+- Instalar fora da loja assusta e exige permitir a fonte. Desde 30/09/2026 o Android barra
+  no Brasil apps de autor não verificado, por enquanto só em sete lojas; o download direto
+  continua valendo. O Google diz que a regra chega a toda instalação ao longo de 2027. Se o
+  APK deixar de instalar, resta o app pago da Play Store, com os mesmos passos.
+- No Samsung, o Bloqueador automático impede a instalação. A tela manda desligar, instalar
+  e ligar de novo.
 - O arquivo de configuração tem a chave. Ela só grava, nunca lê, e gerar outra resolve.
 - Variabilidade do Android é RMSSD e a da Apple é SDNN. Os números não se comparam entre
   pessoas; as dicas só comparam cada uma com ela mesma.

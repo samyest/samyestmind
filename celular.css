@@ -911,6 +911,13 @@
   .cel-tendencias [aria-pressed=true] b{color:var(--text-strong);}
   .saude-tela .saude-numeros{margin-top:8px;}
   .saude-tela .saude-link{min-height:44px;}
+  .saude-convite{margin:0 0 12px;padding:16px;}
+  .saude-convite .btn-primary{flex:1 1 100%;justify-content:center;text-align:center;min-height:48px;}
+  .tut-toques li{font-size:15px;}
+  .tut-fontes button{min-height:44px;font-size:15px;}
+  .tut .tut-nota, .tut-ajuda ul, .tut .tut-texto{font-size:14px;}
+  .tut-ajuda summary{min-height:48px;font-size:15px;}
+  .tut-pe button{min-height:46px;}
   .saude-tela .saude-numeros summary{font-size:15px;}
   .saude-tela .saude-tabela{font-size:14px;}
   .saude-tela .saude-tabela thead th{font-size:13px;color:var(--cel-apoio);}

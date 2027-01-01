@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nome">samyest.mind</string>
+    <string name="sem_rede">Não deu para abrir o samyest.mind. Confira a internet.</string>
+    <string name="tentar">Tentar de novo</string>
+</resources>

@@ -203,11 +203,18 @@ quem ela liberar.
   última linha toda `true`. Sem ele, a aba Treinos usa 8 a 12.
 - **Outras pessoas e Android:** rode `supabase/saude_convidados.sql` depois do
   `saude_completa.sql`, com a última linha toda `true`. Em **Configurações → Integrações**,
-  libere o email da conta da pessoa. Ela aceita guardar os dados, toca em **Conectar** pelo
-  celular e segue os três passos. No Android quem envia é o
+  libere o email da conta da pessoa. Ela aceita guardar os dados, toca em **Conectar** no
+  topo da Saúde e segue os passos (três no iPhone, cinco no Android). Pelo computador
+  aparece um QR code que abre a mesma tela no celular. No Android quem envia é o
   [HC Webhook](https://github.com/mcnaveen/health-connect-webhook) (código aberto), com o
   arquivo de configuração que o site gera. É o APK grátis do GitHub, não o da Play Store,
   que é pago.
+- **Aplicativo Android (RFC 0011, em teste):** fica em `android/` e conecta a saúde em um
+  toque, sem o HC Webhook. Para compilar: `brew install openjdk@21 gradle`, o cask
+  `android-commandlinetools`, e pelo `sdkmanager` o `platforms;android-36` e o
+  `build-tools;36.0.0`. Com `JAVA_HOME` e `ANDROID_HOME` definidos, rode
+  `gradle assembleDebug` dentro de `android/`. O `-Psite=<endereço>` troca o site que a
+  versão de teste abre; a de publicação sempre abre o de verdade.
 
 ### Como funciona
 

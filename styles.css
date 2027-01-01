@@ -6429,6 +6429,54 @@
   .tut-envio.chegou .tut-fio{background:var(--done);}
   .tut-envio.chegou .tut-fio::after{left:calc(50% - 5px);background:var(--done);animation:none;box-shadow:0 0 0 5px color-mix(in srgb, var(--done) 30%, transparent);}
   .tut-pe{display:flex;justify-content:space-between;gap:8px;margin-top:16px;}
+
+  /* Conexão do Android (RFC 0008): um toque por linha. O nome do botão aparece
+     como botão, para a pessoa reconhecer na tela do outro app. */
+  .tut-toques{display:grid;gap:12px;margin:0 0 16px;padding:0;list-style:none;counter-reset:toque;}
+  .tut-toques li{position:relative;min-height:24px;padding-left:36px;counter-increment:toque;font-size:14px;line-height:1.7;color:var(--text);}
+  .tut-toques li::before{content:counter(toque);position:absolute;left:0;top:0;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:12.5px;font-weight:600;line-height:1;color:var(--text-strong);background:color-mix(in srgb, var(--accent) 22%, transparent);}
+  .tut-botao{padding:3px 9px;border-radius:8px;font-weight:600;color:var(--text-strong);background:color-mix(in srgb, var(--accent) 20%, transparent);-webkit-box-decoration-break:clone;box-decoration-break:clone;}
+  .tut-principal{display:flex;align-items:center;justify-content:center;width:100%;min-height:46px;margin:0 0 16px;text-decoration:none;}
+  /* O azul do link some no fundo cinza do passo a passo. */
+  .tut .saude-link, .tut-outro .saude-link{color:var(--text-strong);}
+  .tut .tut-nota{margin:0 0 14px;font-size:13px;line-height:1.5;color:var(--tk-rotulo);}
+  .tut-fontes{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;}
+  .tut-fontes button{min-height:40px;padding:8px 14px;border-radius:12px;font-size:14px;font-weight:500;color:var(--text);background:color-mix(in srgb, var(--text) 7%, transparent);transition:background-color .2s ease;}
+  .tut-fontes button[aria-checked="true"]{color:var(--accent-text);background:var(--accent);}
+  .tut-titulo + .tut-toques, .tut-titulo + .tut-envio{margin-top:14px;}
+  .tut-envio + .tut-texto, .tut-envio + .tut-ajuda{margin-top:16px;}
+  .tut-ajuda{margin:0 0 4px;border-top:1px solid color-mix(in srgb, var(--text) 12%, transparent);}
+  /* No app Android a ajuda fica solta, sem a caixa do passo a passo (RFC 0011). */
+  .set-integracao > .tut-ajuda{margin:14px 0 0;}
+  .tut-ajuda summary{display:flex;align-items:center;min-height:46px;font-size:14px;font-weight:500;color:var(--text-strong);cursor:pointer;list-style:none;}
+  .tut-ajuda summary::-webkit-details-marker{display:none;}
+  .tut-ajuda summary::after{content:'';width:7px;height:7px;margin:-4px 4px 0 auto;border:solid currentColor;border-width:0 1.75px 1.75px 0;transform:rotate(45deg);transition:transform .2s ease;}
+  .tut-ajuda[open] summary::after{margin-top:4px;transform:rotate(225deg);}
+  .tut-ajuda ul{display:grid;gap:12px;margin:0 0 14px;padding:0;list-style:none;font-size:13.5px;line-height:1.55;color:var(--tk-rotulo);}
+  .tut-ajuda strong{display:block;font-weight:600;color:var(--text-strong);}
+  .tut-ajuda a{color:var(--text-strong);text-decoration:underline;text-underline-offset:3px;}
+
+  /* Desenho da tela do app: mostra onde fica o botão do passo. */
+  .tut-tela{max-width:300px;margin:0 auto 18px;border:1px solid color-mix(in srgb, var(--text) 22%, transparent);border-top:0;border-radius:0 0 22px 22px;overflow:hidden;background:color-mix(in srgb, var(--bg-base) 70%, var(--glass-hover));font-size:12px;color:var(--tk-rotulo);}
+  .tut-tela-corpo{display:grid;gap:8px;padding:16px;}
+  .tut-tela-corpo > span{display:block;height:8px;width:62%;border-radius:4px;background:color-mix(in srgb, var(--text) 14%, transparent);}
+  .tut-tela-corpo > b{display:block;padding:10px 12px;border-radius:12px;text-align:center;font-weight:600;color:var(--accent-text);background:var(--accent);}
+  .tut-tela-barra{display:grid;grid-template-columns:repeat(4, 1fr);gap:2px;padding:10px 6px 12px;border-top:1px solid color-mix(in srgb, var(--text) 12%, transparent);text-align:center;font-size:10.5px;}
+  .tut-tela-barra i{display:block;width:44px;height:22px;margin:0 auto 4px;border-radius:11px;background:color-mix(in srgb, var(--text) 10%, transparent);}
+  .tut-tela-barra .aqui{font-weight:600;color:var(--text-strong);}
+  .tut-tela-barra .aqui i{background:var(--accent);}
+
+  /* Com o passo a passo aberto, o resto da seção e o Salvar só atrapalham. */
+  .so-tutorial > :not(#integracoes-saude), .so-tutorial .set-integracao:not(.com-tutorial), .so-tutorial .com-tutorial > .set-painel-desc{display:none;}
+  .set-modal:has(.so-tutorial:not([hidden])) .modal-foot{display:none;}
+  .so-tutorial .com-tutorial{padding-top:0;border-top:0;}
+
+  .tut-qr{display:block;width:168px;height:168px;margin-top:12px;border-radius:12px;}
+
+  .saude-convite{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:20px;padding:18px 20px;}
+  .saude-convite > div{flex:1 1 240px;}
+  .saude-convite h2{margin:0 0 3px;font-family:'Space Grotesk';font-weight:500;font-size:17px;line-height:1.3;color:var(--text-strong);}
+  .saude-convite p{margin:0;max-width:62ch;font-size:14px;line-height:1.5;color:var(--text);}
   .tut-outro{margin:0 0 16px;font-size:13px;color:var(--tk-rotulo);}
   .tut-lista{display:grid;gap:18px;margin:14px 0 18px;padding:0;list-style:none;counter-reset:tut;}
   .tut-lista li{position:relative;padding-left:40px;counter-increment:tut;font-size:13px;line-height:1.5;color:var(--tk-rotulo);}
@@ -6446,6 +6494,7 @@
   }
   @media (prefers-reduced-motion: reduce){
     .tut-passo.entra{animation:none;}
+    .tut-ajuda summary::after, .tut-fontes button{transition:none;}
     .tut-fio::after{left:calc(50% - 5px);animation:none;}
   }
   .set-link{display:inline-block;margin-top:18px;font-size:12.5px;color:var(--text-muted);text-underline-offset:3px;}
