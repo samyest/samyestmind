@@ -2,7 +2,7 @@
 
 - **Estado:** em teste no celular do dono, fora das lojas
 - **Data:** 2027-01-01
-- **Requisitos:** SEC-094, SEC-096 e SEC-097
+- **Requisitos:** SEC-094, SEC-096, SEC-097 e SEC-098
 
 ## Problema
 
@@ -36,6 +36,18 @@ direto, a Huawei exige, de pessoa física, um app publicado na AppGallery, e pod
 tudo. Fica para depois do app publicado. Até lá, sono e batimentos do relógio dependem do
 Health Sync.
 
+## Download pelo site
+
+- A página `/app` (`app/index.html`) explica, baixa e ensina a instalar. O arquivo fica numa
+  Release do GitHub, e não no repositório: são 11 MB a cada versão.
+- O app é assinado com uma chave definitiva, fora do repositório, com a senha no Keychain do
+  dono (SEC-098). Perder a chave impede atualizar o app de quem já instalou.
+- **Verificação de desenvolvedor do Google.** Desde 30/09/2026 ela vale no Brasil para apps
+  vindos das lojas, e ainda não para quem baixa de um site. Em 2027 passa a valer para toda
+  instalação: antes disso, registrar `com.samyest.mind` com esta chave, numa conta de
+  distribuição completa (25 dólares e documento) ou limitada (grátis, até 50 aparelhos).
+  Fonte: <https://developer.android.com/developer-verification>.
+
 ## Fora desta versão
 
 - Publicar na Play Store e na AppGallery: pede conta de desenvolvedor, a declaração de uso
@@ -48,8 +60,8 @@ Health Sync.
 
 - A leitura com o app fechado depende de uma permissão à parte. Sem ela, o envio acontece
   quando o app é aberto.
-- O app de teste é assinado com uma chave local. O da loja terá outra, então será preciso
-  desinstalar o de teste antes.
+- As versões de teste foram assinadas com uma chave local. Quem tem uma delas precisa
+  desinstalar antes de instalar a da página.
 - Fabricantes que economizam bateria podem atrasar o envio de hora em hora.
 - O Google não aceita login dentro de WebView, e a volta só vale no navegador que começou
   (o cookie do `state`). Nesta versão, o Google Agenda se liga pelo site, no navegador; depois

@@ -901,6 +901,19 @@
   .cel-medida-folha li small{font-size:13.5px;color:var(--cel-apoio);}
   .cel-medida-folha .desafio-del{width:44px;height:44px;margin-right:-10px;font-size:20px;color:var(--cel-apoio);}
 
+  .cel-fixar{padding:0 10px 6px;counter-reset:passo;}
+  .cel-fixar > p{margin-bottom:14px;font-size:15px;color:var(--cel-apoio);}
+  .cel-fixar ol{list-style:none;}
+  .cel-fixar li{counter-increment:passo;display:flex;gap:14px;padding:13px 0;border-top:1px solid var(--cel-fio);}
+  .cel-fixar li::before{
+    content:counter(passo);flex-shrink:0;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;
+    background:color-mix(in srgb, var(--accent) 16%, transparent);font-size:14px;font-weight:600;color:var(--text-strong);
+  }
+  .cel-fixar strong{display:block;font-size:16.5px;font-weight:600;line-height:28px;color:var(--text-strong);}
+  .cel-fixar strong svg{width:20px;height:20px;margin-left:4px;vertical-align:-4px;color:var(--accent);}
+  .cel-fixar li span{display:block;font-size:15px;line-height:1.45;color:var(--cel-apoio);}
+  .cel-fixar .btn-primary{width:100%;justify-content:center;min-height:50px;margin-top:14px;}
+
   #cel-tendencias .saude-graf-area{height:128px;}
   .saude-tela .saude-graf figcaption{font-size:16px;color:var(--text-strong);}
   .saude-tela .saude-graf-eixo, .saude-tela .saude-graf p{font-size:13.5px;color:var(--cel-apoio);}

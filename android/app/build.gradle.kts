@@ -17,6 +17,18 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    // A chave definitiva fica fora do repositório e a senha, no Keychain. Quem chama é o
+    // android/gerar.sh; sem as duas, a versão de publicação sai sem assinatura.
+    val chave = providers.environmentVariable("SAMYEST_CHAVE").orNull
+    val senha = providers.environmentVariable("SAMYEST_SENHA").orNull
+    signingConfigs {
+        if (chave != null && senha != null) create("definitiva") {
+            storeFile = file(chave)
+            storePassword = senha
+            keyAlias = "samyestmind"
+            keyPassword = senha
+        }
+    }
     buildFeatures { buildConfig = true }
     buildTypes {
         debug {
@@ -25,6 +37,7 @@ android {
         }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("definitiva")
             buildConfigField("String", "SITE", "\"https://samyestmind.vercel.app/\"")
         }
     }

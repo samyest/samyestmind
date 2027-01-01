@@ -465,6 +465,14 @@ naquele aparelho e fora do backup, e some ao desconectar ou sair da conta. O env
 desvio para outro endereço. A versão de publicação só fala HTTPS. **Por quê:** quem controlasse a página alcançaria os
 dados de saúde do celular. **Verificação:** revisão + teste no emulador e no iPhone.
 
+### SEC-098 — A chave de assinatura do app fica fora do repositório *(atendido em `android/gerar.sh`)*
+A chave definitiva fica só na máquina do dono, com a senha no Keychain. O `gerar.sh` passa as
+duas à compilação por variável de ambiente, sem mostrar nem gravar; `.gitignore` barra `*.p12`,
+`*.jks` e `*.keystore`. A página `/app` publica o SHA-256 do arquivo que oferece. **Por quê:**
+quem tiver a chave publica uma atualização falsa que instala por cima do app verdadeiro.
+**Verificação:** revisão + `apksigner verify --print-certs` + comparar o SHA-256 da Release com
+o da página.
+
 ### SEC-095 — Foto da refeição não é guardada, e a resposta da IA é validada *(atendido em `script.js` e `api/saude/foto.mjs`)*
 O app redesenha a foto no canvas antes de enviar (tira EXIF e localização). A rota
 aceita só JPEG de até 2,5 milhões de caracteres em base64, no máximo 30 por dia por

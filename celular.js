@@ -33,6 +33,8 @@ const CEL_ICONES = {
   camera: '<path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>',
   balanca: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7.5 10a6.5 6.5 0 019 0l-2.6 2.8a2.8 2.8 0 00-3.8 0L7.5 10z"/>',
   regua: '<rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/>',
+  fixar: '<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M12 8v7M9 12l3 3 3-3"/>',
+  compartilhar: '<path d="M12 15V3"/><polyline points="8 7 12 3 16 7"/><path d="M8 11H6v10h12V11h-2"/>',
   selecao: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>'
 };
 function celIcone(nome){
@@ -659,6 +661,40 @@ function celRegistrarSaude(){
   ]);
 }
 
+/* ---------- Fixar na tela de início ---------- */
+// O Chrome do Android avisa que dá para instalar e empresta o botão dele; no iPhone só a
+// pessoa consegue, então vai o passo a passo. Dentro do app ou já fixado, não aparece.
+let celConvite = null;
+window.addEventListener('beforeinstallprompt', (e)=>{ e.preventDefault(); celConvite = e; });
+window.addEventListener('appinstalled', ()=>{ celConvite = null; if(state.view === 'mais') render(); });
+const celPodeFixar = ()=>(noIphone() || noAndroid()) && !noApp() && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
+
+function celFixar(){
+  if(celConvite){
+    const convite = celConvite;
+    celConvite = null; // cada convite só vale uma vez
+    convite.prompt();
+    return;
+  }
+  const passos = !noIphone() ? [
+    ['Abra o menu do navegador', 'São os três pontinhos, ao lado do endereço.'],
+    ['Toque em Instalar e criar atalho', 'Em alguns celulares aparece Adicionar à tela inicial.'],
+    ['Toque em Instalar', 'O ícone aparece junto dos seus apps.']
+  ] : [
+    [`Toque em Compartilhar ${celIcone('compartilhar')}`, /CriOS/.test(navigator.userAgent)
+      ? 'Fica à direita do endereço.'
+      : 'Fica no menu ao lado do endereço. Em iPhones mais antigos, na barra de baixo.'],
+    ['Toque em Adicionar à Tela de Início', 'Role a lista até achar. Não apareceu? Toque em Editar Ações, no fim dela.'],
+    ['Toque em Adicionar', 'Deixe Abrir como App da Web ligado, se aparecer. Na primeira vez, ele pode pedir para entrar na conta de novo.']
+  ];
+  celAbrirFolha('Colocar na tela de início', [], `
+    <div class="cel-fixar">
+      <p>O samyest.mind ganha um ícone e abre em tela cheia, como um app.</p>
+      <ol>${passos.map(([titulo, texto])=>`<li><div><strong>${titulo}</strong><span>${texto}</span></div></li>`).join('')}</ol>
+      <button type="button" class="btn-primary" onclick="celFecharFolha()">Entendi</button>
+    </div>`);
+}
+
 /* ---------- Mais ---------- */
 function celRenderMais(){
   // O mesmo sinal que o script.js já dá para quem pode ver cada área.
@@ -679,6 +715,7 @@ function celRenderMais(){
         </button>
       </div>
       ${areas ? `<div class="cel-lista cel-opcoes">${areas}</div>` : ''}
+      ${celPodeFixar() ? `<div class="cel-lista cel-opcoes">${item('fixar', 'Colocar na tela de início', 'celFixar()')}</div>` : ''}
       <div class="cel-lista cel-opcoes">
         ${item('paleta', 'Aparência', "celConfig('aparencia')", `<em>${esc((THEMES[currentTheme] || {}).name || '')}</em>`)}
         ${item('colunas', 'Tarefas e colunas', "celConfig('tarefas')")}
