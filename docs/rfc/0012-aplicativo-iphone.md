@@ -35,6 +35,9 @@ App Store.
 - No Brasil, fora da App Store só por loja alternativa autorizada pela Apple: não dá para
   oferecer o arquivo para baixar num site, como no Android.
 - Publicar (loja ou TestFlight) pede o Apple Developer Program, 99 dólares por ano.
+- Até ir para a loja, quem usa iPhone fixa o site na tela de início. O passo a passo fica em
+  **Mais** (`celFixar()`, no `celular.js`) e na página `/app`. Pelo site, a Saúde segue os três
+  passos da RFC 0008.
 - Com uma conta Apple grátis o app instala pelo cabo no próprio iPhone e vence em 7 dias.
 
 ## Fora desta versão

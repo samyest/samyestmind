@@ -220,6 +220,12 @@ quem ela liberar.
   pelo cabo, ative **Ajustes → Privacidade e Segurança → Modo de Desenvolvedor**, abra
   `ios/samyestmind.xcodeproj`, escolha sua equipe em **Signing & Capabilities** e toque em ▶. Com
   conta grátis o app vence em 7 dias; é só repetir.
+- **Publicar uma versão do app:** aumente `versionCode` e `versionName` em
+  `android/app/build.gradle.kts` e rode `android/gerar.sh`, que assina com a chave definitiva
+  (SEC-098) e mostra o SHA-256. Crie a Release `app-vX.Y.Z` no GitHub com o
+  `android/app/build/entrega/samyestmind.apk` e atualize a versão, o link e o SHA-256 em
+  `app/index.html`. **Guarde uma cópia da chave e da senha**: sem elas não dá para atualizar o
+  app de quem já instalou.
 
 ### Como funciona
 
