@@ -194,6 +194,47 @@ export async function selectComoUsuario(token, caminho){
   return res.json();
 }
 
+/* ---------- Conta (RFC 0013) ---------- */
+
+// Confere a senha entrando de novo no Supabase. A sessão que nasce aqui não sai
+// do servidor e some junto com a conta.
+export async function senhaConfere(email, senha){
+  const res = await buscar(`${env('SUPABASE_URL')}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: {apikey: env('SUPABASE_ANON_KEY'), 'Content-Type': 'application/json'},
+    body: JSON.stringify({email, password: senha})
+  });
+  if(res.ok) return 'ok';
+  if(res.status === 429) return 'muitas';
+  if(res.status === 400 || res.status === 401 || res.status === 403) return 'errada';
+  throw new Error(`Falha ao conferir a senha: ${res.status}`);
+}
+
+// Só a API de Storage apaga o arquivo de verdade: um DELETE em storage.objects
+// tira a linha e deixa a foto guardada.
+export async function apagarArquivos(arquivos){
+  const porBucket = {};
+  for(const a of arquivos) (porBucket[a.bucket] = porBucket[a.bucket] || []).push(a.nome);
+  for(const [bucket, nomes] of Object.entries(porBucket)){
+    for(let i = 0; i < nomes.length; i += 500){
+      const res = await buscar(`${env('SUPABASE_URL')}/storage/v1/object/${encodeURIComponent(bucket)}`, {
+        method: 'DELETE',
+        headers: adminHeaders(),
+        body: JSON.stringify({prefixes: nomes.slice(i, i + 500)})
+      });
+      if(!res.ok) throw new Error(`Falha ao apagar arquivos de ${bucket}: ${res.status} ${await res.text()}`);
+    }
+  }
+}
+
+export async function apagarUsuario(userId){
+  const res = await buscar(`${env('SUPABASE_URL')}/auth/v1/admin/users/${encodeURIComponent(userId)}`, {
+    method: 'DELETE',
+    headers: adminHeaders()
+  });
+  if(!res.ok && res.status !== 404) throw new Error(`Falha ao apagar a conta: ${res.status} ${await res.text()}`);
+}
+
 /* ---------- Saúde (RFC 0007) ---------- */
 
 // A área de Saúde é só da conta dona. Quem decide é a mesma função que as
@@ -289,6 +330,19 @@ export function bearerToken(req){
 }
 
 /* ---------- Google ---------- */
+
+// Revoga do lado do Google também, senão o acesso continua concedido lá. Prazo
+// curto e sem erro: um Google lento não pode impedir que a credencial saia do banco.
+export async function revogarGoogle(refreshToken){
+  if(!refreshToken) return;
+  try{
+    await buscar('https://oauth2.googleapis.com/revoke', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: new URLSearchParams({token: refreshToken})
+    }, 4000);
+  }catch(e){}
+}
 
 // Falha passageira ao renovar o token (rede, cota, instabilidade do Google).
 // As rotas respondem 503 para o app tentar de novo depois, em vez de

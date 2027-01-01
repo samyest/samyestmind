@@ -130,6 +130,11 @@ públicos (`app-changes`, `notas-projeto`, `chat-projeto`) e podem parar de atua
 sozinhos com isso desligado. Desligue, abra um projeto em duas abas e confira; se
 pararem, ligue de novo e anote na RFC.
 
+Para o botão **Excluir conta** e o código de convite que vence em 7 dias (RFC 0013), rode
+`supabase/conta_e_convites.sql` depois de todos os outros. A última linha deve vir toda
+`true`. Sem ele, o botão avisa que não deu e nada é apagado, e os códigos continuam sem
+prazo.
+
 ### 2. Google Cloud Console
 
 1. Criar projeto em <https://console.cloud.google.com>

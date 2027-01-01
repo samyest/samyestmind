@@ -121,9 +121,11 @@ inclusive para quem a criou. O mesmo vale para os comentários dela. **Por quê:
 quem é removido do projeto continua lendo e comentando, até pelo realtime.
 **Verificação:** revisão. *(Achado da rodada de 2026-10-24.)*
 
-### SEC-046 — Código de convite expira e tem limite de tentativas *(não atendido)*
-**Por quê:** hoje o código fica pendente para sempre e `accept_invite_by_code`
-aceita chamadas ilimitadas de qualquer conta logada. **Verificação:** revisão.
+### SEC-046 — Código de convite expira e tem limite de tentativas *(atendido em `supabase/conta_e_convites.sql`)*
+O código vale 7 dias, contados por um gatilho do banco, e dez erros em 15 minutos travam
+novas tentativas da conta. **Por quê:** o código ficava pendente para sempre e
+`accept_invite_by_code` aceitava chamadas ilimitadas de qualquer conta logada.
+**Verificação:** revisão + teste do SQL (código vencido, prazo vindo do navegador e 11ª tentativa).
 
 ### SEC-047 — Colunas de autoria não mudam em UPDATE *(não atendido)*
 `author_id`/`user_id` ficam fixos depois do INSERT. **Por quê:** `notes_update` não
@@ -472,6 +474,14 @@ duas à compilação por variável de ambiente, sem mostrar nem gravar; `.gitign
 quem tiver a chave publica uma atualização falsa que instala por cima do app verdadeiro.
 **Verificação:** revisão + `apksigner verify --print-certs` + comparar o SHA-256 da Release com
 o da página.
+
+### SEC-099 — Excluir a conta exige a senha e apaga também os arquivos *(atendido em `api/conta/excluir.mjs` e `supabase/conta_e_convites.sql`)*
+O id vem da sessão, nunca do corpo, e o servidor confere a senha antes de mexer em qualquer
+dado. `preparar_exclusao_conta()` só é executável pelo service role. Fotos de perfil e do chat
+saem pela API de Storage, e o usuário é apagado por último. **Por quê:** sem a senha, uma sessão
+aberta em outro aparelho apagaria tudo; sem a limpeza, fotos, nome e email da pessoa ficariam
+guardados depois da exclusão. **Verificação:** revisão + teste do SQL + teste da rota com
+`fetch` simulado (senha errada não chama mais nada).
 
 ### SEC-095 — Foto da refeição não é guardada, e a resposta da IA é validada *(atendido em `script.js` e `api/saude/foto.mjs`)*
 O app redesenha a foto no canvas antes de enviar (tira EXIF e localização). A rota

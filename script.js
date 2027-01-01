@@ -1429,6 +1429,12 @@ async function checkAuth(){
     // não deve cair no formulário de senha nova.
     recuperandoSenha = false;
     marcarSenhaPendente(false);
+    try{
+      if(sessionStorage.getItem('contaExcluida')){
+        sessionStorage.removeItem('contaExcluida');
+        showAuthMessage('Sua conta foi excluída.', true);
+      }
+    }catch(e){}
     if(linkDoEmailInvalido && location.hash){
       showAuthMessage('Esse link expirou ou já foi usado. Peça um novo.');
       history.replaceState(null, '', location.pathname + location.search);
@@ -1811,13 +1817,22 @@ async function aceitarConvitePendente(){
   const {data, error} = await sb.rpc('accept_invite_by_code', {p_code: code});
   if(error){console.error(error);showToast('Não deu para aceitar o convite. Peça o link de novo para quem te convidou.', 'erro');return;}
   if(!data || !data.success){
-    showToast('Esse link de convite já foi usado ou não vale mais. Peça um novo para quem te convidou.', 'erro');
+    showToast(data && /tentativas/i.test(data.error || '') ? `${data.error}.` : 'Esse link de convite já foi usado ou venceu. Peça um novo para quem te convidou.', 'erro');
     return;
   }
   await loadProjects();
   showToast(data.already_member ? 'Você já era membro desse projeto' : 'Você entrou no projeto!');
   if(state.projects.some(p=>p.id === data.project_id)) openProjectView(data.project_id);
   else render();
+}
+
+// Prazo do código (SEC-046). Sem a coluna, antes do conta_e_convites.sql, não diz nada.
+function conviteVenceu(m){
+  return !!m.expira_em && new Date(m.expira_em).getTime() <= Date.now();
+}
+function prazoDoConvite(m){
+  if(!m.expira_em) return '';
+  return conviteVenceu(m) ? 'Venceu' : `Vale até ${fmtDate(isoDateFromTimestamp(new Date(m.expira_em).getTime()))}`;
 }
 
 async function copiarLinkConvite(code){
@@ -2598,6 +2613,92 @@ async function logout(){
   try{ const k = projectsCacheKey(); if(k) localStorage.removeItem(k); }catch(e){}
   if(noApp()) await pedirAoApp('desligar');
   await sb.auth.signOut();
+  location.reload();
+}
+
+/* ---------- Excluir a conta (RFC 0013) ---------- */
+let excluindoConta = false;
+
+function abrirExcluirConta(){
+  // Projeto só da pessoa some junto com o resto; o que importa avisar é o que
+  // some também para os outros.
+  const comGente = state.projects.filter(p=>p.myRole === 'owner' && (p.members || []).some(m=>m.status === 'accepted'));
+  const nomes = comGente.slice(0, 3).map(p=>p.name).join(', ') + (comGente.length > 3 ? ` e mais ${comGente.length - 3}` : '');
+  document.getElementById('excluir-conta-lista').innerHTML = [
+    ...(comGente.length ? [`<li class="alerta">${comGente.length === 1 ? 'Este projeto some' : 'Estes projetos somem'} para todo mundo: ${esc(nomes)}.</li>`] : []),
+    '<li>Somem suas tarefas, rotinas, metas, projetos, comentários, fotos e dados de saúde.</li>',
+    '<li>Nos projetos de outras pessoas, as tarefas que você criou ficam com o dono, e suas mensagens ficam sem o seu nome.</li>',
+    ...(isGoogleConnected() ? ['<li>O Google é desconectado. Os eventos que já estão na sua agenda continuam lá.</li>'] : [])
+  ].join('');
+  document.getElementById('excluir-conta-email').value = session.user.email || '';
+  const campo = document.getElementById('excluir-conta-senha');
+  campo.value = '';
+  digitarSenhaExcluir();
+  document.getElementById('excluir-conta').classList.add('open');
+  // Repete até o campo aceitar o foco, como em abrirProjetoRapido().
+  const focar = (resta)=>{
+    if(!document.getElementById('excluir-conta').classList.contains('open')) return;
+    campo.focus();
+    if(document.activeElement !== campo && resta > 0) setTimeout(()=>focar(resta - 1), 40);
+  };
+  if(!celAtivo()) setTimeout(()=>focar(10), 30);
+}
+
+function fecharExcluirConta(){
+  if(excluindoConta) return;
+  document.getElementById('excluir-conta-senha').value = '';
+  document.getElementById('excluir-conta').classList.remove('open');
+}
+
+function erroExcluirConta(msg){
+  const el = document.getElementById('excluir-conta-erro');
+  el.textContent = msg;
+  el.hidden = !msg;
+  document.getElementById('excluir-conta-senha').setAttribute('aria-invalid', msg ? 'true' : 'false');
+  // Em tela baixa o aviso nasce abaixo do que está à vista; focar o campo rola depois disso.
+  if(msg) setTimeout(()=>el.scrollIntoView({block: 'nearest'}), 30);
+}
+
+function digitarSenhaExcluir(){
+  erroExcluirConta('');
+  document.getElementById('excluir-conta-ok').disabled = excluindoConta || !document.getElementById('excluir-conta-senha').value;
+}
+
+async function excluirConta(){
+  const campo = document.getElementById('excluir-conta-senha');
+  const ok = document.getElementById('excluir-conta-ok');
+  if(excluindoConta || !campo.value) return;
+  const travar = (sim)=>{
+    excluindoConta = sim;
+    ok.disabled = campo.readOnly = document.getElementById('excluir-conta-cancelar').disabled = sim;
+    ok.textContent = sim ? 'Excluindo…' : 'Excluir conta';
+  };
+  erroExcluirConta('');
+  travar(true);
+  let res = null, dados = null;
+  try{
+    res = await fetch('/api/conta/excluir', {method: 'POST', headers: apiHeaders(), body: JSON.stringify({senha: campo.value})});
+    dados = await res.json();
+  }catch(e){}
+  if(!res || !res.ok || !dados || !dados.ok){
+    travar(false);
+    erroExcluirConta(!res ? 'A conexão caiu antes da resposta. Confira a internet e tente de novo.'
+      : res.status === 401 ? 'Sua sessão venceu. Saia da conta, entre de novo e repita.'
+      : res.status < 500 && dados && dados.error ? dados.error
+      : 'Não deu para excluir agora. Tente de novo em instantes.');
+    campo.focus();
+    return;
+  }
+  if(chamada) await sairDaChamada({silencioso: true});
+  teardownRealtime();
+  stopAlarmChecker();
+  stopGoogleSyncLoop();
+  stopRoutineCheckLoop();
+  if(noApp()) await pedirAoApp('desligar');
+  // Só deste aparelho: no servidor a sessão já não existe.
+  try{ await sb.auth.signOut({scope: 'local'}); }catch(e){}
+  // Rascunhos, cache de projetos e preferências são da conta que acabou de sair.
+  try{ localStorage.clear(); sessionStorage.clear(); sessionStorage.setItem('contaExcluida', '1'); }catch(e){}
   location.reload();
 }
 
@@ -4047,7 +4148,7 @@ async function generateInviteCode(projectId){
   const dono = (state.projects.find(x=>x.id === projectId) || {}).myRole === 'owner';
   try{
     await navigator.clipboard.writeText(linkDoConvite(code));
-    showToast(`Código ${code} gerado e link copiado. Mande para uma pessoa.`);
+    showToast(`Código ${code} gerado e link copiado. Vale 7 dias, para uma pessoa.`);
   }catch(e){
     showToast(dono ? `Código gerado: ${code}. Use "Copiar link" ao lado dele.` : `Código gerado: ${code}. Anote e mande para a pessoa: ela entra com ele em "Entrar com código".`);
   }
@@ -5215,7 +5316,7 @@ function painelMembrosProjeto(p){
     const pendente = m.status !== 'accepted';
     const nome = m.code && !m.user_id ? 'Convite por código' : ((m.profile && m.profile.name) || m.invited_email || 'Membro');
     const sou = m.user_id === eu;
-    const detalhe = pendente ? (m.code && !m.user_id ? 'Ainda não usado' : 'Convite pendente') : (m.profile && m.profile.name && m.invited_email ? m.invited_email : '');
+    const detalhe = pendente ? (m.code && !m.user_id ? (prazoDoConvite(m) || 'Ainda não usado') : 'Convite pendente') : (m.profile && m.profile.name && m.invited_email ? m.invited_email : '');
     return `
       <li class="cp-membro ${pendente ? 'pendente' : ''}">
         ${avatarChip(m.profile, (nome || '?')[0])}
@@ -5545,7 +5646,7 @@ function renderProjectsModal(){
         : p.members.map(m=>{
           const label = m.code
             ? (isOwner
-                ? `Código: <span style="color:var(--text-strong);font-family:'JetBrains Mono',monospace;letter-spacing:0.08em;">${esc(m.code)}</span>`
+                ? `Código: <span style="color:var(--text-strong);font-family:'JetBrains Mono',monospace;letter-spacing:0.08em;">${esc(m.code)}</span>${prazoDoConvite(m) ? `<span class="member-prazo">${prazoDoConvite(m)}</span>` : ''}`
                 : `<span style="color:var(--text-soft);">Convite por código, ainda não usado</span>`)
             : esc((m.profile && m.profile.name) || m.invited_email || '—');
           const codeSeguro = m.code ? String(m.code).replace(/[^A-Z0-9]/gi, '') : '';
@@ -5553,7 +5654,7 @@ function renderProjectsModal(){
           <div class="member-row">
             ${avatarChip(m.profile, (m.invited_email||'?')[0])}
             <div class="member-email">${label}</div>
-            ${isOwner && codeSeguro ? `<button class="member-copy" onclick="copiarLinkConvite('${codeSeguro}')">Copiar link</button>` : ''}
+            ${isOwner && codeSeguro && !conviteVenceu(m) ? `<button class="member-copy" onclick="copiarLinkConvite('${codeSeguro}')">Copiar link</button>` : ''}
             ${isOwner
               ? `<select class="member-cargo" aria-label="${esc(`Cargo de ${(m.profile && m.profile.name) || m.invited_email || 'convite por código'}`)}" onchange="mudarCargo('${m.id}', this.value, this)">${opcoesDeCargo(cargoValido(m.role), p)}</select><div class="member-status ${m.status === 'accepted' ? 'accepted' : 'pending'}">${m.status === 'accepted' ? 'Ativo' : 'Pendente'}</div>`
               : `<div class="member-status ${m.status === 'accepted' ? 'accepted' : 'pending'}">${m.status === 'accepted' ? 'Ativo' : 'Pendente'} · ${esc(nomeDoCargo(m.role, p))}</div>`}
@@ -5584,7 +5685,7 @@ function renderProjectsModal(){
             <div class="invite-code-row">
               <div class="invite-code-text">
                 <div class="invite-code-title">Código de convite</div>
-                <div class="invite-code-hint">Pra quem já tem login no app.</div>
+                <div class="invite-code-hint">Pra quem já tem login. Vale 7 dias, pra uma pessoa.</div>
               </div>
               <select id="code-role-${p.id}" aria-label="Cargo de quem entrar pelo código">
                 ${opcoesDeConvite(p.id)}
@@ -7962,6 +8063,7 @@ const FECHAR_MODAL = {
   'projeto-rapido': ()=>fecharProjetoRapido(),
   'canal-rapido': ()=>fecharCanalRapido(),
   'icone-projeto': ()=>fecharIconeProjeto(),
+  'excluir-conta': ()=>fecharExcluirConta(),
   'cel-captura': ()=>celFecharCaptura(),
   'cel-folha': ()=>celFecharFolha(),
   'confirm-modal': ()=>resolveDialog(null)
