@@ -30,6 +30,9 @@ const CEL_ICONES = {
   escudo: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/>',
   sair: '<path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
   editar: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/>',
+  camera: '<path d="M23 19a2 2 0 01-2 2H3a2 2 0 01-2-2V8a2 2 0 012-2h4l2-3h6l2 3h4a2 2 0 012 2z"/><circle cx="12" cy="13" r="4"/>',
+  balanca: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7.5 10a6.5 6.5 0 019 0l-2.6 2.8a2.8 2.8 0 00-3.8 0L7.5 10z"/>',
+  regua: '<rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M6 8v3M10 8v4M14 8v3M18 8v4"/>',
   selecao: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/>'
 };
 function celIcone(nome){
@@ -486,6 +489,176 @@ function celMes(delta){
   celChegar('.cel-cabeca-mes > :first-child,.cel-cal-grade, .cel-cal ~ .cel-grupo', delta);
 }
 
+/* ---------- Saúde ---------- */
+// As contas, as gravações e os cartões de dentro são os do script.js. Aqui muda a
+// ordem e o tamanho: primeiro o que se olha e se registra todo dia, e o detalhe
+// só quando a pessoa abre.
+const celDobras = new Set(); // linhas que estão abertas
+let celTendencia = 'passos'; // o gráfico que está na tela
+
+function celSaudeHoje(){
+  return `<div class="cel-saude">${celSaudeResumo()}${renderDesafioComida(true)}${renderSaudeRelogio()}${renderSaudeDicasHoje()}${renderSaudeTreinos(5)}</div>`;
+}
+
+function celSaudeResumo(){
+  const alvo = metasComida(), comida = comidaDoDia(todayIso());
+  const d = state.saude.dias[todayIso()];
+  const passos = d && saudeTem(d.passos) ? Number(d.passos) : null;
+  const resta = alvo.kcal - comida.kcal;
+  const meta = (nome, valor, total, pct)=>`
+    <div class="${pct >= 1 ? 'bateu' : ''}">
+      <h3>${nome}</h3>
+      <p><strong>${valor}</strong> ${total}</p>
+      ${renderDesafioBarra(pct)}
+    </div>`;
+  return `
+    <section class="glass panel desafio-macros" id="cel-saude-resumo" data-versao="${todayIso()} ${passos}" aria-label="Metas de hoje">
+      <div class="cel-saude-kcal" data-kcal>
+        <p><strong>${desafioNum(Math.abs(resta))}</strong> ${resta >= 0 ? 'kcal para a meta' : 'kcal acima da meta'}</p>
+        ${renderDesafioBarra(comida.kcal / alvo.kcal)}
+        <small>${desafioNum(comida.kcal)} de ${desafioNum(alvo.kcal)} kcal</small>
+      </div>
+      ${meta('Proteína', `${desafioNum(comida.prot)}g`, `de ${desafioNum(alvo.proteina)}g`, comida.prot / alvo.proteina)}
+      ${meta('Passos', passos === null ? '—' : desafioNum(passos), `de ${desafioNum(metaDePassos())}`, (passos || 0) / metaDePassos())}
+    </section>`;
+}
+
+function celDobra(chave, nome, valor, corpo){
+  return `
+    <details class="cel-dobra-saude" ${celDobras.has(chave) ? 'open' : ''} ontoggle="celDobras[this.open ? 'add' : 'delete']('${chave}')">
+      <summary><span>${nome}</span><b>${valor}</b>${celIcone('seta')}</summary>
+      ${corpo}
+    </details>`;
+}
+
+// Mantém o id e a versão do cartão do computador: é por eles que o
+// atualizarDiasSaude() troca só este pedaço quando o celular manda dados.
+function celSaudeRelogio(){
+  const d = state.saude.dias[todayIso()];
+  const versao = esc(d ? `${d.day} ${d.updated_at || ''}` : todayIso());
+  if(!d) return `<div id="saude-relogio" data-versao="${versao}">${renderSaudeMovimento()}</div>`;
+  const sono = renderSaudeSono(), coracao = renderSaudeCoracao();
+  const movimento = saudeTem(d.exercicio_min) ? `${desafioNum(d.exercicio_min)} min de exercício` : saudeTem(d.kcal_ativas) ? `${desafioNum(d.kcal_ativas)} kcal ativas` : Number(d.passos) ? `≈ ${desafioNum(kmPelosPassos(d.passos), 1)} km` : '';
+  const fc = saudeTem(d.fc_repouso) ? `${desafioNum(d.fc_repouso)} bpm em repouso` : saudeTem(d.fc_media) ? `${desafioNum(d.fc_media)} bpm de média` : saudeTem(d.vfc_ms) ? `${desafioNum(d.vfc_ms)} ms` : '';
+  const linhas = [
+    sono ? celDobra('sono', 'Sono', saudeHoras(d.sono_min), sono) : '',
+    coracao ? celDobra('coracao', 'Coração', fc, coracao) : '',
+    movimento ? celDobra('movimento', 'Movimento', movimento, renderSaudeMovimento()) : ''
+  ].join('');
+  return `<div class="glass cel-saude-corpo" id="saude-relogio" data-versao="${versao}" ${linhas ? '' : 'hidden'}>${linhas}</div>`;
+}
+
+function celSaudeEvolucao(){
+  return `<div class="cel-saude"><div class="cel-medidas">${celMedidaCartao('peso')}${celMedidaCartao('cintura')}</div>${celSaudeTendencias()}${renderSaudeSemana()}</div>`;
+}
+
+const CEL_MEDIDAS = {
+  peso: {nome: 'Peso', un: 'kg', campo: 'desafio-peso', dica: 'Uma vez por semana já basta.'},
+  cintura: {nome: 'Cintura', un: 'cm', campo: 'saude-cintura', dica: 'Na altura do umbigo, em jejum.'}
+};
+function celMedidaResumo(kind){
+  const lista = medidasDaSaude(kind), ultima = lista[lista.length - 1], t = tendenciaSaude(kind), un = CEL_MEDIDAS[kind].un;
+  return {
+    lista,
+    valor: ultima ? `${desafioNum(ultima.value, 1)}${un}` : '—',
+    nota: t ? `${t.delta > 0 ? '+' : ''}${desafioNum(t.delta, 1)}${un} em ${t.dias} dias` : ultima ? `em ${desafioFmt(ultima.date)}` : 'Registrar a primeira'
+  };
+}
+function celMedidaCartao(kind){
+  const m = celMedidaResumo(kind), {nome, un} = CEL_MEDIDAS[kind];
+  return `<button type="button" class="glass cel-medida" onclick="celAbrirMedida('${kind}')"><span>${nome}${celIcone('seta')}</span><strong>${m.valor}</strong><small>${m.nota}</small>${saudeGrafico(m.lista, nome, un)}</button>`;
+}
+
+// registrar: veio do +, então o teclado já abre.
+function celAbrirMedida(kind, registrar){
+  const {nome, un, campo, dica} = CEL_MEDIDAS[kind], m = celMedidaResumo(kind);
+  const altura = state.saude.metas && state.saude.metas.altura_cm;
+  celAbrirFolha(nome, [], `
+    <div class="cel-medida-folha">
+      <form onsubmit="event.preventDefault();celGravarMedida('${kind}')">
+        <input class="input" id="${campo}" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="${nome} de hoje (${un})" aria-label="${nome} em ${un}">
+        <button type="submit" class="btn-primary">Registrar</button>
+      </form>
+      <p>${dica}${kind === 'cintura' && altura ? ` Referência: abaixo de ${desafioNum(altura / 2)}cm.` : ''}</p>
+      ${m.lista.length ? `<ul>${[...m.lista].reverse().slice(0, 8).map(e=>`<li><span>${celDiaCurto(e.date)}</span><b>${desafioNum(e.value, 1)}${un}</b>${e.doIphone ? '<small>do celular</small>' : `<button type="button" class="desafio-del" onclick="celFecharFolha();deleteDesafioEntry('${e.id}')" aria-label="Apagar ${desafioNum(e.value, 1)}${un} de ${celDiaCurto(e.date)}">×</button>`}</li>`).join('')}</ul>` : ''}
+    </div>`);
+  // Na mesma chamada do toque: o iPhone só abre o teclado assim.
+  if(registrar) document.getElementById(campo).focus();
+}
+async function celGravarMedida(kind){
+  const form = document.querySelector('.cel-medida-folha form'), botao = form.querySelector('button');
+  if(botao.disabled) return;
+  botao.disabled = true;
+  const gravou = await addDesafioEntry(kind);
+  botao.disabled = false;
+  // Deu errado: a folha fica, com o número digitado. E se outra folha abriu na
+  // espera, não é ela que fecha.
+  if(gravou && form.isConnected) celFecharFolha();
+}
+
+// Um gráfico por vez, com a média de tudo embaixo. Seis empilhados passavam de
+// duas telas, e a comparação se perdia no caminho.
+function celSaudeTendencias(){
+  const dias = saudeDiasDoMes();
+  const lista = SAUDE_TENDENCIAS.map(t=>({key: t.key, g: dadosDaTendencia(t, dias)})).filter(x=>x.g);
+  if(!lista.length) return '';
+  const atual = lista.find(x=>x.key === celTendencia) || lista[0];
+  return `
+    <section class="glass panel" id="cel-tendencias">
+      <div class="panel-head"><h2 class="panel-title">Últimos 30 dias</h2></div>
+      ${saudeFigura(atual.g)}
+      <div class="cel-tendencias" role="group" aria-label="Escolher o gráfico">${lista.map(x=>`
+        <button type="button" data-tendencia="${x.key}" aria-pressed="${x === atual}" onclick="celVerTendencia('${x.key}')"><span>${x.g.nome}</span><b>${x.g.padrao}</b></button>`).join('')}
+      </div>
+      ${renderSaudeNumeros(dias)}
+    </section>`;
+}
+function celVerTendencia(key){
+  const secao = document.getElementById('cel-tendencias');
+  const aberta = secao.querySelector('.saude-numeros').open;
+  celTendencia = key;
+  secao.outerHTML = celSaudeTendencias();
+  const nova = document.getElementById('cel-tendencias');
+  nova.querySelector('.saude-numeros').open = aberta;
+  nova.querySelector(`[data-tendencia="${key}"]`).focus({preventScroll: true});
+  if(!semMovimento()) nova.querySelector('.saude-graf').animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: MOV_CURVA});
+}
+
+function celSaudeTrocouAba(era, aba){
+  const n = (k)=>Math.max(0, SAUDE_ABAS.findIndex(a=>a.key === k));
+  const de = n(era), para = n(aba), faixa = document.querySelector('.saude-tela .desafio-abas');
+  if(de === para || !faixa || semMovimento()) return;
+  faixa.animate([{transform: `translateX(${de * 100}%)`}, {transform: `translateX(${para * 100}%)`}], {duration: 280, easing: MOV_CURVA, pseudoElement: '::before'});
+  celChegar('#saude-painel', para > de ? 1 : -1);
+}
+
+// Só nas abas em que se registra alguma coisa, e com a Saúde já aceita e carregada.
+// Com uma foto ou uma conta aberta em Hoje, o próximo passo está no cartão, e o +
+// ficava por cima do "Calcular".
+function celSaudeRegistra(){
+  const aberto = state.saude.fotos.length || state.desafio.comidaPreview;
+  if(aberto && state.saude.aba !== 'evolucao') return false;
+  return !faltaAceitarSaude() && state.saude.carregado && state.desafio.loaded && !['analise', 'metas'].includes(state.saude.aba);
+}
+function celRegistrarSaude(){
+  const naComida = (fazer)=>()=>{ if(state.saude.aba !== 'hoje') setSaudeAba('hoje'); fazer(); };
+  celAbrirFolha('Registrar', [
+    {nome: 'Foto do prato', icone: 'camera', fazer: naComida(()=>{
+      // Com uma foto esperando, o botão de escolher some: leva até ela.
+      const foto = document.getElementById('saude-foto');
+      if(foto) foto.click();
+      else document.querySelector('.saude-fotos').scrollIntoView({block: 'center'});
+    })},
+    {nome: 'Escrever o que comi', icone: 'editar', fazer: naComida(()=>{
+      const campo = document.getElementById('desafio-comida');
+      campo.focus({preventScroll: true});
+      campo.scrollIntoView({block: 'center'});
+    })},
+    {nome: 'Peso', icone: 'balanca', fazer: ()=>celAbrirMedida('peso', true)},
+    {nome: 'Cintura', icone: 'regua', fazer: ()=>celAbrirMedida('cintura', true)}
+  ]);
+}
+
 /* ---------- Mais ---------- */
 function celRenderMais(){
   // O mesmo sinal que o script.js já dá para quem pode ver cada área.
@@ -667,6 +840,7 @@ function celDepoisDeDesenhar(mesmaTela){
   // Notas e Canais já têm o próprio botão de criar.
   const cria = state.view === 'project'
     ? !!celProjetoAberto() && ['inicio', 'kanban', 'calendar'].includes(state.projectTasksView) && mexeEmTarefas(state.currentProjectId)
+    : state.view === 'saude' ? celSaudeRegistra()
     : CEL_COM_BOTAO.includes(state.view);
   document.getElementById('cel-criar').classList.toggle('fora', !cria || state.selecting);
   celGarantirVolta();
@@ -844,6 +1018,7 @@ function celOpcoesDoProjeto(){
 // O + de cada tela. No quadro a tarefa cai na coluna aberta; na Visão geral e no
 // calendário do projeto também dá para criar evento e nota, então ele pergunta.
 function celCriar(){
+  if(state.view === 'saude'){ celRegistrarSaude(); return; }
   const p = celProjetoAberto();
   if(!p || state.projectTasksView === 'kanban'){ celAbrirCaptura(); return; }
   const dia = state.projectTasksView === 'calendar' ? celDiaDaAgenda() : '';
