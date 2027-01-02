@@ -60,15 +60,24 @@ for(const f of ['script.js', 'celular.js', 'index.html', 'privacidade.html'].fil
 /* ---------- SEC-003 / SEC-030 / SEC-031 / SEC-032: rotas da API ---------- */
 for(const f of deTipo(/^api\/.*\.mjs$/)){
   const nome = f.split('/').pop();
-  if(nome.startsWith('_')) continue;
   const src = ler(f);
+  // Arquivo com "_" não vira função na Vercel, mas o que exporta um handler é rota do
+  // mesmo jeito: alguém o chama (QUA-009). Só biblioteca fica de fora.
+  if(nome.startsWith('_') && !/export default\b/.test(src)) continue;
+  // A porta que divide uma função entre rotas não confere sessão, então também não pode
+  // fazer mais nada: só entregar o pedido para rotas "_", que são checadas aqui.
+  if(f === 'api/lembretes/[acao].mjs'){
+    const fora = [...src.matchAll(/from '([^']+)'/g)].map(m=> m[1]).filter(d=> d !== '../_lib.mjs' && !/^\.\/_\w+\.mjs$/.test(d));
+    if(fora.length || !/^import \{json\} from '\.\.\/_lib\.mjs';$/m.test(src) || /process\.env|\bfetch\(|import\(/.test(src)) falha('SEC-030', f, 0, 'a porta das rotas só pode repassar o pedido');
+    continue;
+  }
   const ehCallback = nome === 'callback.mjs';
   // SEC-094: o celular manda os dados sem sessão, só com a chave gerada no app.
   // São as únicas rotas assim; outra igual começa pela spec.
   const ehCelular = f === 'api/saude/apple.mjs' || f === 'api/saude/android.mjs';
   // SEC-100: quem chama é o relógio do banco, que não tem sessão, só o segredo. A
   // comparação precisa vir antes de qualquer leitura do banco.
-  const ehRelogio = f === 'api/lembretes/enviar.mjs';
+  const ehRelogio = f === 'api/lembretes/_enviar.mjs';
   if(ehRelogio){
     if(!/if\(!veio \|\| !crypto\.timingSafeEqual\(resumoDe\(veio\), resumoDe\(env\('LEMBRETES_SEGREDO'\)\)\)\) return json\(res, 401[^\n]*\n\s*\n\s*const lista = await rpcAdmin\(/.test(src)) falha('SEC-100', f, 0, 'envio dos lembretes sem conferir o segredo antes do banco');
   }else if(ehCelular){
@@ -213,6 +222,10 @@ for(const f of deTipo(/^api\/.*\.mjs$/)){
     }
   });
 }
+
+/* ---------- QUA-009: a Vercel recusa a publicação com mais de 12 funções ---------- */
+const funcoes = deTipo(/^api\/.*\.(mjs|js|ts)$/).filter(f=> !/^[_.]/.test(f.split('/').pop()));
+if(funcoes.length > 12) falha('QUA-009', 'api/', 0, `${funcoes.length} funções; o plano grátis da Vercel aceita 12 por publicação`);
 
 /* ---------- QUA-020 / QUA-021: marcação ---------- */
 for(const f of [...deTipo(/\.html$/), 'script.js', 'celular.js']){

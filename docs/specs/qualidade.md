@@ -36,6 +36,12 @@ em 8 s. **Por quê:** sem prazo, um serviço que trava segura a função até a 
 matá-la, e o app recebe um erro genérico em vez do 503 de "tente de novo".
 **Verificação:** auto (falha) — `fetch(` direto em `api/` fora do `buscar()`.
 
+### QUA-009 — No máximo 12 funções em `api/`
+O plano grátis da Vercel recusa a publicação inteira acima disso, e cada arquivo sem `_` no
+começo conta como uma. Rotas do mesmo assunto dividem uma função: `api/lembretes/[acao].mjs`
+repassa para `_enviar.mjs` e `_aparelho.mjs`, e cada uma confere quem chama. Rota nova entra
+assim. **Verificação:** auto.
+
 ## Interface e acessibilidade
 
 ### QUA-020 — Elementos clicáveis são `<button>` ou `<a>`
