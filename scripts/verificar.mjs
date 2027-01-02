@@ -38,7 +38,7 @@ const SEGREDOS = [
   [/sb_secret_[A-Za-z0-9_-]{10,}/, 'chave secreta do Supabase'],
   [/GOCSPX-[A-Za-z0-9_-]{10,}/, 'client secret do Google'],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, 'chave privada'],
-  [/(OAUTH_STATE_SECRET|SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|TURN_KEY_API_TOKEN|GEMINI_API_KEY)\s*[=:]\s*['"][^'"]{8,}/, 'segredo atribuído em código']
+  [/(OAUTH_STATE_SECRET|SUPABASE_SERVICE_ROLE_KEY|GOOGLE_CLIENT_SECRET|TURN_KEY_API_TOKEN|GEMINI_API_KEY|VAPID_PRIVATE_KEY|LEMBRETES_SEGREDO)\s*[=:]\s*['"][^'"]{8,}/, 'segredo atribuído em código']
 ];
 for(const f of deTipo(/\.(js|mjs|html|json|sql|md|css|txt|ya?ml)$/)){
   if(f.startsWith('.claude/skills/')) continue;
@@ -66,7 +66,12 @@ for(const f of deTipo(/^api\/.*\.mjs$/)){
   // SEC-094: o celular manda os dados sem sessão, só com a chave gerada no app.
   // São as únicas rotas assim; outra igual começa pela spec.
   const ehCelular = f === 'api/saude/apple.mjs' || f === 'api/saude/android.mjs';
-  if(ehCelular){
+  // SEC-100: quem chama é o relógio do banco, que não tem sessão, só o segredo. A
+  // comparação precisa vir antes de qualquer leitura do banco.
+  const ehRelogio = f === 'api/lembretes/enviar.mjs';
+  if(ehRelogio){
+    if(!/if\(!veio \|\| !crypto\.timingSafeEqual\(resumoDe\(veio\), resumoDe\(env\('LEMBRETES_SEGREDO'\)\)\)\) return json\(res, 401[^\n]*\n\s*\n\s*const lista = await rpcAdmin\(/.test(src)) falha('SEC-100', f, 0, 'envio dos lembretes sem conferir o segredo antes do banco');
+  }else if(ehCelular){
     if(!/const userId = await usuarioPorChaveSaude\(req\);\s*\n\s*if\(!userId\) return json\(res, 401/.test(src)) falha('SEC-094', f, 0, 'entrada do celular sem usuarioPorChaveSaude() e 401');
   }else if(!ehCallback && !src.includes('userFromRequest(')) falha('SEC-030', f, 0, 'rota sem userFromRequest()');
   if(f.startsWith('api/saude/') && !ehCelular && !src.includes('saudeLiberada(')) falha('SEC-093', f, 0, 'rota de saúde sem saudeLiberada()');

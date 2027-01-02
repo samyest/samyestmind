@@ -7,11 +7,12 @@ Requisitos de segurança do samyestmind. Ids são estáveis: não renumere, marq
 ## Segredos
 
 ### SEC-001 — Segredos só em variável de ambiente
-`SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_CLIENT_SECRET`, `OAUTH_STATE_SECRET` e
-`TURN_KEY_API_TOKEN` nunca aparecem em arquivo versionado nem em código que chega ao
-navegador.
+`SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_CLIENT_SECRET`, `OAUTH_STATE_SECRET`,
+`TURN_KEY_API_TOKEN`, `VAPID_PRIVATE_KEY` e `LEMBRETES_SEGREDO` nunca aparecem em arquivo
+versionado nem em código que chega ao navegador.
 **Por quê:** a service role ignora todo o RLS; o client secret permite se passar
-pelo app no Google; o token TURN gera credenciais à vontade na conta da Cloudflare. **Verificação:** auto (nenhum valor com cara de segredo em
+pelo app no Google; o token TURN gera credenciais à vontade na conta da Cloudflare; com os
+dois dos lembretes dá para mandar notificação em nome do app. **Verificação:** auto (nenhum valor com cara de segredo em
 arquivo versionado; `.env*` no `.gitignore`).
 
 ### SEC-002 — Navegador só conhece a chave publicável
@@ -63,7 +64,8 @@ no app no mesmo dia. **Verificação:** auto.
 ### SEC-030 — Identidade sempre derivada do token
 Toda rota que age em nome de alguém chama `userFromRequest()` e responde 401 sem
 usuário. `user_id` vindo do cliente nunca é usado. **Verificação:** auto (rota sem
-`userFromRequest` exceto `callback` e a entrada do iPhone, SEC-094) + revisão.
+`userFromRequest` exceto `callback`, a entrada do celular, SEC-094, e o envio dos lembretes,
+SEC-100) + revisão.
 
 ### SEC-031 — Métodos permitidos explícitos
 Toda rota, exceto `callback`, chama `allowMethods()`. **Verificação:** auto.
@@ -482,6 +484,33 @@ saem pela API de Storage, e o usuário é apagado por último. **Por quê:** sem
 aberta em outro aparelho apagaria tudo; sem a limpeza, fotos, nome e email da pessoa ficariam
 guardados depois da exclusão. **Verificação:** revisão + teste do SQL + teste da rota com
 `fetch` simulado (senha errada não chama mais nada).
+
+### SEC-100 — Só o banco dispara o envio dos lembretes *(atendido em `api/lembretes/enviar.mjs` e `supabase/lembretes.sql`)*
+A rota recusa chamada sem `LEMBRETES_SEGREDO`, comparado em tempo constante, e ignora o corpo:
+texto e destinatário saem só de `reservar_lembretes()`, executável apenas pelo service role. No
+banco, o segredo mora no Vault. **Por quê:** aberta, ela mandaria notificação com texto de
+qualquer um para o celular de todo mundo. **Verificação:** auto + revisão + teste da rota (sem segredo,
+com segredo errado, sem a variável e com corpo forjado).
+
+### SEC-101 — Aviso só para serviço de notificação conhecido *(atendido em `supabase/lembretes.sql` e `api/_push.mjs`)*
+O endereço do aparelho precisa ser `https`, sem porta nem usuário, no Google, na Mozilla, na Apple
+ou na Microsoft. O banco confere ao gravar e a rota confere antes de chamar, sem seguir
+redirecionamento e com prazo. **Por quê:** o endereço vem do navegador, e sem a lista o nosso
+servidor chamaria o site que alguém escolhesse. **Verificação:** teste do SQL e da rota com
+endereços parecidos.
+
+### SEC-102 — Aparelhos, escolhas e configuração são só da pessoa *(atendido em `supabase/lembretes.sql` e `script.js`)*
+Endereço e chaves do aparelho não têm leitura pelo navegador; só `ligar_lembretes()` e
+`desligar_lembretes()` mexem neles. Configuração e escolhas têm RLS por dono, e só dá para escolher
+aviso em item que a pessoa vê. Um aparelho é de uma conta por vez: sair, excluir a conta ou entrar
+com outra desliga. Com **Esconder o nome**, o título nem sai do banco. **Por quê:** num aparelho
+dividido, os compromissos de uma pessoa apareceriam para a outra. **Verificação:** teste do SQL +
+navegador (troca de conta).
+
+### SEC-103 — O lembrete segue o acesso de agora *(atendido em `supabase/lembretes.sql`)*
+Quem recebe é decidido no minuto do envio: dono ou membro aceito do projeto e, na tarefa, quem é
+responsável. **Por quê:** quem saiu do projeto não pode continuar recebendo o nome do que acontece
+nele. **Verificação:** teste do SQL (membro retirado com item já marcado).
 
 ### SEC-095 — Foto da refeição não é guardada, e a resposta da IA é validada *(atendido em `script.js` e `api/saude/foto.mjs`)*
 O app redesenha a foto no canvas antes de enviar (tira EXIF e localização). A rota

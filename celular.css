@@ -609,6 +609,9 @@
   .member-row > .member-remove{margin-left:auto;}
   .excluir-lista, .excluir-rotulo, #excluir-conta .modal-rapido-texto, #excluir-conta .modal-rapido-erro{font-size:15px;}
   #excluir-conta .modal-rapido-campo{font-size:16px;}
+  /* Ao lado do campo, a explicação ficava em cinco linhas de três palavras. */
+  .set-linha:has(> .select){flex-wrap:wrap;}
+  .set-linha:has(> .select) > *{flex:1 0 100%;}
   .set-linha-desc, .set-painel-desc, .tk-modal .set-linha-desc, .tk-modal .tk-dica{font-size:14px;}
   .set-aba{min-height:44px;font-size:15px;}
   .modal.set-modal{height:92dvh;}

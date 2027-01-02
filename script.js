@@ -258,6 +258,7 @@ function openSettings(){
   renderSettingsRoutinesList();
   updateGoogleStatusUI();
   desenharIntegracoes();
+  desenharLembretes();
   abrirSecaoConfig(secaoConfig, false);
   retratarFolha('settings-modal');
   document.getElementById('settings-modal').classList.add('open');
@@ -363,6 +364,8 @@ function openRoutineModal(id){
     document.getElementById('rt-active-field').style.display = 'none';
     document.getElementById('rt-delete').style.display = 'none';
   }
+  if(state.lembretes && !state.lembretes.falta) preencherAviso(document.getElementById('rt-aviso'), padraoDoAviso(null), id ? escolhaGuardada('routine_id', id) : '');
+  atualizarAvisoDaRotina();
   retratarFolha('routine-modal');
   document.getElementById('routine-modal').classList.add('open');
   setTimeout(()=>document.getElementById('rt-title').focus(), 50);
@@ -423,6 +426,9 @@ async function salvarRotinaDoModal(){
     ok = await createRoutine(data);
   }
   if(ok){
+    // A rotina já foi salva: se só o aviso falhou, o erro dele fica na tela.
+    const avisoOk = !data.time || await salvarEscolhaDeAviso('routine_id', editando || ok.id, document.getElementById('rt-aviso').value);
+    if(!avisoOk){ closeRoutineModal(); renderSettingsRoutinesList(); return; }
     closeRoutineModal();
     renderSettingsRoutinesList();
     if(editando) showToast('Rotina atualizada');
@@ -1006,6 +1012,8 @@ let state = {
   projects: [],
   pendingInvites: [],
   routines: [],
+  // null enquanto não carregou: {config, tarefas, rotinas, aqui} ou {falta: true} sem o SQL.
+  lembretes: null,
   view: 'dashboard',
   viewBeforeProject: null,
   currentProjectId: null,
@@ -1401,7 +1409,7 @@ async function checkAuth(){
     restoreProjectsCache();
     // Em paralelo: uma consulta não precisa esperar a outra terminar. Só gerar
     // as rotinas precisa das tarefas e das rotinas já carregadas.
-    const [tarefasOk, , projetosOk] = await Promise.all([loadTasks(), loadRoutines(), loadProjects(), loadIgnoredEvents(), loadDesafio(), loadMetas(), loadGoogleSession()]);
+    const [tarefasOk, , projetosOk] = await Promise.all([loadTasks(), loadRoutines(), loadProjects(), loadIgnoredEvents(), loadDesafio(), loadMetas(), loadGoogleSession(), loadLembretes()]);
     if(tarefasOk === false || projetosOk === false) showToast('Não deu para carregar tudo. Confira a conexão e recarregue a página.', 'erro');
     await generateRoutineInstances();
     setupRealtime();
@@ -1417,6 +1425,12 @@ async function checkAuth(){
     await aceitarConvitePendente();
     atualizarPeloApp();
     if(await retomarConexaoCelular()) return;
+    if(avisoTocado){
+      const alvo = avisoTocado;
+      avisoTocado = null;
+      abrirAviso(alvo);
+      return;
+    }
     talvezMostrarFraseDoDia();
     talvezApresentarMetas();
   } else {
@@ -2447,7 +2461,7 @@ function checkAlarms(){
 
   personalTasks().forEach(t=>{
     if(!t.time || t.date !== todayIso) return;
-    if(taskColumnType(t) === 'done') return;
+    if(taskColumnType(t) === 'done' || pediuSemAviso(t)) return;
     // Aceita "HH:MM" e "HH:MM:SS".
     const [h, m] = String(t.time).split(':').map(Number);
     if(!Number.isFinite(h) || !Number.isFinite(m)) return;
@@ -2518,7 +2532,8 @@ function stopAlarmSoundLoop(){
 function fireAlarm(task){
   if(state.soundEnabled !== false) startAlarmSoundLoop();
   showAlarmBanner(task);
-  if(window.Notification && Notification.permission === 'granted'){
+  // Com os lembretes ligados aqui, a notificação já vem do servidor.
+  if(window.Notification && Notification.permission === 'granted' && !(state.lembretes && state.lembretes.aqui)){
     try{
       new Notification('⏰ ' + task.title, {body: task.client || 'Está na hora!', tag: task.id});
     }catch(e){}
@@ -2573,6 +2588,333 @@ function showAlarmBanner(task){
   }, 15000);
 }
 
+/* ---------- Lembretes com o site fechado (RFC 0014) ---------- */
+// O alarme acima só toca com o app aberto. Aqui quem avisa é o servidor: o navegador
+// entrega um endereço deste aparelho, o banco guarda, e o sw.js mostra o que chega.
+
+const AVISOS = [[0, 'Na hora'], [10, '10 min antes'], [30, '30 min antes'], [60, '1 hora antes'], [1440, '1 dia antes'], [-1, 'Sem aviso']];
+const nomeDoAviso = (min)=>(AVISOS.find(a=>a[0] === min) || AVISOS[1])[1];
+// Quem ligou neste navegador. Sem isto, a conta que entrasse depois receberia os avisos da outra.
+const LEMBRETES_KEY = 'lembretesConta';
+const lembretesSuporta = ()=>'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let lembreteOcupado = false;
+
+async function loadLembretes(){
+  const [c, e] = await Promise.all([
+    sb.from('lembretes_config').select('*').maybeSingle(),
+    sb.from('lembretes_escolhas').select('task_id,routine_id,minutos').order('mudada_em', {ascending: false})
+  ]);
+  const erro = c.error || e.error;
+  if(erro){
+    console.error(erro);
+    state.lembretes = /^(42P01|PGRST205)$/.test(erro.code || '') ? {falta: true} : null;
+    return;
+  }
+  state.lembretes = {
+    config: c.data || null,
+    tarefas: new Map(e.data.filter(x=>x.task_id).map(x=>[x.task_id, x.minutos])),
+    rotinas: new Map(e.data.filter(x=>x.routine_id).map(x=>[x.routine_id, x.minutos])),
+    aqui: false
+  };
+  try{ await conferirLembretesDaqui(); }catch(err){ console.error(err); }
+}
+
+async function assinaturaDaqui(){
+  if(!lembretesSuporta()) return null;
+  const reg = await navigator.serviceWorker.getRegistration('/');
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+
+// A cada abertura: o navegador troca o endereço sem avisar, e o banco apaga o que falhou.
+async function conferirLembretesDaqui(){
+  const minha = localStorage.getItem(LEMBRETES_KEY) === session.user.id;
+  const sub = await assinaturaDaqui();
+  if(!minha || !sub || Notification.permission !== 'granted'){
+    if(sub) await sub.unsubscribe();
+    localStorage.removeItem(LEMBRETES_KEY);
+    return;
+  }
+  state.lembretes.aqui = true;
+  await registrarAparelho(sub);
+}
+
+async function registrarAparelho(sub){
+  const {endpoint, keys} = sub.toJSON();
+  const {error} = await sb.rpc('ligar_lembretes', {p_endereco: endpoint, p_p256dh: keys.p256dh, p_auth: keys.auth, p_fuso: gcalTimeZone()});
+  if(error) console.error(error);
+  return !error;
+}
+
+// O pedido de permissão tem que ser a primeira coisa do toque: depois de qualquer
+// espera, o Safari ignora.
+async function ligarLembretes(){
+  if(lembreteOcupado || !lembretesSuporta()) return;
+  lembreteOcupado = true;
+  let sub = null, falhou = 'Não deu para ligar os lembretes agora. Tente de novo em instantes.';
+  try{
+    const permissao = await Notification.requestPermission();
+    if(permissao !== 'granted'){
+      falhou = permissao === 'denied' ? 'As notificações estão bloqueadas neste aparelho.' : 'Para receber os lembretes, é preciso permitir as notificações.';
+      throw new Error(permissao);
+    }
+    const res = await fetch('/api/lembretes/aparelho', {headers: apiHeaders()});
+    const {chave} = await res.json();
+    if(!chave) throw new Error('sem chave');
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    // Uma assinatura antiga pode ter sido feita com outra chave do servidor.
+    const antiga = await reg.pushManager.getSubscription();
+    if(antiga) await antiga.unsubscribe();
+    const bytes = Uint8Array.from(atob(chave.replace(/-/g, '+').replace(/_/g, '/')), c=>c.charCodeAt(0));
+    sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: bytes});
+    if(!await registrarAparelho(sub)) throw new Error('não registrou');
+    localStorage.setItem(LEMBRETES_KEY, session.user.id);
+    await loadLembretes();
+    showToast('Lembretes ligados neste aparelho');
+  }catch(e){
+    console.error(e);
+    if(sub) try{ await sub.unsubscribe(); }catch(err){}
+    showToast(falhou, 'erro');
+  }finally{
+    lembreteOcupado = false;
+    redesenharLembretes();
+  }
+}
+
+// Ao sair da conta também passa por aqui, e sem internet não pode prender a saída.
+async function desligarLembretesDaqui(){
+  try{ localStorage.removeItem(LEMBRETES_KEY); }catch(e){}
+  if(state.lembretes) state.lembretes.aqui = false;
+  await Promise.race([new Promise(ok=>setTimeout(ok, 4000)), (async ()=>{
+    try{
+      const sub = await assinaturaDaqui();
+      if(!sub) return;
+      const endereco = sub.endpoint;
+      await sub.unsubscribe();
+      await sb.rpc('desligar_lembretes', {p_endereco: endereco});
+    }catch(e){ console.error(e); }
+  })()]);
+}
+
+async function alternarLembretes(ligar){
+  if(ligar) return ligarLembretes();
+  if(lembreteOcupado) return;
+  lembreteOcupado = true;
+  await desligarLembretesDaqui();
+  lembreteOcupado = false;
+  showToast('Lembretes desligados neste aparelho');
+  redesenharLembretes();
+}
+
+async function mudarLembrete(campo, valor){
+  const config = state.lembretes.config;
+  const antes = config[campo];
+  if(valor === antes || valor === ''){ desenharLembretes(); return; }
+  config[campo] = valor;
+  desenharLembretes();
+  const {error} = await sb.from('lembretes_config').update({[campo]: valor}).eq('user_id', session.user.id);
+  if(!error) return;
+  console.error(error);
+  config[campo] = antes;
+  desenharLembretes();
+  showToast('Não deu para salvar. Confira a conexão e tente de novo.', 'erro');
+}
+
+async function testarLembrete(){
+  if(lembreteOcupado) return;
+  lembreteOcupado = true;
+  const btn = document.getElementById('s-lembrete-teste');
+  btn.disabled = true;
+  btn.textContent = 'Enviando…';
+  let msg = 'Não deu para enviar o teste. Confira a conexão e tente de novo.', tipo = 'erro';
+  try{
+    const sub = await assinaturaDaqui();
+    const res = sub && await fetch('/api/lembretes/aparelho', {method: 'POST', headers: apiHeaders(), body: JSON.stringify({endereco: sub.endpoint})});
+    if(!res || res.status === 404){
+      await desligarLembretesDaqui();
+      msg = 'Este aparelho deixou de receber os avisos. Ligue de novo.';
+    }else if(res.ok){
+      msg = 'Teste enviado. Ele chega em alguns segundos.';
+      tipo = undefined;
+    }else if(res.status === 429 || res.status === 502) msg = (await res.json()).error;
+  }catch(e){ console.error(e); }
+  lembreteOcupado = false;
+  showToast(msg, tipo);
+  desenharLembretes();
+}
+
+async function tentarLembretes(){
+  await loadLembretes();
+  redesenharLembretes();
+}
+
+function redesenharLembretes(){
+  desenharLembretes();
+  atualizarAvisoDoModal();
+  atualizarAvisoDaRotina();
+}
+
+// Por que este aparelho não recebe, ou null quando dá para ligar.
+function impedimentoDoLembrete(){
+  const nota = (titulo, texto, botao)=>`<div class="lembrete-nota"><strong>${titulo}</strong>${texto}${botao || ''}</div>`;
+  if(noApp()) return nota('O aplicativo ainda não avisa', 'Os lembretes chegam nele em uma próxima versão. Por enquanto, ligue pelo navegador deste celular.');
+  if(noIphone() && !navigator.standalone) return nota('No iPhone, falta um passo', 'Os avisos só chegam com o samyest.mind na Tela de Início. Coloque lá, abra pelo ícone e volte aqui.', '<br><button type="button" class="btn-secondary" onclick="celFixar()">Ver como colocar</button>');
+  if(!lembretesSuporta()) return nota('Este navegador não recebe avisos', 'Atualize o navegador ou abra em outro. No iPhone e no iPad, abra pelo ícone da Tela de Início.');
+  if(Notification.permission === 'denied') return nota('As notificações estão bloqueadas', noIphone()
+    ? 'Abra os Ajustes do iPhone, toque em Notificações, depois em samyest.mind, e permita.'
+    : 'Libere as notificações deste site nas configurações do navegador e recarregue a página.');
+  return null;
+}
+
+function desenharLembretes(){
+  const el = document.getElementById('lembretes-corpo');
+  if(!el) return;
+  const foco = el.contains(document.activeElement) ? document.activeElement.id : '';
+  const L = state.lembretes;
+  const linha = (id, titulo, desc, campo)=>`
+    <div class="set-linha">
+      <div class="set-linha-texto">
+        <label class="set-linha-titulo" for="${id}">${titulo}</label>
+        <div class="set-linha-desc">${desc}</div>
+      </div>
+      ${campo}
+    </div>`;
+  const chave = (id, ligada, acao)=>`<label class="sound-toggle"><input type="checkbox" id="${id}" ${ligada ? 'checked' : ''} onchange="${acao}"><span class="sound-toggle-track"><span class="sound-toggle-thumb"></span></span></label>`;
+  if(!L){
+    el.innerHTML = '<div class="lembrete-nota"><strong>Não deu para carregar os lembretes</strong>Confira a conexão.<br><button type="button" class="btn-secondary" onclick="tentarLembretes()">Tentar de novo</button></div>';
+    return;
+  }
+  if(L.falta){
+    el.innerHTML = '<div class="lembrete-nota"><strong>Os lembretes ainda não estão prontos</strong>Eles precisam do supabase/lembretes.sql. Rode ele no Supabase.</div>';
+    return;
+  }
+  const c = L.config;
+  el.innerHTML = (L.aqui ? null : impedimentoDoLembrete()) || linha('s-lembretes', 'Avisar neste aparelho', L.aqui
+    ? 'Ligado. Cada aparelho liga o seu.'
+    : 'Chega uma notificação antes das suas tarefas, rotinas e eventos.', chave('s-lembretes', L.aqui, 'alternarLembretes(this.checked)'));
+  if(c) el.innerHTML += `
+    ${linha('s-lembrete-minutos', 'Quando avisar', 'Vale para tudo o que tem hora. Dá para mudar em cada tarefa, no campo Aviso.', `
+      <select class="select" id="s-lembrete-minutos" onchange="mudarLembrete('minutos', +this.value)">
+        ${AVISOS.map(([v, nome])=>`<option value="${v}" ${v === c.minutos ? 'selected' : ''}>${v < 0 ? 'Só no que eu escolher' : nome}</option>`).join('')}
+      </select>`)}
+    ${linha('s-lembrete-resumo', 'Resumo do dia', 'Um aviso por dia com quantas tarefas e eventos você tem.', chave('s-lembrete-resumo', c.resumo, "mudarLembrete('resumo', this.checked)"))}
+    ${c.resumo ? linha('s-lembrete-hora', 'Hora do resumo', 'Em dia vazio, ele não chega.', `<input type="time" class="input" id="s-lembrete-hora" value="${esc(c.resumo_hora)}" onchange="mudarLembrete('resumo_hora', this.value)">`) : ''}
+    ${linha('s-lembrete-esconder', 'Esconder o nome', 'A notificação mostra só a hora, para ninguém ler na tela bloqueada.', chave('s-lembrete-esconder', c.esconder_nome, "mudarLembrete('esconder_nome', this.checked)"))}
+    ${L.aqui ? '<div class="set-integracao-acoes" style="margin-top:16px;"><button type="button" class="btn-secondary" id="s-lembrete-teste" onclick="testarLembrete()">Mandar um teste</button></div>' : ''}`;
+  if(foco && document.getElementById(foco)) document.getElementById(foco).focus();
+}
+
+/* O aviso de cada item */
+// '' é o padrão. A tarefa que veio de uma rotina herda a escolha da rotina.
+let avisoDoModal = '';
+const escolhaGuardada = (coluna, id)=>{
+  const v = (coluna === 'task_id' ? state.lembretes.tarefas : state.lembretes.rotinas).get(id);
+  return v === undefined ? '' : String(v);
+};
+function preencherAviso(sel, padrao, valor){
+  sel.innerHTML = `<option value="">${padrao}</option>` + AVISOS.map(([v, nome])=>`<option value="${v}">${nome}</option>`).join('');
+  sel.value = valor;
+}
+function padraoDoAviso(t){
+  const L = state.lembretes;
+  if(t && t.routine_id && L.rotinas.has(t.routine_id)) return `Da rotina: ${nomeDoAviso(L.rotinas.get(t.routine_id)).toLowerCase()}`;
+  if(t && t.from_google) return 'Do Google: sem aviso';
+  return `Padrão: ${nomeDoAviso(L.config ? L.config.minutos : 10).toLowerCase()}`;
+}
+
+// Só aparece no que avisaria a pessoa: com hora, e dela. Tarefa de projeto avisa quem
+// é responsável; evento avisa todo mundo.
+function atualizarAvisoDoModal(){
+  const campo = document.getElementById('m-aviso-field');
+  const L = state.lembretes;
+  const meu = !document.getElementById('m-project').value || tipoItemModal === 'evento'
+    || (!!session && document.getElementById('m-assignee').value === session.user.id);
+  const mostra = !!L && !L.falta && meu && !!document.getElementById('m-time').value;
+  campo.style.display = mostra ? '' : 'none';
+  if(!mostra) return;
+  const sel = document.getElementById('m-aviso');
+  preencherAviso(sel, padraoDoAviso(state.editingId && state.tasks.find(x=>x.id === state.editingId)), avisoDoModal);
+  // Quem só visualiza o projeto não muda o evento, mas escolhe o próprio aviso.
+  sel.disabled = false;
+  document.getElementById('m-aviso-dica').innerHTML = L.aqui ? '' : impedimentoDoLembrete()
+    ? `Os lembretes estão desligados neste aparelho. Veja como ligar em ${celAtivo() ? 'Mais' : 'Configurações'}, Lembretes.`
+    : 'Os lembretes estão desligados neste aparelho. <button type="button" class="lembrete-ligar" onclick="ligarLembretes()">Ligar</button>';
+}
+
+async function mudarAvisoDoModal(){
+  avisoDoModal = document.getElementById('m-aviso').value;
+  // Sem o botão Salvar, a escolha vale na hora.
+  if(!state.editingId || document.getElementById('m-save').style.display !== 'none') return;
+  const id = state.editingId;
+  const ok = await salvarEscolhaDeAviso('task_id', id, avisoDoModal);
+  if(ok) showToast('Aviso salvo');
+  else if(state.editingId === id){ avisoDoModal = escolhaGuardada('task_id', id); atualizarAvisoDoModal(); }
+  retratoModal = state.editingId === id ? retratarModal() : retratoModal;
+}
+
+function atualizarAvisoDaRotina(){
+  const L = state.lembretes;
+  const mostra = !!L && !L.falta && !!document.getElementById('rt-time').value;
+  document.getElementById('rt-aviso-field').style.display = mostra ? '' : 'none';
+  const sel = document.getElementById('rt-aviso');
+  if(mostra) preencherAviso(sel, padraoDoAviso(null), sel.value);
+}
+
+async function salvarEscolhaDeAviso(coluna, id, valor){
+  const L = state.lembretes;
+  if(!L || L.falta || valor === escolhaGuardada(coluna, id)) return true;
+  const tabela = sb.from('lembretes_escolhas');
+  const {error} = valor === ''
+    ? await tabela.delete().eq('user_id', session.user.id).eq(coluna, id)
+    : await tabela.upsert({user_id: session.user.id, [coluna]: id, minutos: +valor}, {onConflict: `user_id,${coluna}`});
+  if(error){
+    console.error(error);
+    showToast('O aviso não foi salvo. Confira a conexão e tente de novo.', 'erro');
+    return false;
+  }
+  const mapa = coluna === 'task_id' ? L.tarefas : L.rotinas;
+  if(valor === '') mapa.delete(id);
+  else mapa.set(id, +valor);
+  return true;
+}
+
+const pediuSemAviso = (t)=>{
+  const L = state.lembretes;
+  if(!L || L.falta) return false;
+  return (L.tarefas.has(t.id) ? L.tarefas.get(t.id) : L.rotinas.get(t.routine_id)) === -1;
+};
+
+/* O toque na notificação */
+// Com o site fechado, o sw.js abre /?aviso=t-<id>; com ele aberto, manda uma mensagem.
+let avisoTocado = null;
+function capturarAvisoDaUrl(){
+  const params = new URLSearchParams(location.search);
+  if(!params.has('aviso')) return;
+  avisoTocado = params.get('aviso');
+  params.delete('aviso');
+  const q = params.toString();
+  history.replaceState({}, '', location.pathname + (q ? '?' + q : ''));
+}
+if('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e)=>{
+  if(e.data && typeof e.data.lembrete === 'string') abrirAviso(e.data.lembrete);
+});
+
+async function abrirAviso(alvo){
+  const appEl = document.getElementById('app');
+  if(!session || appEl.style.display === 'none' || !await podeDescartarModal()) return;
+  const [, tipo, id] = /^([tr])-([0-9a-f-]{36})$/.exec(alvo) || [];
+  const achar = ()=>state.tasks.find(t=>tipo === 't' ? t.id === id : t.routine_id === id && t.date === todayIso());
+  if(tipo && !achar()) await loadTasks();
+  const t = tipo && achar();
+  closeAlarmBanner();
+  if(t){ openModal(t.id); return; }
+  // O resumo do dia, e o item que alguém excluiu depois do aviso.
+  if(document.getElementById('modal').classList.contains('open')) fecharModalTarefa();
+  flushNotesIfPending();
+  state.view = 'dashboard';
+  render();
+}
+
 function setupRealtime(){
   if(realtimeChannel) return;
   realtimeChannel = sb.channel('app-changes')
@@ -2612,6 +2954,7 @@ async function logout(){
   stopRoutineCheckLoop();
   try{ const k = projectsCacheKey(); if(k) localStorage.removeItem(k); }catch(e){}
   if(noApp()) await pedirAoApp('desligar');
+  await desligarLembretesDaqui();
   await sb.auth.signOut();
   location.reload();
 }
@@ -2695,6 +3038,7 @@ async function excluirConta(){
   stopGoogleSyncLoop();
   stopRoutineCheckLoop();
   if(noApp()) await pedirAoApp('desligar');
+  await desligarLembretesDaqui();
   // Só deste aparelho: no servidor a sessão já não existe.
   try{ await sb.auth.signOut({scope: 'local'}); }catch(e){}
   // Rascunhos, cache de projetos e preferências são da conta que acabou de sair.
@@ -7629,6 +7973,7 @@ function aplicarTipoItem(){
   titulo.textContent = evento
     ? (somenteLeitura ? 'Evento' : novo ? 'Novo evento' : 'Editar evento')
     : (somenteLeitura ? 'Tarefa' : novo ? 'Nova tarefa' : 'Editar tarefa');
+  atualizarAvisoDoModal();
 }
 
 function openModal(id, prefillDate, prefillProjectId, prefillKind){
@@ -7638,6 +7983,7 @@ function openModal(id, prefillDate, prefillProjectId, prefillKind){
   const tarefaAberta = id ? state.tasks.find(x=>x.id===id) : null;
   tarefaNaAbertura = tarefaAberta ? {...tarefaAberta} : null;
   tipoItemModal = tarefaAberta ? (tarefaAberta.kind || 'tarefa') : (prefillKind === 'evento' ? 'evento' : 'tarefa');
+  avisoDoModal = id && state.lembretes && !state.lembretes.falta ? escolhaGuardada('task_id', id) : '';
   const modal = document.getElementById('modal');
   const title = document.getElementById('modal-title');
   const delBtn = document.getElementById('m-delete');
@@ -7831,7 +8177,7 @@ function retratarModal(){
   const v = id=>{ const el = document.getElementById(id); return el.type === 'checkbox' ? el.checked : el.value; };
   return JSON.stringify([
     ['m-title', 'm-client', 'm-status', 'm-date', 'm-time', 'm-priority', 'm-project', 'm-assignee', 'm-notes', 'm-tag-input', 'm-repeat', 'm-gcal', 'comment-input'].map(v),
-    selectedTaskColor, selectedTaskTags, tipoItemModal
+    avisoDoModal, selectedTaskColor, selectedTaskTags, tipoItemModal
   ]);
 }
 
@@ -7940,8 +8286,9 @@ async function salvarTarefaDoModal(title){
     // Falhou: o modal fica aberto com o que foi digitado (createRoutine já
     // mostrou o erro). Antes fechava e a pessoa perdia tudo.
     if(!routine) return;
+    const avisoOk = !routine.time || await salvarEscolhaDeAviso('routine_id', routine.id, avisoDoModal);
     fecharModalTarefa();render();
-    avisarRotinaCriada(routine);
+    if(avisoOk) avisarRotinaCriada(routine);
     return;
   }
 
@@ -8017,6 +8364,8 @@ async function salvarTarefaDoModal(title){
   // Falhou: mantém o modal aberto com o que foi digitado. Antes ele fechava e
   // o "Tarefa criada" cobria o toast de erro — falha com cara de sucesso.
   if(!savedTask) return;
+  // Campo escondido (sem hora, ou de outra pessoa) não mexe na escolha.
+  const avisoOk = document.getElementById('m-aviso-field').style.display === 'none' || await salvarEscolhaDeAviso('task_id', savedTask.id, avisoDoModal);
   // O comentário escrito e não enviado sumia ao salvar.
   const rascunho = document.getElementById('comment-input');
   if(!isNew && rascunho.value.trim()){
@@ -8024,7 +8373,7 @@ async function salvarTarefaDoModal(title){
     if(rascunho.value.trim()){ render(); return; }
   }
   fecharModalTarefa();render();
-  showToast(isNew ? (kind === 'evento' ? 'Evento criado' : 'Tarefa criada') : 'Alterações salvas');
+  if(avisoOk) showToast(isNew ? (kind === 'evento' ? 'Evento criado' : 'Tarefa criada') : 'Alterações salvas');
   // Desmarcar o interruptor tem que limpar o evento que ficou para trás —
   // syncTaskToGoogle já ignora a tarefa daqui em diante. Vale a mesma regra de
   // apagar a tarefa: se ela veio do Google, o compromisso real fica de pé.
@@ -19987,5 +20336,6 @@ function fecharAvisoChamada(){
 watchModalFocus();
 capturarConviteDaUrl();
 capturarConexaoDaUrl();
+capturarAvisoDaUrl();
 try{ applyTheme(localStorage.getItem('temaSalvo') || 'vidro'); }catch(e){}
 checkAuth();

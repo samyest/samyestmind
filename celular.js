@@ -24,6 +24,7 @@ const CEL_ICONES = {
   trofeu: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z"/><path d="M17 5h3v2a3 3 0 01-3 3M7 5H4v2a3 3 0 003 3"/>',
   paleta: '<path d="M12 3a9 9 0 100 18c1.1 0 1.6-.9 1.2-1.8l-.4-.9c-.5-1.1.3-2.3 1.5-2.3H17a4 4 0 004-4c0-5-4-9-9-9z"/><circle cx="7.5" cy="11" r="1"/><circle cx="11" cy="7.5" r="1"/><circle cx="15.5" cy="8.5" r="1"/>',
   colunas: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="14" rx="1.5"/>',
+  sino: '<path d="M6 9a6 6 0 0112 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2.2 2.2 0 004 0"/>',
   repete: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/>',
   tomada: '<path d="M9 2v5M15 2v5"/><path d="M6 7h12v4a6 6 0 01-12 0V7z"/><path d="M12 17v5"/>',
   camadas: '<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
@@ -719,6 +720,7 @@ function celRenderMais(){
       <div class="cel-lista cel-opcoes">
         ${item('paleta', 'Aparência', "celConfig('aparencia')", `<em>${esc((THEMES[currentTheme] || {}).name || '')}</em>`)}
         ${item('colunas', 'Tarefas e colunas', "celConfig('tarefas')")}
+        ${item('sino', 'Lembretes', "celConfig('lembretes')", state.lembretes && state.lembretes.aqui ? '<em>Ligados</em>' : '')}
         ${item('repete', 'Rotinas', "celConfig('rotinas')", state.routines && state.routines.length ? `<em>${state.routines.length}</em>` : '')}
         ${item('tomada', 'Integrações', "celConfig('integracoes')")}
         ${item('camadas', 'Projetos e convites', 'openProjectsModal()', convites ? `<b class="cel-selo">${convites}</b>` : '')}
