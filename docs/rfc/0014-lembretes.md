@@ -98,8 +98,9 @@ Tudo sai junto na exclusão da conta, por `on delete cascade`.
 
 - `sw.js`, o primeiro service worker do projeto. Só recebe o aviso e trata o toque. **Não guarda
   página nem arquivo**, para uma publicação nova continuar valendo na hora.
-- `api/lembretes/enviar.mjs` e `api/lembretes/aparelho.mjs` (chave pública e teste), com a criptografia do Web Push feita no
-  `node:crypto`: o projeto não tem pacotes e continua sem.
+- `api/lembretes/enviar` e `api/lembretes/aparelho` (chave pública e teste), com a criptografia do
+  Web Push feita no `node:crypto`: o projeto não tem pacotes e continua sem. As duas dividem uma
+  função, `api/lembretes/[acao].mjs`, porque o plano grátis da Vercel aceita 12 (QUA-009).
 - Textos e campos também no `celular.js`.
 - Sair da conta desliga os lembretes naquele aparelho. Se outra conta entrar e ligar, o aparelho
   passa a ser dela.

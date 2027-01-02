@@ -485,7 +485,7 @@ aberta em outro aparelho apagaria tudo; sem a limpeza, fotos, nome e email da pe
 guardados depois da exclusão. **Verificação:** revisão + teste do SQL + teste da rota com
 `fetch` simulado (senha errada não chama mais nada).
 
-### SEC-100 — Só o banco dispara o envio dos lembretes *(atendido em `api/lembretes/enviar.mjs` e `supabase/lembretes.sql`)*
+### SEC-100 — Só o banco dispara o envio dos lembretes *(atendido em `api/lembretes/_enviar.mjs` e `supabase/lembretes.sql`)*
 A rota recusa chamada sem `LEMBRETES_SEGREDO`, comparado em tempo constante, e ignora o corpo:
 texto e destinatário saem só de `reservar_lembretes()`, executável apenas pelo service role. No
 banco, o segredo mora no Vault. **Por quê:** aberta, ela mandaria notificação com texto de
