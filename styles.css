@@ -6721,6 +6721,13 @@
   .tk-opcao .set-linha{border-top:none;padding:12px 0;}
   .tk-opcao + .tk-opcao{border-top:1px solid var(--line);}
   .tk-opcao .weekday-picker{margin:0 0 6px;}
+  /* Lembretes (RFC 0014) */
+  .lembrete-nota{margin:14px 0;padding:14px 16px;border-radius:12px;background:color-mix(in srgb, var(--text) 6%, transparent);font-size:13px;line-height:1.5;color:var(--text);}
+  .lembrete-nota strong{display:block;margin-bottom:2px;font-weight:500;color:var(--text-strong);}
+  .lembrete-nota .btn-secondary{margin-top:12px;}
+  .set-linha > .select, .set-linha > .input{flex:0 0 auto;width:auto;min-width:130px;}
+  .lembrete-ligar{font-size:inherit;color:var(--text);text-decoration:underline;text-underline-offset:3px;cursor:pointer;}
+  #m-aviso-dica:empty{display:none;}
   .tk-dica{margin:8px 0 12px;font-size:12px;line-height:1.5;color:var(--text-muted);}
 
   .field > .tk-secao{

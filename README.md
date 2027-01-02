@@ -135,6 +135,14 @@ Para o botão **Excluir conta** e o código de convite que vence em 7 dias (RFC 
 `true`. Sem ele, o botão avisa que não deu e nada é apagado, e os códigos continuam sem
 prazo.
 
+Para os lembretes com o site fechado (RFC 0014), rode `supabase/lembretes.sql` depois de todos
+os outros. A última linha deve vir toda `true`. Ele liga as extensões `pg_cron` e `pg_net` e
+agenda a conferência de cada minuto. Depois, no Mac, rode `node scripts/chaves-lembretes.mjs`:
+ele cria os dois segredos e copia um de cada vez para você colar na Vercel e no Supabase, sem
+mostrar nenhum. Publique de novo no fim. Sem o SQL, a aba Lembretes avisa que falta; sem as
+chaves, ligar dá erro e o resto do site segue igual. Se o endereço do site mudar, troque também
+o que está em `disparar_lembretes()`.
+
 ### 2. Google Cloud Console
 
 1. Criar projeto em <https://console.cloud.google.com>
@@ -178,6 +186,8 @@ Confira o uso no painel uma vez por mês.
 | `TURN_KEY_API_TOKEN` | Cloudflare (passo 3) (**secreta**) |
 | `GEMINI_API_KEY` | Google AI Studio, em <https://aistudio.google.com/apikey> (**secreta**). Sem ela, só a foto da refeição não funciona; por texto o cálculo é local |
 | `GEMINI_MODELO` | Opcional. Modelo da foto; o padrão é `gemini-3.8-flash` |
+| `VAPID_PRIVATE_KEY` | `node scripts/chaves-lembretes.mjs` (**secreta**). Identifica o site para os serviços de notificação. Trocar desliga os lembretes de todo mundo |
+| `LEMBRETES_SEGREDO` | O mesmo script (**secreta**). Precisa ser igual ao `lembretes_segredo` do Vault do Supabase |
 
 > A service role key ignora todo o RLS do Supabase, o client secret dá acesso ao
 > Google em nome do app e o token TURN gera credenciais à vontade na conta da
@@ -255,6 +265,11 @@ página e dura até ser revogada.
   minutos de chamada. Sem `TURN_KEY_ID`, responde 503 e o app segue só com conexão
   direta. A chamada em si é P2P: o áudio e o vídeo não passam pela Vercel nem pelo
   Supabase, que só carregam a combinação inicial das conexões.
+- `api/lembretes/enviar` — chamada pelo banco no minuto em que algo vence, com o segredo.
+  Reserva os avisos, manda para cada aparelho e confirma. O que falha tenta até 3 vezes e,
+  passados 10 minutos da hora do aviso, desiste.
+- `api/lembretes/aparelho` — entrega a chave pública para ligar os lembretes (GET) e manda o
+  aviso de teste (POST), no máximo um a cada 10 segundos.
 
 ### Limitações conhecidas
 
@@ -269,3 +284,5 @@ página e dura até ser revogada.
   evento de tarefas de terceiros fica por dispositivo (localStorage), senão os
   membros sobrescreveriam o mapeamento uns dos outros.
 - Apagar um evento no Google só apaga a tarefa se ela for sua.
+- O lembrete usa o que está no banco. Mudança feita no Google com o site fechado só vale para
+  ele depois que alguém abre o site e a sincronização roda.

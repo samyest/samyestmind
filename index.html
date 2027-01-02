@@ -254,6 +254,10 @@
           <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="14" rx="1.5"/></svg>
           Tarefas e Kanban
         </button>
+        <button class="set-aba" role="tab" id="set-aba-lembretes" aria-controls="set-lembretes" data-secao="lembretes" onclick="abrirSecaoConfig('lembretes')">
+          <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0112 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2.2 2.2 0 004 0"/></svg>
+          Lembretes
+        </button>
         <button class="set-aba" role="tab" id="set-aba-rotinas" aria-controls="set-rotinas" data-secao="rotinas" onclick="abrirSecaoConfig('rotinas')">
           <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 014-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 01-4 4H3"/></svg>
           Rotinas
@@ -320,7 +324,7 @@
           <div class="set-linha">
             <div class="set-linha-texto">
               <label class="set-linha-titulo" for="s-sound">Alarme sonoro</label>
-              <div class="set-linha-desc">Toca um som quando uma tarefa com horário chega na hora marcada. Só funciona com o app aberto.</div>
+              <div class="set-linha-desc">Toca um som quando uma tarefa com horário chega na hora marcada. Só funciona com o app aberto. Com ele fechado, quem avisa são os Lembretes.</div>
             </div>
             <label class="sound-toggle">
               <input type="checkbox" id="s-sound" checked>
@@ -343,6 +347,13 @@
           </div>
           <p class="set-painel-desc">Arraste para mudar a ordem.</p>
           <div class="set-lista" id="settings-columns-list"></div>
+        </section>
+
+        <!-- O conteúdo sai de desenharLembretes() no script.js, conforme o que o aparelho aceita. -->
+        <section class="set-painel" role="tabpanel" id="set-lembretes" aria-labelledby="set-aba-lembretes" hidden>
+          <h3 class="set-painel-titulo">Lembretes</h3>
+          <p class="set-painel-desc">Avisos do que tem dia e hora, mesmo com o site fechado. O que você muda aqui vale na hora.</p>
+          <div id="lembretes-corpo"></div>
         </section>
 
         <section class="set-painel" role="tabpanel" id="set-rotinas" aria-labelledby="set-aba-rotinas" hidden>
@@ -555,12 +566,16 @@
         <div class="field">
           <label for="rt-time">⏰ Horário (opcional)</label>
           <div class="field-control-row">
-            <input type="time" class="input" id="rt-time" style="max-width:160px;">
-            <button type="button" class="time-clear-btn" onclick="document.getElementById('rt-time').value='';" title="Remover horário" aria-label="Remover horário">
+            <input type="time" class="input" id="rt-time" style="max-width:160px;" oninput="atualizarAvisoDaRotina()">
+            <button type="button" class="time-clear-btn" onclick="document.getElementById('rt-time').value='';atualizarAvisoDaRotina();" title="Remover horário" aria-label="Remover horário">
               <svg aria-hidden="true" focusable="false" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
         </div>
+      </div>
+      <div class="field" id="rt-aviso-field" style="display:none;">
+        <label for="rt-aviso">Aviso</label>
+        <select class="select" id="rt-aviso"></select>
       </div>
       <div class="field" id="rt-active-field" style="display:none;">
         <div class="field-label-row">
@@ -629,11 +644,18 @@
           <div class="tk-prop-valor">
             <div class="tk-quando">
               <input type="date" class="input" id="m-date" onchange="updateGcalHint()">
-              <input type="time" class="input" id="m-time" aria-label="Horário (opcional; toca um aviso na hora)" title="Horário (opcional; toca um aviso na hora)">
-              <button type="button" class="time-clear-btn" onclick="document.getElementById('m-time').value='';" title="Remover horário" aria-label="Remover horário">
+              <input type="time" class="input" id="m-time" aria-label="Horário (opcional; toca um aviso na hora)" title="Horário (opcional; toca um aviso na hora)" oninput="atualizarAvisoDoModal()">
+              <button type="button" class="time-clear-btn" onclick="document.getElementById('m-time').value='';atualizarAvisoDoModal();" title="Remover horário" aria-label="Remover horário">
                 <svg aria-hidden="true" focusable="false" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
+          </div>
+        </div>
+        <div class="tk-prop" id="m-aviso-field" style="display:none;">
+          <label class="tk-prop-nome" for="m-aviso"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0112 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2.2 2.2 0 004 0"/></svg>Aviso</label>
+          <div class="tk-prop-valor">
+            <select class="select" id="m-aviso" onchange="mudarAvisoDoModal()"></select>
+            <p class="tk-tipo-dica" id="m-aviso-dica"></p>
           </div>
         </div>
         <div class="tk-prop" id="m-priority-field">
@@ -657,7 +679,7 @@
         <div class="tk-prop" id="m-assignee-field" style="display:none;">
           <label class="tk-prop-nome" for="m-assignee"><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a7 7 0 0114 0v1"/></svg>Responsável</label>
           <div class="tk-prop-valor">
-            <select class="select" id="m-assignee">
+            <select class="select" id="m-assignee" onchange="atualizarAvisoDoModal()">
               <option value="">Todo mundo do projeto</option>
             </select>
           </div>
